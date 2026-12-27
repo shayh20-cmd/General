@@ -69,14 +69,14 @@ function tabs() {
 const TOOL_ICONS = {
   select: '<path class="s" d="M6 3.5v15l4-3.6 2.6 5.6 2.4-1.1-2.6-5.5H18z"/>',
   paint: '<path d="m11 3 8 8-7.5 7.5a1.5 1.5 0 0 1-2.1 0L3.9 13a1.5 1.5 0 0 1 0-2.1z"/><path class="s" d="M3.6 12h14.4l-6.8 6.6a1.4 1.4 0 0 1-1.6 0z"/><path class="s" d="M20.5 14.5s1.7 2.6 1.7 3.8a1.7 1.7 0 0 1-3.4 0c0-1.200 1.700-3.800 1.700-3.800z"/>',
-  area: '<path d="M5 7 17 4.500 20 15 9 19.500z" stroke-dasharray="3 2.600"/><g class="s"><circle cx="5" cy="7" r="1.700"/><circle cx="17" cy="4.500" r="1.700"/><circle cx="20" cy="15" r="1.700"/><circle cx="9" cy="19.500" r="1.700"/></g>',
+  area: '<path d="M11 18.500 6 20 3.500 7.500 15 3.500l3 5" stroke-dasharray="2.800 2.300"/><g class="s"><circle cx="6" cy="20" r="1.600"/><circle cx="3.500" cy="7.500" r="1.600"/><circle cx="15" cy="3.500" r="1.600"/></g><g transform="translate(9.200 8.800) scale(.64)" stroke-width="2.400"><path d="m11 3 8 8-7.500 7.500a1.500 1.500 0 0 1-2.100 0L3.900 13a1.500 1.500 0 0 1 0-2.100z"/><path class="s" d="M3.600 12h14.400l-6.800 6.600a1.400 1.400 0 0 1-1.600 0z"/><path class="s" d="M20.500 14.500s1.700 2.600 1.700 3.800a1.700 1.700 0 0 1-3.400 0c0-1.200 1.700-3.800 1.700-3.800z"/></g>',
   arrow: '<path d="M4 19C5 11 10 8 18 7.500"/><path d="m14 3.500 5 4-4.500 4.500"/>',
   vert: '<path d="M12 17V4M7.500 8.500 12 4l4.500 4.500M5 20.500h14"/>',
   pin: '<path d="M12 21.500s7-6.300 7-11.500a7 7 0 0 0-14 0c0 5.200 7 11.500 7 11.500z"/><circle class="s" cx="12" cy="10" r="2.300"/>',
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בייעוד שנבחר.'], area: ['שטח', 'לוחצים על פינות השטח. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בייעוד שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 function setTool(t) { tool = t; draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
@@ -134,7 +134,7 @@ function panel() {
     if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'שטח נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
+    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
     out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'ייעוד', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
       ...(brush === 'type' ? fillTypes(fill, v => { fill = v; panel(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
