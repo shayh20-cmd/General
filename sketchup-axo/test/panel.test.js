@@ -8,6 +8,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), 'item,style');
   // Folding by the title and by the arrow.
   await head('style').click(); assert.equal(await open(), 'item'); await p.click('[data-part=style] .fold'); assert.equal(await open(), 'item,style'); await p.click('[data-part=views] .fold'); assert.equal(await open(), 'views,item,style'); assert.equal(await p.locator('#layers').count(), 0); await head('views').click(); assert.equal(await open(), 'item,style');
+  assert.deepEqual(await p.locator('#tabs button').allTextContents(), ['מצב קיים', 'פרוגרמה', 'תנועה', 'שטחים ירוקים'], 'only the views');
   // Filter.
   await p.click('#filter'); await p.screenshot({ path: out + '/panel-filter.png' }); const box = n => p.locator('.choices label', { hasText: n }).locator('input'); await box('סגנון').uncheck(); await box('אלמנט').uncheck(); assert.equal(await order(), 'views,paint'); assert(/2 מתוך 4/.test(await p.textContent('#filter')));
   // A tool brings its part back; touching the paint part takes up the brush.

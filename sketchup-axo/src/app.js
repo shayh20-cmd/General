@@ -94,9 +94,7 @@ const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט
 const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => i.id = uid()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 function tabs() {
   camBar(drifted());
-  const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, onclick: () => { S.cur = i; sel = draft = null; all(); } })),
-    el('button', { textContent: '+ מבט', className: 'ghost', onclick: newView }),
-    el('button', { textContent: 'שכפול', className: 'ghost', onclick: copyView }));
+  const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, onclick: () => { S.cur = i; sel = draft = null; all(); } })));
 }
 
 const TOOL_ICONS = {

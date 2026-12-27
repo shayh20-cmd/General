@@ -73,7 +73,7 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   await tool('בחירה'); await click(-35, -40, 0); assert.equal(await p.locator('.grip').count(), 2); await p.mouse.move(...await px(48, -40, 0)); await p.mouse.down(); await p.mouse.move(...await px(30, -44, 0), { steps: 3 }); await p.mouse.up();
   assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180030) < .3, 'drag'); await p.click('#undo'); assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180048) < .3, 'undo');
   for (const [i, t] of ['קווי', 'צבע רווי'].entries()) { await btn(t); await settle(); await p.screenshot({ path: `${out}/${3 + i}-style.png` }); }
-  await btn('מאקט'); await btn('שכפול'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
+  await btn('מאקט'); await p.click('[data-part=views] .fold'); await p.click('[data-part=views] button:has(span:text-is("שכפול מבט"))'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
   // Both schemes through the page and back into the real Ruby writer.
   await p.click('#many'); await p.waitForFunction(() => calls.some(c => c[0] === 'export_done'), null, { timeout: 100000 });
   const f = out + '/calls.json'; fs.writeFileSync(f, JSON.stringify(await p.evaluate(() => calls.filter(c => c[0] !== 'ready'))));
