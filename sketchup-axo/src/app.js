@@ -165,7 +165,7 @@ function panel() {
     if (it.kind === 'text') k.push(...textOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
+    k.unshift(orderBar(it)); k.push(clipBar(), ...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
     out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
       ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
@@ -175,6 +175,7 @@ function panel() {
   else if (tool === 'shape') { sized(); out.push(sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
   else if (tool === 'text') out.push(sec('טקסט', ...textOpts(txt, fn => { fn(); draft = null; panel(); overlay(); }, () => {})));
   else if (tool === 'scatter') out.push(sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
+  if (!it && clip && tool === 'select') out.push(sec('הדבקה', el('button', { textContent: `הדבקת "${itemName(clip.it)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
   out.push(sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
     s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
@@ -299,6 +300,14 @@ function layers() {
     el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; sc.items.forEach(q => { delete q.off; }); }) }),
     el('button', { textContent: 'החלה על כל המבטים', title: 'מעתיק את מצב השכבות של המבט הנוכחי', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...sc.hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} המבטים`); panel(); } })));
 }
+// Copy and paste of an element, between views too; it lands exactly where it was.
+let clip = null;
+function copy() { const it = sel && item(sel); if (!it) return false; clip = { it: JSON.parse(JSON.stringify(it)) }; note(`הועתק: ${itemName(it)}. עוברים למבט אחר ומדביקים עם Ctrl+V`); return true; }
+function paste() {
+  if (!clip) return; const c = JSON.parse(JSON.stringify(clip.it)), here = scheme().items.some(i => i.kind === c.kind && JSON.stringify(i.pts) === JSON.stringify(c.pts) && i.icon === c.icon && i.text === c.text && i.shape === c.shape);
+  delete c.z; delete c.off; c.id = uid(); tool = 'select'; draft = null; point = null; add(c); sel = c.id; panel(); overlay(); note(here ? 'הודבק בדיוק מעל אותו אלמנט. אפשר לגרור אותו הצידה' : `הודבק במבט "${scheme().name}", באותו מיקום`);
+}
+const clipBar = () => el('div', { className: 'pair' }, el('button', { textContent: 'העתקה', title: 'Ctrl+C', onclick: () => { copy(); panel(); } }), el('button', { textContent: 'הדבקה', title: 'Ctrl+V', disabled: !clip, onclick: paste }));
 // A copy of the selected element in another view, at the same place.
 const copyTo = it => S.schemes.length < 2 ? [] : [row('העתקה למבט', pickOne({ '': 'בחירת מבט…', ...Object.fromEntries(S.schemes.map((s, i) => [i, s.name || 'ללא שם']).filter(([i]) => i !== S.cur).map(([i, n]) => ['v' + i, n])) }, '', v => {
   if (!v) return; const to = S.schemes[+v.slice(1)]; change(() => { const c = JSON.parse(JSON.stringify(it)); c.id = uid(); delete c.z; to.items.push(c); }, 'marks'); note(`הועתק למבט "${to.name}"${isHidden(it, to.hide) ? ', אבל השכבה שלו מוסתרת שם' : ''}`); panel();
@@ -463,6 +472,7 @@ function start() {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) { if (e.code === 'KeyC' ? !String(getSelection()) && copy() : clip) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
     if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
     if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') point !== null ? dropPoint(point) : remove();
   });

@@ -26,6 +26,29 @@ void main(){
     vec3 q=p+normalize(n*1.001+vec3(r*cos(a),r*sin(a),z))*radius*d;vec4 c=P*vec4(q,1.);vec2 u=c.xy/c.w*.5+.5;
     if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;float g=at(u).z-q.z;o+=step(bias,g)*(1.-smoothstep(radius,radius*2.5,g));}
   gl_FragColor=vec4(o/8.*keep,0.,0.,1.);}`;
+// Outline of the volumes, read from the depth and direction of the surfaces: a line wherever one surface stands in front
+// of another, and in every inward fold - a wall meeting the ground or a lower roof. Outward corners of a volume and
+// surfaces that continue each other get none. The alpha of `nor` tells ground plane (.7) from model (1) and nothing (0).
+const LINE_SHADER = `uniform sampler2D dep,nor;uniform mat4 P,Pi;uniform vec2 res;uniform float r,seed,wob,cell;uniform vec3 color;
+vec3 un(vec3 c){vec4 q=Pi*vec4(c*2.-1.,1.);return q.xyz/q.w;}
+float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y)-.5;}
+float over(vec2 u,vec3 n,vec3 p){vec3 a=un(vec3(u,0.)),b=un(vec3(u,1.))-a;float k=dot(n,b);return k>-1e-5*length(b)?-1e6:-(a+b*(dot(n,p-a)/k)).z;}
+// The point of a pixel, with the depth offset of its polygon (1 slope, ground plane 3) taken back.
+vec3 at(vec2 u,vec3 n,float id){vec3 p=un(vec3(u,texture2D(dep,u).r));bool persp=P[2][3]<-.5;float w=2./(P[1][1]*res.y)*(persp?-p.z:1.),k=max(.02,abs(dot(n,persp?normalize(p):vec3(0.,0.,1.)))),d=w*max(abs(n.x),abs(n.y))/k*(id<.85?3.:1.);
+  return persp?p*(1.-min(.5,d/-p.z)):p+vec3(0.,0.,d);}
+void main(){
+  vec2 px=gl_FragCoord.xy;if(wob>0.)px+=wob*(vec2(soft(px/cell),soft(px/cell+37.))+.22*vec2(soft(px/cell*2.7+11.),soft(px/cell*2.7+71.)));
+  vec2 u=(floor(px)+.5)/res;vec4 N=texture2D(nor,u);vec3 n=normalize(N.rgb*2.-1.),p=at(u,n,N.a);bool persp=P[2][3]<-.5;float hit=0.;
+  for(int i=0;i<24;i++){
+    float a=(float(i)+seed)*(i<16?.3927:.7854),q=i<16?r:r*.5;vec2 v=(floor(u*res+vec2(cos(a),sin(a))*q)+.5)/res;if(v.x<0.||v.y<0.||v.x>1.||v.y>1.)continue;
+    vec4 M=texture2D(nor,v);if(N.a+M.a<1.45&&abs(N.a-M.a)<.8)continue; // nothing and ground plane only
+    if(N.a<.5||M.a<.5){if(max(N.a,M.a)>.85)hit=1.;continue;}
+    vec3 m=normalize(M.rgb*2.-1.),s=at(v,m,M.a);float eps=2.*r/(P[1][1]*res.y)*(persp?-max(p.z,s.z):1.)*.6+.04;if(dot(n,m)>.95)eps=max(eps,.6); // a kerb is not a volume
+    if(over(u,m,s)+p.z>eps||-s.z-over(v,n,p)<-eps)hit=1.;
+  }
+  if(hit<.5)discard;gl_FragColor=vec4(color,1.);
+}`;
 const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 export const SAMPLES = 192;
 
@@ -99,7 +122,7 @@ export class Renderer {
     this.gl.setPixelRatio(ratio); this.gl.setSize(this.W, this.H, false);
     const s = this.gl.getDrawingBufferSize(new T.Vector2()), o = { type: T.HalfFloatType };
     [this.rt, this.pre, this.ao, ...this.acc].forEach(x => x && x.dispose());
-    this.pre = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) }); this.solidU.solidMap.value = this.pre.depthTexture;
+    this.pre = new T.WebGLRenderTarget(s.x, s.y, { ...o, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) }); this.solidU.solidMap.value = this.pre.depthTexture;
     this.ao = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }); this.aoU.aoMap.value = this.ao.texture; this.aoU.aoRes.value.copy(s);
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
     this.reset();
@@ -145,14 +168,17 @@ export class Renderer {
       if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
     const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); });
-    let outer = E[0];
     if (st.sketch > 0) {
       // By hand: a loose main stroke that runs past the corners, and a lighter one drawn over it.
-      if (st.sil > 0) outer = this.sketch(E[0], st.sketch, 0)[0]; const [a, b] = this.sketch(E[0], st.sketch), near = -.35 * st.sketch; E[0] = a; E[1] = this.sketch(E[1], st.sketch)[0];
+      const [a, b] = this.sketch(E[0], st.sketch), near = -.35 * st.sketch; E[0] = a; E[1] = this.sketch(E[1], st.sketch)[0];
       if (st.edgeW > 0) { if (a.length) this.shift.push([this.line(this.base, a, st.edge, st.edgeW), near]); if (b.length) this.shift.push([this.line(this.base, b, C(st.edge).lerp(WHITE, .3), Math.max(.4, st.edgeW * .6)), near]); }
-    } else if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
+    } else if (st.edgeW > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.edgeW), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
     if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
-    if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, outer, st.edge, st.sil), 1]);
+    this.edgeU = null;
+    if (st.sil > 0 && m.tris) {
+      this.edgeU = { dep: this.solidU.solidMap, nor: { value: null }, P: { value: null }, Pi: { value: null }, res: this.aoU.aoRes, r: { value: 1 }, seed: { value: 0 }, wob: { value: 0 }, cell: { value: 1 }, color: { value: C(st.edge) } };
+      const q = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: LINE_SHADER, uniforms: this.edgeU, transparent: true, depthTest: false, depthWrite: false })); q.frustumCulled = false; q.renderOrder = 5; q.name = 'outline'; this.base.add(q);
+    }
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
       const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }); // always behind the model's own ground faces
@@ -162,7 +188,7 @@ export class Renderer {
         s.vertexShader = 'varying vec2 gP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngP=position.xz;');
         s.fragmentShader = 'varying vec2 gP;uniform vec3 bg;uniform vec2 fadeR;\n' + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,bg,smoothstep(fadeR.x,fadeR.y,length(gP)));');
       });
-      const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })));
+      const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ transparent: true, opacity: .7, blending: T.NoBlending, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })));
     }
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.reset();
@@ -283,16 +309,20 @@ export class Renderer {
     L.intensity = Math.PI * (isSun ? sunE / Math.sin(el) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);
     // Offsets along the line of sight keep the picture unchanged and only move depth.
     const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
-    this.shift.forEach(([o, k]) => off(o, k)); this.front.forEach(([o, k]) => off(o, -k));
+    this.shift.forEach(([o, k, w]) => off(o, k - (w || 0) * 75 / this.H)); this.front.forEach(([o, k]) => off(o, -k));
     this.cam.setViewOffset(this.W, this.H, hal(i, 5) - .5, hal(i, 7) - .5, this.W, this.H);
     this.aoU.aoK.value = st.face || 0;
-    if (st.face || this.marks.children.length) {
+    if (st.face || this.edgeU || this.marks.children.length) {
       this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
     }
     if (st.face) {
       const q = this.aoMat.uniforms;
       q.dep.value = this.pre.depthTexture; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse; q.radius.value = st.reach * this.unit; q.seed.value = i; q.rows.value = this.ao.height;
       this.quad.material = this.aoMat; this.gl.setRenderTarget(this.ao); this.quad.render(this.gl);
+    }
+    if (this.edgeU) {
+      const q = this.edgeU, k = this.pre.height / this.H; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse;
+      q.r.value = Math.max(1, st.sil * .25 * k); q.seed.value = hal(i, 2); q.wob.value = (st.sketch || 0) * this.H * .009 * k; q.cell.value = this.H * .08 * k;
     }
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
