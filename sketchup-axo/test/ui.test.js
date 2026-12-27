@@ -50,9 +50,10 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   const [a, c] = [await px(0, 0, 8), await px(0, 0, 18)], H = await p.evaluate(() => AXO.debug.R.H), cos = Math.hypot(150, 150) / Math.hypot(150, 150, 142);
   assert(Math.abs((a[1] - c[1]) - 10 * cos * H / 110) < .5, 'scale'); 
   // Paint: volume, whole group, single face, loose volume, transparent.
-  await tool('צביעת גוף/משטח'); await btn('לפי ייעוד'); await p.click('[aria-label="בחירת מסחר"]'); await click(20, 16, 24); await btn('קבוצה שלמה'); await p.click('[aria-label="בחירת מגורים"]'); await click(-16, 9, 29);
-  await btn('משטח'); await p.click('[aria-label="בחירת שטח ירוק"]'); await click(-8, -16, 9); await btn('גוף'); await p.click('[aria-label="בחירת ציבורי"]'); await click(68, 0, 10);
-  await p.click('.looks [aria-label="שקוף"]'); await click(22, -16, 12);
+  const into = async (n, ...w) => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(450); await click(...w); for (; n; n--) { await p.waitForTimeout(450); await p.mouse.dblclick(...await px(...w)); } }, use = async n => { const t = p.locator('[data-part=paint] button:text-is("לפי ייעוד")'); if (await t.getAttribute('aria-pressed') === 'false') await t.click(); await p.click(`[data-part=paint] [aria-label="בחירת ${n}"]`); };
+  await tool('בחירה'); await into(0, 20, 16, 24); await use('מסחר'); await into(0, -16, 9, 29); await use('מגורים');
+  await into(1, -8, -16, 9); await use('שטח ירוק'); await into(1, 68, 0, 10); await use('ציבורי');
+  await into(0, 22, -16, 12); await p.click('.looks [aria-label="שקוף"]');
   let s = await S(), keys = Object.keys(s.schemes[0].paint); assert.equal(keys.length, 5, JSON.stringify(s.schemes[0].paint)); assert(keys.some(k => k.startsWith('f:')) && keys.some(k => k.startsWith('r')));
   assert.equal(await p.evaluate(() => { const { R, model, S } = AXO.debug; return model.parts.filter((q, i) => R.look(i, null, S.schemes[0].paint).t === 'res').length; }), 2, 'group paint covers nested parts');
   // Loose geometry: a click picks the face, a double click all that is connected to it.
