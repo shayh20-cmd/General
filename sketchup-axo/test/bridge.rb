@@ -6,6 +6,11 @@ require_relative '../plugin/axo_diagrams/main'
 AxoDiagrams.open
 dlg = AxoDiagrams.instance_variable_get(:@dialog)
 case ARGV[0]
+when 'turn' # saved angle -> SketchUp window -> back through the extractor
+  dlg.cb.fetch('set_view').call(nil, ARGV[2])
+  dlg.sent.clear
+  dlg.cb['refresh_view'].call(nil)
+  puts JSON.generate(dlg.sent)
 when 'send'
   dlg.cb['ready'].call(nil)
   puts JSON.generate(dlg.sent)

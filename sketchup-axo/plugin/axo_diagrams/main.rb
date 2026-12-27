@@ -37,6 +37,7 @@ module AxoDiagrams
       on(dlg, 'refresh_view') do
         send_data('camera', Extractor.new(@model, @model.active_view).camera)
       end
+      on(dlg, 'set_view') { |json| set_view(JSON.parse(json)) }
       on(dlg, 'save_state') { |json| save_state(json) }
       on(dlg, 'export_begin') do |name, multi|
         # Outside the callback: a native window inside it can hang on macOS.
@@ -78,6 +79,18 @@ module AxoDiagrams
         data[:office] = saved && saved.unpack1('m0').force_encoding('UTF-8')
       end
       send_data('scene', data)
+    end
+
+    # Turns the SketchUp window to an angle saved in the diagrams. Only on request.
+    def set_view(c)
+      view = @model.active_view
+      cam = Sketchup::Camera.new(Geom::Point3d.new(*c['eye']), Geom::Point3d.new(*c['target']), Geom::Vector3d.new(*c['up']), c['persp'])
+      c['persp'] ? cam.fov = c['fov'] : cam.height = c['height']
+      view.camera = cam
+      now = view.camera
+      return unless c['persp'] && !now.fov_is_height?
+
+      now.fov = 2 * Math.atan(Math.tan(c['fov'] * Math::PI / 360) * view.vpwidth / view.vpheight) * 180 / Math::PI
     end
 
     # The diagrams are kept as one attribute in the SKP file; no geometry changes.

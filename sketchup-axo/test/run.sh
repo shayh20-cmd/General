@@ -8,4 +8,5 @@ node test/city.js use & c=$!
 (node test/city.js size && node test/shapes.test.js) & d=$!
 node test/layers.test.js & f=$!
 node test/edit.test.js & e=$!
-wait $a; wait $b; wait $c; wait $d; wait $e; wait $f
+node test/views.test.js & g=$!
+wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g

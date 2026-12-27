@@ -80,6 +80,10 @@ let shots = [];
 window.sketchup = {
   ready() { current = load(); send('scene', { ...city(changed), cam: camera(), state: JSON.stringify(current) }); },
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
+  follow_view(json) { // the page turned to the angle of another view: keep turning from there
+    const c = JSON.parse(json), d = c.eye.map((v, i) => (v - c.target[i]) / I), dist = Math.hypot(...d); view = { az: Math.atan2(-d[0], -d[1]) * 180 / Math.PI, el: Math.asin(d[2] / dist) * 180 / Math.PI, h: c.persp ? dist * 2 * Math.tan(17.5 * Math.PI / 180) : c.height / I, t: c.target.map(v => v / I), persp: !!c.persp };
+    const b = $('#persp'); if (b) b.setAttribute('aria-pressed', view.persp);
+  },
   refresh_view() { view = { ...HOME, t: [...HOME.t], persp: view.persp }; moved(); },
   save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, preset: STYLES[current.style.preset] })); } catch (e) { /* private window */ } },
   export_begin() { shots = []; setTimeout(() => AXO.exportReady(true), 0); },
@@ -91,15 +95,15 @@ window.sketchup = {
 
 addEventListener('DOMContentLoaded', () => {
   const button = (id, text, fn, before) => { const b = document.createElement('button'); b.id = id; b.textContent = text; b.onclick = fn; before.before(b); return b; };
-  $('#view').textContent = 'איפוס מבט'; $('#view').title = ''; $('#refresh').textContent = 'הדמיית שינוי במודל'; $('#refresh').title = 'משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
-  $('#one').textContent = 'תצוגת ייצוא'; $('#many').textContent = 'כל הסכימות';
+  $('#view').textContent = 'איפוס זווית'; $('#view').title = ''; $('#refresh').textContent = 'הדמיית שינוי במודל'; $('#refresh').title = 'משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
+  $('#one').textContent = 'תצוגת ייצוא'; $('#many').textContent = 'כל המבטים';
   const pers = button('persp', 'פרספקטיבה', () => { view.persp = !view.persp; pers.setAttribute('aria-pressed', view.persp); moved(); }, $('#refresh')); pers.setAttribute('aria-pressed', false);
   button('copy', 'העתקת הסגנון', async () => {
     const t = JSON.stringify({ style: AXO.debug.S.style, arrowTypes: AXO.debug.S.arrowTypes, fillTypes: AXO.debug.S.fillTypes });
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }
   }, $('#note'));
   button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } view = { ...HOME, t: [...HOME.t] }; changed = false; pers.setAttribute('aria-pressed', false); send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#note'));
-  const tip = document.createElement('span'); tip.textContent = 'מבט: גרירה ימנית, Shift להזזה, גלגלת לזום'; $('#copy').before(tip);
+  const tip = document.createElement('span'); tip.textContent = 'זווית: גרירה ימנית, Shift להזזה, גלגלת לזום'; $('#copy').before(tip);
 
   const o = $('#over'); let drag = null, turned = false;
   o.addEventListener('pointerdown', e => { if (e.button !== 2 && e.button !== 1) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, pan: e.button === 1 || e.shiftKey }; turned = false; o.setPointerCapture(e.pointerId); });

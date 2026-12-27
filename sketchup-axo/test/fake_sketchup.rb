@@ -74,6 +74,12 @@ module Sketchup
     def fov_is_height? = false
     def direction = Geom::Vector3d.new(*eye.to_a.zip(target.to_a).map { |a, b| b - a }).normalize
   end
+  class Camera
+    class << self
+      alias full new
+      def new(e, t, u, persp = true, fov = 30.0, height = 0.0) = full(e, t, u, persp, fov, height)
+    end
+  end
   View = Struct.new(:camera, :vpwidth, :vpheight)
   Bounds = Struct.new(:center) { def empty? = false }
   class Model
