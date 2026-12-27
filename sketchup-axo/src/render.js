@@ -343,6 +343,21 @@ export class Renderer {
     }
     return null;
   }
+  // The silhouette of picked triangles on the screen, as one path. For very large ones, their hull.
+  unitPath({ tris }) {
+    const m = new T.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse), v = new T.Vector4(), pos = this.m.pos, W = this.W, H = this.H;
+    const at = (a, i) => { v.set(a[i], a[i + 1], a[i + 2], 1).applyMatrix4(m); return v.w > 1e-6 ? [Math.round((v.x / v.w + 1) * W * 5) / 10, Math.round((1 - v.y / v.w) * H * 5) / 10] : null; };
+    let fill = '';
+    if (tris.length > 30000) {
+      const p = []; for (const t of tris) for (let k = 0; k < 9; k += 3) { const q = at(pos, t * 9 + k); if (q) p.push(q); }
+      p.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = l => { const o = []; for (const q of l) { while (o.length > 1) { const [a, b] = o.slice(-2); if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0) o.pop(); else break; } o.push(q); } return o.slice(0, -1); };
+      const h = [...half(p), ...half(p.reverse())]; if (h.length) fill = 'M' + h.join('L') + 'Z';
+    } else for (const t of tris) {
+      const a = at(pos, t * 9), b = at(pos, t * 9 + 3), c = at(pos, t * 9 + 6); if (!a || !b || !c) continue; const s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (Math.abs(s) > .01) fill += s > 0 ? `M${a}L${b}L${c}Z` : `M${a}L${c}L${b}Z`; // one direction, so overlaps do not cancel out
+    }
+    return fill;
+  }
   facing() { return [0, 1, 2].map(k => V().setFromMatrixColumn(this.cam.matrixWorld, k)); }
   // The middle of a standing element that rises `up` on the page above the point p, with a stem as long as `gap`.
   raise(p, up, gap, color, z) {

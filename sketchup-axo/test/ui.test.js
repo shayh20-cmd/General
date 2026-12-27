@@ -55,6 +55,9 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   await btn('שקוף'); await click(22, -16, 12);
   let s = await S(), keys = Object.keys(s.schemes[0].paint); assert.equal(keys.length, 5, JSON.stringify(s.schemes[0].paint)); assert(keys.some(k => k.startsWith('f:')) && keys.some(k => k.startsWith('r')));
   assert.equal(await p.evaluate(() => { const { R, model, S } = AXO.debug; return model.parts.filter((q, i) => R.look(i, null, S.schemes[0].paint).t === 'res').length; }), 2, 'group paint covers nested parts');
+  // Loose geometry: a click picks the face, a double click all that is connected to it.
+  const picked = () => p.evaluate(() => AXO.debug.units().map(u => [u.kind, u.k, u.faces.length])); await tool('בחירה'); await click(68, 0, 10); let u = await picked(); assert.equal(u.length, 1); assert(u[0][0] === 'face' && u[0][1].startsWith('f::'), String(u));
+  await p.waitForTimeout(450); await p.mouse.dblclick(...await px(68, 0, 10)); u = await picked(); assert(u.length === 1 && u[0][0] === 'body' && u[0][2] > 1, String(u)); await p.locator('[data-part=paint] button:text-is("ניקוי")').click(); assert.equal(Object.keys((await S()).schemes[0].paint).filter(k => k.startsWith('r')).length, 0); await p.click('#undo'); assert.deepEqual((await S()).schemes[0].paint, s.schemes[0].paint);
   // Arrow drawn behind a building stays on the ground plane of its first point.
   await tool('חץ'); await p.click('[aria-label="בחירת הולכי רגל"]'); await click(9, -33, 0); await click(9, -8, 0); await click(6, 6, 0); await click(6, 30, 0); await p.keyboard.press('Enter');
   await p.click('[aria-label="בחירת רכב"]'); await click(-50, -40, 0); await click(48, -40, 0); await p.keyboard.press('Enter');

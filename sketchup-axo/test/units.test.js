@@ -1,0 +1,27 @@
+// Picking units of the model with the select tool, and painting them from the panel.
+const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), fs = require('fs'), out = path.join(__dirname, 'out');
+(async () => {
+  fs.mkdirSync(out, { recursive: true });
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 900 } }), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=2'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  const bx = await p.locator('#over').boundingBox(), at = async (x, y, z) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
+  const paint = () => p.evaluate(() => AXO.debug.S.schemes[0].paint), units = () => p.evaluate(() => AXO.debug.units().map(u => u.k)), btn = t => p.click(`[data-part=paint] button:text-is("${t}")`), click = (q, o) => p.mouse.click(...q, o), shift = async q => { await p.keyboard.down('Shift'); await click(q); await p.keyboard.up('Shift'); }, wait = () => p.waitForTimeout(450);
+  const tower = await at(20, -26, 45), mid = await at(44, -26, 30), side = await at(70, -10, 15), park = await at(-40, 5, .04), start = await paint();
+  // A click takes the whole group, and opens the paint part; another click on it changes nothing.
+  assert.equal(await p.locator('[data-part=paint] .body').count(), 0); await click(tower); const top = await units(); assert.equal(top.length, 1); assert.equal(await p.locator('[data-part=paint] .body').count(), 1); assert(await p.locator('.unit').count()); assert.deepEqual(await paint(), start, 'picking paints nothing');
+  // Double click goes in: a part of the group, then a face. Clicks stay at that depth. Esc comes back out.
+  await p.screenshot({ path: out + '/unit-group.png' }); await wait(); assert.deepEqual(top, ['proj']); await p.mouse.dblclick(...tower); assert.deepEqual(await units(), ['proj/tower']); assert.equal(await p.evaluate(() => String(getSelection())), '', 'no text is marked'); await wait(); await click(mid); assert.deepEqual(await units(), ['proj/mid']); await wait(); await p.mouse.dblclick(...mid); assert.deepEqual(await units(), ['f:proj/mid:proj/mid:0']);
+  await p.keyboard.press('Escape'); assert.deepEqual(await units(), ['proj/mid']); await p.keyboard.press('Escape'); assert.deepEqual(await units(), ['proj']); await p.keyboard.press('Escape'); assert.deepEqual(await units(), []); assert.equal(await p.locator('[data-part=paint] .body').count(), 0, 'folds back');
+  // Several together: Shift adds and takes away; one colour goes to all; one undo step.
+  await wait(); await p.mouse.dblclick(...tower); await wait(); await shift(mid); await shift(side); assert.deepEqual(await units(), ['proj/tower', 'proj/mid', 'proj/side']); await shift(side); assert.deepEqual(await units(), ['proj/tower', 'proj/mid']); await shift(park); assert.deepEqual(await units(), ['proj/tower', 'proj/mid', 'park']); assert(/3 פריטים/.test(await p.textContent('[data-part=paint]')));
+  await btn('צבע חופשי').catch(() => {}); assert.deepEqual(await paint(), start, 'the tab paints nothing'); await p.locator('[data-part=paint] .paint input[type=color]').fill('#3366cc'); let q = await paint(); assert.deepEqual([q['proj/tower'].t, q['proj/mid'].t, q.park.t, q['proj/side']], ['#3366cc', '#3366cc', '#3366cc', undefined]); assert.equal(q.proj.t, 'com'); await p.waitForTimeout(500); await p.screenshot({ path: out + '/units.png' });
+  await p.click('#undo'); assert.deepEqual(await paint(), start); assert.equal((await units()).length, 3, 'still picked');
+  // By use, see-through, hidden, back to solid.
+  await btn('לפי ייעוד'); await p.click('[data-part=paint] [aria-label="בחירת מגורים"]'); q = await paint(); assert.equal(q['proj/tower'].t, 'res'); assert.equal(q.park.t, 'res'); await btn('שקוף'); assert.equal((await paint()).park.m, 'x'); assert.equal((await paint()).park.t, 'res'); await btn('הסתרה'); assert.equal((await paint())['proj/mid'].m, 'h'); await btn('אטום'); q = await paint(); assert(!q['proj/mid'].m && q['proj/mid'].t === 'res');
+  // Clear: these units only, the rest of the group keeps its colour.
+  await btn('ניקוי'); const look = k => p.evaluate(k => { const { S, R } = AXO.debug, m = R.m, f = m.faces.findIndex(f => m.parts[f.part].key === k); return R.look(m.faces[f].part, f, S.schemes[0].paint).t || ''; }, k); assert.deepEqual([await look('proj/tower'), await look('park'), await look('proj/side')], ['', '', 'com']);
+  // A drawn element takes the selection over; the highlight follows a turn of the view.
+  const d0 = await p.locator('.unit').first().getAttribute('d'); await p.mouse.move(bx.x + 300, bx.y + 300); await p.mouse.down({ button: 'right' }); await p.mouse.move(bx.x + 360, bx.y + 300, { steps: 3 }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(150); assert.notEqual(await p.locator('.unit').first().getAttribute('d'), d0);
+  await p.click('#tools [data-t=pin]'); assert.deepEqual(await units(), []); assert.equal(await p.locator('.unit').count(), 0);
+  assert.deepEqual(errs, []); await b.close(); console.log('units ok');
+})().catch(e => { console.error(e); process.exit(1); });
