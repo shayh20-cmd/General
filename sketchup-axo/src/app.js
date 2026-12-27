@@ -37,7 +37,7 @@ function setScene(d) {
 let redraw = 0;
 function setView(c) {
   if (S.style.sketch) { clearTimeout(redraw); redraw = setTimeout(() => R.buildBase(S), 200); } // strokes lie in the plane of the picture
-  const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null;
+  if ($('#write')) $('#write').blur(); const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null;
   if (waiting) { const s = S.schemes.find(q => q.id === waiting); waiting = null; if (s) keepAngle(s, c); }
   drift();
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('הזווית עודכנה');
@@ -110,7 +110,7 @@ const TOOL_ICONS = {
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל · קליק ימני פותח תפריט'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · לחיצה כפולה: עריכת טקסט, או נקודה חדה/מעוגלת · קליק ימני פותח תפריט'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 function setTool(t) { tool = t; if (t === 'paint') { lent = lent || !isOpen('paint'); reveal('paint'); } else { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; if (t !== 'select') reveal('item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
@@ -377,6 +377,16 @@ function showMenu(label, acts, x, y) {
   }, oncontextmenu: q => q.preventDefault() }, ...acts.map(([t, key, fn]) => el('button', { role: 'menuitem', className: t === 'מחיקה' ? 'danger' : '', onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }), el('kbd', { textContent: key }))));
   document.body.append(m); m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 4)) + 'px'; m.firstChild.focus({ preventScroll: true });
 }
+// A double click on a text opens it for writing in place. The picture follows every letter; Enter or a click elsewhere keeps, Esc returns.
+function writeAt(e) {
+  const [x, y] = at(e), was = sel && item(sel), id = was && was.kind === 'text' && grip(was, x, y) ? sel : R.markAt(x, y, scheme().items.filter(i => !isHidden(i, scheme().hide))), it = id && item(id); if (!it || it.kind !== 'text') return;
+  drag = null; sel = id; panel(); overlay(); const old = it.text; let saved = false, done = false;
+  const set = t => { if (t === it.text) return; if (!saved) { snap(); saved = true; } it.text = t; after('marks'); };
+  const end = keep => { if (done) return; done = true; const t = box.value.trim(); box.remove(); if (keep && t && t !== old) set(t); else { if (saved) { it.text = old; past.pop(); after('marks'); } if (keep && !t) note('טקסט ריק לא נשמר. למחיקת הטקסט: Delete'); } panel(); };
+  const box = el('input', { id: 'write', type: 'text', value: old, dir: 'auto', 'aria-label': 'עריכת הטקסט', oninput: () => { size(); if (box.value.trim()) set(box.value); }, onblur: () => end(true), onkeydown: q => { q.stopPropagation(); if (q.key === 'Enter' || q.key === 'Escape') { q.preventDefault(); end(q.key === 'Enter'); } } });
+  const size = () => { box.style.width = Math.min(innerWidth - 16, Math.max(120, box.value.length * 11 + 36)) + 'px'; box.style.left = Math.max(8, Math.min(e.clientX - box.offsetWidth / 2, innerWidth - box.offsetWidth - 8)) + 'px'; };
+  document.body.append(box); size(); box.style.top = Math.max(8, e.clientY - box.offsetHeight - 14) + 'px'; box.focus(); box.select();
+}
 // A right drag turns the view, so the menu opens only for a click that stayed in place. Some systems ask for the menu on press, others on release.
 let press = null;
 function rightButton(o) {
@@ -551,7 +561,7 @@ function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
-  o.addEventListener('dblclick', () => finish()); rightButton(o);
+  o.addEventListener('dblclick', e => { if (tool === 'select' && S && !exporting) writeAt(e); else finish(); }); rightButton(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
