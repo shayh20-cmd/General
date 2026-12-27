@@ -6,6 +6,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
 import { paintOf } from './state.js';
+import { PATTERN, TEXTURES, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { lineTable, cutSets, owner } from './lines.js';
 import { layerTest, isHidden } from './layers.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, plane, lettering, scatter } from './shapes.js';
@@ -80,13 +81,25 @@ export class Renderer {
     m.onBeforeCompile = s => { was.call(m, s); Object.assign(s.uniforms, this.solidU); s.fragmentShader = 'uniform sampler2D solidMap;uniform vec2 solidRes;\n' + s.fragmentShader.replace('void main() {', 'void main() {\nif(gl_FragCoord.z>texture2D(solidMap,gl_FragCoord.xy/solidRes).r)discard;'); };
     m.customProgramCacheKey = () => 'flat' + key; return m;
   }
-  shaded(m, more) { // multiplies a lit material by the ambient shading of the pixel
+  // Lays the pattern over the colour of the vertices. `aT` is the pattern (-1 = none) and its size, `aU` the place in metres, `aF` the foreground.
+  textured(s) {
+    s.vertexShader = 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;varying vec2 vU;varying vec2 vT;varying vec3 vF;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvU=aU;vT=aT;vF=aF;');
+    s.fragmentShader = 'varying vec2 vU;varying vec2 vT;varying vec3 vF;\n' + PATTERN + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif(vT.x>-.5)diffuseColor.rgb=mix(diffuseColor.rgb,vF,pattern(floor(vT.x+.5),vU/vT.y));');
+  }
+  // Small samples of all patterns in given colours, one canvas each.
+  patternPics(fg, bg, list) {
+    const n = list.length, w = 48, rt = new T.WebGLRenderTarget(w * n, w, { depthBuffer: false }), px = new Uint8Array(w * n * w * 4), hex = c => { const v = parseInt(c.slice(1), 16); return new T.Vector3((v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255); };
+    if (!this.sampler) this.sampler = new T.ShaderMaterial({ uniforms: { n: { value: 1 }, fg: { value: null }, bg: { value: null } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 u;uniform float n;uniform vec3 fg,bg;' + PATTERN + 'void main(){float id=floor(u.x*n),m=0.;vec2 p=vec2(fract(u.x*n),u.y)*3.2;for(int i=0;i<16;i++)m+=pattern(id,p+vec2(mod(float(i),4.),floor(float(i)/4.))/4.*3.2/48.+.02);gl_FragColor=vec4(mix(bg,fg,m/16.),1.);}' });
+    const q = this.sampler.uniforms; q.n.value = Object.keys(TEXTURES).length; q.fg.value = hex(fg); q.bg.value = hex(bg); this.quad.material = this.sampler; const was = this.gl.getRenderTarget(); this.gl.setRenderTarget(rt); this.quad.render(this.gl); this.gl.readRenderTargetPixels(rt, 0, 0, w * n, w, px); this.gl.setRenderTarget(was); rt.dispose();
+    list.forEach((cv, i) => { cv.width = cv.height = w; const c = cv.getContext('2d'), d = c.createImageData(w, w); for (let y = 0; y < w; y++) d.data.set(px.subarray((y * w * n + i * w) * 4, (y * w * n + i * w + w) * 4), (w - 1 - y) * w * 4); c.putImageData(d, 0, 0); });
+  }
+  shaded(m, more, key = '') { // multiplies a lit material by the ambient shading of the pixel
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.aoU);
       s.fragmentShader = 'uniform sampler2D aoMap;uniform vec2 aoRes;uniform float aoK;\n' + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{float o=aoK*texture2D(aoMap,gl_FragCoord.xy/aoRes).r;gl_FragColor.rgb*=exp(-o*vec3(2.1,2.2,2.25));}');
       if (more) more(s);
     };
-    m.customProgramCacheKey = () => 'ao' + !!more; return m;
+    m.customProgramCacheKey = () => 'ao' + (key || !!more); return m;
   }
 
   setModel(m) {
@@ -145,11 +158,12 @@ export class Renderer {
     const base = C(st.base), info = m.faces.map((f, i) => {
       const L = this.look(f.part, i, paint), t = paintOf(L.t, types);
       const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) this.used.add(L.t);
-      return { mode, top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
+      return { mode, top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
     });
     this.info = info;
     const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
-    const buf = size.map(s => ({ p: new Float32Array(s * 9), c: new Float32Array(s * 9), n: new Float32Array(s * 9), i: 0 }));
+    const tex = info.some(q => q.tex && q.mode !== 'h'), frames = tex && surfaceFrames(m), uv = [0, 0], fgs = new Map(), ink = c => { let v = fgs.get(c); if (!v) fgs.set(c, v = C(c)); return v; };
+    const buf = size.map(s => ({ p: new Float32Array(s * 9), c: new Float32Array(s * 9), n: new Float32Array(s * 9), i: 0, ...(tex ? { u: new Float32Array(s * 6), t: new Float32Array(s * 6).fill(-1), f: new Float32Array(s * 9) } : {}) }));
     const a = V(), b = V(), c = V(), low = base.clone().lerp(WHITE, .3), col = new T.Color();
     for (let i = 0; i < m.tris; i++) {
       const f = m.faces[m.triFace[i]], q = info[m.triFace[i]]; if (q.mode === 'h') continue;
@@ -158,16 +172,18 @@ export class Renderer {
       for (let v = 0; v < 3; v++) {
         for (let k = 0; k < 3; k++) B.p[B.i + k] = m.pos[o + v * 3 + k];
         b.toArray(B.n, B.i);
+        if (q.tex) { const j = B.i / 3 * 2; placeOn(frames, f.part, i, m.pos[o + v * 3], m.pos[o + v * 3 + 1], m.pos[o + v * 3 + 2], P.y0, uv); B.u[j] = uv[0]; B.u[j + 1] = uv[1]; B.t[j] = patternNumber(q.tex.p); B.t[j + 1] = q.tex.s; ink(q.tex.fg).toArray(B.f, B.i); }
         col.copy(q.top); if (q.grad && P.y1 - P.y0 > .3) col.lerpColors(low, q.top, (m.pos[o + v * 3 + 1] - P.y0) / (P.y1 - P.y0));
         col.toArray(B.c, B.i); B.i += 3;
       }
     }
     buf.forEach((B, x) => {
       if (!B.i) return;
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3));
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3)); if (tex) { g.setAttribute('aU', new T.BufferAttribute(B.u, 2)); g.setAttribute('aT', new T.BufferAttribute(B.t, 2)); g.setAttribute('aF', new T.BufferAttribute(B.f, 3)); }
       const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
-      if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
+      if (x && tex) { mesh.material.onBeforeCompile = s => this.textured(s); mesh.material.customProgramCacheKey = () => 'tex'; }
+      if (!x) { this.shaded(mesh.material, tex ? s => this.textured(s) : null, tex && 'tex'); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
     const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; const cut = cuts[owner(P)]; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) { if (cut && cut.has(P.edgeIds[e / 6])) { this.seenCut.push(P.e0 + e / 6); continue; } this.seen.push(P.e0 + e / 6); for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); } });
     if (st.sketch > 0) {
@@ -257,10 +273,15 @@ export class Renderer {
         if (t.grad && star(pts, mid)) { P.push(mid.x, mid.y + lift, mid.z); K.push(a.r, a.g, a.b); idx = pts.flatMap((_, i) => [i, (i + 1) % pts.length, pts.length]); }
         g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(K, 3));
         g.setAttribute('normal', new T.Float32BufferAttribute(P.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
+        if (t.tex) { // along the longest side, from its first corner
+          let s = 0, l = 0; const q = it.pts.map(p => this.toLocal(p)); q.forEach((p, i) => { const d = p.distanceTo(q[(i + 1) % q.length]); if (d > l) { l = d; s = i; } }); const o = q[s], d = q[(s + 1) % q.length].clone().sub(o).divideScalar(l || 1), n = P.length / 3, U = [], F = C(t.tex.fg);
+          for (let i = 0; i < n; i++) { const x = P[i * 3] - o.x, z = P[i * 3 + 2] - o.z; U.push(x * d.x + z * d.z, x * d.z - z * d.x); }
+          g.setAttribute('aU', new T.Float32BufferAttribute(U, 2)); g.setAttribute('aT', new T.Float32BufferAttribute(Array(n).fill([patternNumber(t.tex.p), t.tex.s]).flat(), 2)); g.setAttribute('aF', new T.Float32BufferAttribute(Array(n).fill([F.r, F.g, F.b]).flat(), 3));
+        }
         // Consistent winding (up): DoubleSide lighting flips normals on back faces.
         for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
         g.setIndex(idx);
-        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.flat(this.shaded(mesh.material)); mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
+        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.flat(this.shaded(mesh.material, t.tex ? s => this.textured(s) : null, t.tex && 'tex')); mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
       } else if (it.kind === 'shape') {
         const c = pts[0], fill = { color: it.fill, side: T.DoubleSide }; let m, frame, low = 0;
         if (it.stand) { // faces the viewer on a stem, in front of everything, like the icons

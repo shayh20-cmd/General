@@ -1,6 +1,7 @@
 import { loadModel } from './model.js';
 import { restore, uid, STYLES, isPlain } from './state.js';
 import { Renderer, faceKey } from './render.js';
+import { TEXTURES, isTexture, readTexture, writeTexture } from './textures.js';
 import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, iconColors, isSharp, SHAPES, loadIcons, readIcon } from './shapes.js';
 import { unitAt, looseBody, group, paintUnit } from './units.js';
@@ -118,6 +119,8 @@ const row = (label, ...c) => el('label', { className: 'row' }, el('span', { text
 const range = (v, a, b, s, fn) => { let live = false; return el('input', { type: 'range', min: a, max: b, step: s, value: v, oninput: e => { if (!live) { snap(); live = true; } fn(+e.target.value); }, onchange: () => { live = false; } }); };
 // Icons of the colour buttons; the part each one colours is drawn in the current colour.
 const SWATCH = {
+  texFg: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="1.500" fill="#fff" stroke="#1f2a33" stroke-width="1.4"/><g style="fill:var(--c)"><circle cx="8" cy="8" r="2.300"/><circle cx="16" cy="8" r="2.300"/><circle cx="12" cy="12" r="2.300"/><circle cx="8" cy="16" r="2.300"/><circle cx="16" cy="16" r="2.300"/></g></svg>',
+  texBg: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect style="fill:var(--c)" stroke="#1f2a33" stroke-width="1.4" x="3.500" y="3.500" width="17" height="17" rx="1.500"/><g fill="#fff" stroke="none"><circle cx="8" cy="8" r="2.300"/><circle cx="16" cy="8" r="2.300"/><circle cx="12" cy="12" r="2.300"/><circle cx="8" cy="16" r="2.300"/><circle cx="16" cy="16" r="2.300"/></g></svg>',
   edge: '<svg viewBox="0 0 24 24"><path class="o" d="M4 20 20 4"/><path class="c" d="M4 20 20 4"/></svg>',
   base: '<svg viewBox="0 0 24 24"><path class="f" d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path class="l" d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
   ground: '<svg viewBox="0 0 24 24"><path class="f" d="m12 11 10 5-10 5-10-5z"/><path class="l" d="M8.5 13V6.5L12 5l3.5 1.5V13L12 14.7z" fill="#fff"/></svg>',
@@ -161,11 +164,22 @@ function arrowTypes(cur, pick) {
     el('button', { className: 'ghost', textContent: '+ סוג חץ', onclick: () => { const id = uid(); change(() => S.arrowTypes.push({ id, name: 'סוג חדש', color: '#7a5bb5', width: 1.7, dash: 'solid', heads: 1 }), 'marks'); pick(id); } })];
 }
 // Plain colour or a type from the list. `pick(value, live)`: live while a colour is being dragged.
-// `tab`: for a selection, where choosing between the two lists paints nothing by itself. `now` is the colour it has.
+// Three ways to paint: a plain colour, a type with a name, or a texture. `tab`: for a selection, where changing the way paints nothing by itself. `now` is what it has.
+let lastTex = null;
+const wayOf = t => (isPlain(t) ? 'plain' : isTexture(t) ? 'tex' : 'type');
 function paintPick(icon, cur, pick, tab) {
-  const on = tab ? tab.on : isPlain(cur), used = [...new Set(S.schemes.flatMap(s => [...Object.values(s.paint).map(p => p.t), ...s.items.map(i => i.type)]).filter(isPlain))].slice(-8), list = tab ? [...new Set([lastPlain, ...used])] : used, act = tab ? tab.now : cur; if (tab && on && !isPlain(cur)) cur = lastPlain;
-  return [seg({ plain: 'צבע חופשי', type: 'לפי ייעוד' }, on ? 'plain' : 'type', v => { if ((v === 'plain') === on) return; if (tab) tab.set(v === 'plain'); else pick(v === 'plain' ? lastPlain : fill); }),
-    ...(on ? [el('div', { className: 'paint wrap' }, swatch(icon, 'בחירת צבע', cur, v => { lastPlain = v; pick(v, true); }), ...list.map(c => { const b = el('button', { className: 'chip', title: 'צבע שכבר בשימוש', 'aria-label': 'צבע שכבר בשימוש ' + c, 'aria-pressed': c === act, onclick: () => { lastPlain = c; pick(c); } }); b.style.background = c; return b; }))] : fillTypes(act, pick))];
+  if (!lastTex) lastTex = { p: 'dots', fg: '#8d8782', bg: '#f6f3ef', s: Math.max(.3, +(R.unit * 1.6).toPrecision(1)) };
+  const way = tab ? tab.way : wayOf(cur), used = [...new Set(S.schemes.flatMap(s => [...Object.values(s.paint).map(p => p.t), ...s.items.map(i => i.type)]).filter(isPlain))].slice(-8), list = tab ? [...new Set([lastPlain, ...used])] : used, act = tab ? tab.now : cur; if (tab && way === 'plain' && !isPlain(cur)) cur = lastPlain;
+  return [seg({ plain: 'צבע חופשי', type: 'לפי ייעוד', tex: 'טקסטורה' }, way, v => { if (v === way) return; if (tab) tab.set(v); else pick(v === 'plain' ? lastPlain : v === 'tex' ? writeTexture(lastTex) : fill); }),
+    ...(way === 'plain' ? [el('div', { className: 'paint wrap' }, swatch(icon, 'בחירת צבע', cur, v => { lastPlain = v; pick(v, true); }), ...list.map(c => { const b = el('button', { className: 'chip', title: 'צבע שכבר בשימוש', 'aria-label': 'צבע שכבר בשימוש ' + c, 'aria-pressed': c === act, onclick: () => { lastPlain = c; pick(c); } }); b.style.background = c; return b; }))] : way === 'tex' ? texturePick(isTexture(act) ? readTexture(act) : null, pick) : fillTypes(act, pick))];
+}
+function texturePick(now, pick) {
+  if (now) lastTex = now; const t = { ...(now || lastTex) }, cvs = Object.keys(TEXTURES).map(() => el('canvas')), show = () => R.patternPics(t.fg, t.bg, cvs), put = live => { lastTex = { ...t }; pick(writeTexture(t), live); }; show();
+  const LO = Math.log(.1), HI = Math.log(30), size = v => `${v < 1 ? Math.round(v * 100) + ' ס"מ' : +v.toFixed(1) + ' מ\''}`, bar = range((Math.log(t.s) - LO) / (HI - LO), 0, 1, .01, v => { t.s = +Math.exp(LO + v * (HI - LO)).toPrecision(2); bar.previousElementSibling.textContent = `קנה מידה ${size(t.s)}`; put(true); });
+  bar.setAttribute('aria-label', 'קנה המידה של הטקסטורה');
+  return [el('div', { className: 'icons tex' }, ...Object.entries(TEXTURES).map(([k, name], i) => el('button', { 'data-tip': name, 'aria-label': name, 'data-tex': k, 'aria-pressed': !!now && k === t.p, onclick: () => { t.p = k; put(); const b = $(`[data-tex=${k}]`); if (b) b.focus({ preventScroll: true }); } }, cvs[i]))),
+    el('div', { className: 'paint' }, swatch('texFg', 'צבע הדוגמה', t.fg, v => { t.fg = v; show(); put(true); }), swatch('texBg', 'צבע הרקע של הטקסטורה', t.bg, v => { t.bg = v; show(); put(true); }), el('button', { className: 'swatch swap', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.500h13M14.500 5 18 8.500 14.500 12M19 15.500H6M9.500 12 6 15.500 9.500 19"/></svg>', 'data-tip': 'החלפה בין הצבעים', 'aria-label': 'החלפה בין הצבעים', onclick: () => { [t.fg, t.bg] = [t.bg, t.fg]; put(); } })),
+    row(`קנה מידה ${size(t.s)}`, bar)];
 }
 // ---------- clean-up: lines of the model that are not drawn, in any view. The volumes do not change.
 let marked = new Set(), box = null, nearLine = null, restoring = false, shortCm = 40, inSight = { key: '', on: new Map(), t: 0 };
@@ -242,12 +256,12 @@ function paintUnits(how, v, live) {
   const go = () => { for (const u of units) paintUnit(model, scheme().paint, u, how, v, (...a) => R.look(...a)); }; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); }
 }
 function unitPanel() {
-  const { t, m } = unitLook(), on = unitPlain ?? (t ? isPlain(t) : !!plain);
+  const { t, m } = unitLook(), way = unitPlain ?? wayOf(t || plain || fill);
   return sec('צביעה', el('p', { textContent: unitCount() }), lookBar(['solid', 'x', 'h', 'none'], m === undefined ? '' : m || 'solid', v => paintUnits(v)),
-    ...paintPick('base', t || (on ? plain || lastPlain : fill), (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { on, set: v => { unitPlain = v; panel(); }, now: t }),
+    ...paintPick('base', t || (way === 'plain' ? lastPlain : fill), (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { way, set: v => { unitPlain = v; panel(); }, now: t }),
     el('button', { className: 'ghost', textContent: 'ביטול הבחירה', title: 'Esc', onclick: () => { dropUnits(); panel(); overlay(); } }));
 }
-const takePaint = (v, live) => { if (isPlain(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
+const takePaint = (v, live) => { if (isPlain(v) || isTexture(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
 function fillTypes(cur, pick) {
   return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })), check('במקרא', !t.hide, v => change(() => { t.hide = !v; }, 'marks')))])),
     el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); } })];
@@ -385,7 +399,7 @@ const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.
 // A tree: every view is a folder, with the layers of the model and what was drawn on it; drawn kinds open to single elements.
 const treeOpen = new Set(); let treeAuto = null, treeTop = 0;
 function itemName(it) {
-  const type = l => (l.find(t => t.id === it.type) || { name: 'צבע חופשי' }).name;
+  const type = l => (l.find(t => t.id === it.type) || (isTexture(it.type) && { name: 'טקסטורה: ' + TEXTURES[readTexture(it.type).p] }) || { name: 'צבע חופשי' }).name;
   return { pin: () => it.icon === 'letter' ? `אות ${it.letter || 'א'}` : ICONS[it.icon] ? ICONS[it.icon][0] : (S.icons.find(q => q.id === it.icon) || { name: 'אייקון' }).name, text: () => it.text, arrow: () => type(S.arrowTypes), area: () => type(S.fillTypes), shape: () => SHAPES[it.shape][0], scatter: () => it.pts.length > 1 ? 'שורה' : 'בודד' }[it.kind]();
 }
 function goTo(i, id = null) { S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }

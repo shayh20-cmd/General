@@ -1,0 +1,28 @@
+// Painting with a texture: patterns, two colours and a size, on bodies and on polygons.
+const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), fs = require('fs'), out = path.join(__dirname, 'out');
+(async () => {
+  fs.mkdirSync(out, { recursive: true });
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 900 } }), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text().slice(0, 600))); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=12'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  const bx = await p.locator('#over').boundingBox(), at = async (x, y, z) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
+  const paint = () => p.evaluate(() => AXO.debug.S.schemes[0].paint), T = '[data-part=paint] ', settle = () => p.waitForFunction(() => AXO.debug.R.n >= 12), col = (n, v) => p.locator(`${T}input[aria-label="${n}"]`).fill(v);
+  // Mean and spread of the picture around a place in the model.
+  const look = async (x, y, z, r = 8) => { await settle(); return p.evaluate(([x, y, z, r]) => { const { R } = AXO.debug, c = document.createElement('canvas'), g = c.getContext('2d'), k = R.cv.width / R.W; c.width = R.cv.width; c.height = R.cv.height; g.drawImage(R.cv, 0, 0); const [u, v] = R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])), d = g.getImageData((u - r) * k, (v - r) * k, 2 * r * k, 2 * r * k).data; let s = [0, 0, 0], q = 0, n = d.length / 4; for (let i = 0; i < d.length; i += 4) { for (let j = 0; j < 3; j++) s[j] += d[i + j] / n; q += d[i] * d[i] / n; } return { rgb: s.map(Math.round), spread: Math.sqrt(q - s[0] * s[0]) }; }, [x, y, z, r]); };
+  const flat = await look(-34, 3, .04); await p.mouse.click(...await at(-40, 5, .04)); const start = JSON.stringify(await paint()); await p.click(T + 'button:text-is("טקסטורה")'); assert.equal(JSON.stringify(await paint()), start, 'the tab paints nothing'); assert.equal(await p.locator('[data-tex]').count(), 12);
+  // Every sample is a different picture.
+  const pics = await p.locator('[data-tex] canvas').evaluateAll(l => l.map(c => c.toDataURL())); assert.equal(new Set(pics).size, 12);
+  await p.click('[data-tex=check]'); let t = (await paint()).park.t; assert(/^tx:check:#[0-9a-f]{6}:#[0-9a-f]{6}:[\d.]+$/.test(t), t); assert.equal(await p.getAttribute('[data-tex=check]', 'aria-pressed'), 'true');
+  await col('צבע הדוגמה', '#204060'); await col('צבע הרקע של הטקסטורה', '#f0f0e0'); t = (await paint()).park.t; assert(t.startsWith('tx:check:#204060:#f0f0e0:'), t); const tx = await look(-34, 3, .04); assert(tx.spread > 60 && tx.spread > flat.spread * 2, 'pattern shows ' + JSON.stringify([flat, tx]));
+  const bar = p.locator('[aria-label="קנה המידה של הטקסטורה"]'), s0 = +t.split(':')[4]; await bar.fill('0.8'); t = (await paint()).park.t; assert(+t.split(':')[4] > s0); assert(/קנה מידה .* מ'/.test(await p.textContent('[data-part=paint]')));
+  // One step back for each move; swapping the colours.
+  await p.click('[aria-label="החלפה בין הצבעים"]'); assert((await paint()).park.t.startsWith('tx:check:#f0f0e0:#204060:')); await p.click('#undo'); assert.equal((await paint()).park.t, t); await p.click('#undo'); assert.equal(+(await paint()).park.t.split(':')[4], s0);
+  // Walls and roofs of a group, several bodies together, see-through, and back to a colour.
+  await p.click('[data-tex=pebbles]'); await p.mouse.click(...await at(20, -26, 45)); await p.click(T + 'button:text-is("טקסטורה")'); await p.click('[data-tex=brick]'); await bar.fill('0.6'); assert((await paint()).proj.t.startsWith('tx:brick:')); await settle(); await p.screenshot({ path: out + '/tex-brick.png' });
+  await p.click('.looks [data-look=x]'); await settle(); assert.deepEqual(errs, []); await p.click('.looks [data-look=solid]'); await p.click(T + 'button:text-is("צבע חופשי")'); await p.locator(T + '[aria-label="בחירת צבע"]').fill('#aa5533'); assert.equal((await paint()).proj.t, '#aa5533');
+  // A polygon takes one too, and it is in the export and kept after a reload.
+  await p.click('#tools [data-t=area]'); await p.click('#panel button:text-is("טקסטורה")'); await p.click('[data-tex=hatch]'); for (const q of [[-70, 60, .1], [-20, 60, .1], [-20, 95, .1], [-70, 95, .1]]) await p.mouse.click(...await at(...q)); await p.keyboard.press('Enter');
+  const it = await p.evaluate(() => AXO.debug.S.schemes[0].items.slice(-1)[0]); assert(it.kind === 'area' && it.type.startsWith('tx:hatch:')); await p.waitForTimeout(500); await p.reload(); await p.waitForFunction(() => window.AXO && AXO.debug.S); assert((await paint()).park.t.startsWith('tx:pebbles')); await settle();
+  // All of them, side by side on the pavements.
+  await p.evaluate(() => { const { S, R, model } = AXO.debug, all = ['dots', 'grid', 'sand', 'check', 'hatch', 'cross', 'planks', 'brick', 'hex', 'pebbles', 'grass', 'waves'], sc = S.schemes[0]; sc.items = []; sc.paint = { roads: { t: 'road' } }; [...new Set(model.parts.map(q => q.key))].filter(k => /^b\d/.test(k)).forEach((k, i) => { sc.paint[k] = { t: `tx:${all[i % 12]}:#35506b:#f3eee4:5` }; }); R.buildBase(S); R.buildMarks(S); }); await settle(); await p.screenshot({ path: out + '/tex-all.png' });
+  assert.deepEqual(errs, []); await b.close(); console.log('texture ok');
+})().catch(e => { console.error(e); process.exit(1); });

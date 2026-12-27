@@ -14,4 +14,5 @@ node test/panel.test.js & h=$!
 node test/menu.test.js & i=$!
 node test/units.test.js & l=$!
 node test/clean.test.js & m=$!
-wait $i; wait $j; wait $l; wait $m; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
+node test/texture.test.js & o=$!
+wait $i; wait $j; wait $l; wait $m; wait $o; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g

@@ -1,3 +1,4 @@
+import { isTexture, readTexture } from './textures.js';
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
   model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: 0, el: 42 },
@@ -7,7 +8,7 @@ export const STYLES = {
 };
 // What something is painted with: a type from the list, or a plain colour written as '#rrggbb', which has no name and no legend row.
 export const isPlain = t => typeof t === 'string' && t[0] === '#';
-export const paintOf = (t, types) => isPlain(t) ? { id: t, color: t, grad: false } : types[t];
+export const paintOf = (t, types) => isPlain(t) ? { id: t, color: t, grad: false } : isTexture(t) ? { id: t, color: readTexture(t).bg, grad: false, tex: readTexture(t) } : types[t];
 const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
 export const defaults = () => ({
   v: 2,
