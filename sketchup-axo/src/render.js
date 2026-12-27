@@ -8,7 +8,7 @@ import { arrowGeometry, drawIcon } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
-export const SAMPLES = 64;
+export const SAMPLES = 192;
 
 export class Renderer {
   constructor(canvas) {
@@ -17,11 +17,11 @@ export class Renderer {
     this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
     this.scene = new T.Scene(); this.scene.background = WHITE.clone();
     this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006;
+    const big = this.gl.capabilities.maxTextureSize >= 8192 ? 4096 : 2048; this.sun.shadow.mapSize.set(big, big);
     this.amb = new T.AmbientLight(0xffffff, 1);
     this.scene.add(this.sun, this.sun.target, this.amb);
     this.base = new T.Group(); this.marks = new T.Group(); this.scene.add(this.base, this.marks);
-    this.ray = new T.Raycaster(); this.n = 0; this.max = SAMPLES;
+    this.ray = new T.Raycaster(); this.n = 0; this.samples = this.max = +new URLSearchParams(location.search).get('n') || SAMPLES;
     const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
     this.blend = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, b: { value: null }, k: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a,b;uniform float k;void main(){gl_FragColor=mix(texture2D(a,v),texture2D(b,v),k);}' });
     this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
@@ -162,19 +162,28 @@ export class Renderer {
   }
 
   // Sun from the viewer's left, so the two visible sides of a block get different tones.
-  sunBearing() { return Math.round((Math.atan2(this.dir.x, -this.dir.z) * 180 / Math.PI + 180 + 65) % 360); }
+  sunBearing() { return Math.round((Math.atan2(this.dir.x, -this.dir.z) * 180 / Math.PI + 180 + 42) % 360); }
 
   step() {
     if (this.n >= this.max || !this.cam || !this.rt) return false;
-    const i = this.n + 1, u = hal(i, 2), w = 2 * Math.PI * hal(i, 3), st = this.style, S = st.shadow * 3.4, K = st.ao * 3.4, isSun = !K || i % 2 === 1, share = K ? .5 : 1;
+    const st = this.style, i = this.n + 1;
+    // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
+    let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
+    // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.
+    const isSun = !skyE || i % 3 === 1, k = !skyE ? i : isSun ? (i + 2) / 3 : i - Math.floor((i + 2) / 3), u = hal(k, 2), w = 2 * Math.PI * hal(k, 3);
     const el = st.el * Math.PI / 180, az = st.az * Math.PI / 180, d = V(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
-    if (isSun) { const r = st.blur * .22 * Math.sqrt(u); d.add(V(r * Math.cos(w), 0, r * Math.sin(w))).normalize(); }
-    else { const r = Math.sqrt(u); d.set(r * Math.cos(w), Math.sqrt(1 - u) + .12, r * Math.sin(w)).normalize(); }
+    if (isSun) { // jitter across the disc of the sun
+      const a = d.clone().cross(V(0, 1, 0)).normalize(), b = a.clone().cross(d), r = st.blur * .16 * Math.sqrt(u); d.addScaledVector(a, r * Math.cos(w)).addScaledVector(b, r * Math.sin(w)).normalize();
+    } else { const y = .04 + .96 * u, r = Math.sqrt(1 - y * y); d.set(r * Math.cos(w), y, r * Math.sin(w)); }
     const L = this.sun, asp = this.camData.w / this.camData.h, R = Math.min(this.diag / 2 + 1, this.unit * 100 * Math.max(1, asp)), mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
-    const center = R < this.diag / 2 ? this.focus : mid, D = this.diag + R + 10, c = L.shadow.camera;
+    const center = R < this.diag / 2 ? this.focus : mid, D = this.diag + R + 10, c = L.shadow.camera, texel = 2 * R / L.shadow.mapSize.x;
     L.target.position.copy(center); L.position.copy(center).addScaledVector(d, D);
-    if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix(); L.shadow.normalBias = R / 900; }
-    L.intensity = isSun ? S : K; this.amb.intensity = Math.max(.2, Math.PI - share * S * Math.sin(el) - (K ? .5 * K * .67 : 0));
+    c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix();
+    // Turning the shadow map a little every time averages its pixels away.
+    c.up.set(Math.cos(i * 2.4), .01, Math.sin(i * 2.4)); L.shadow.normalBias = texel * 1.3; L.shadow.bias = -texel * .6 / (D * 2);
+    const warm = st.warm || 0;
+    L.color.setRGB(1, 1 - .05 * warm, 1 - .12 * warm); if (!isSun) L.color.setRGB(1 - .06 * warm, 1 - .06 * warm, 1);
+    L.intensity = Math.PI * (isSun ? sunE / Math.sin(el) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);
     // Offsets along the line of sight keep the picture unchanged and only move depth.
     const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
     this.shift.forEach(([o, k]) => off(o, k)); this.front.forEach(([o, k]) => off(o, -k));

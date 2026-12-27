@@ -6,8 +6,8 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   const p = await b.newPage({ viewport: { width: 1360, height: 860 } }), errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.addInitScript(() => { window.calls = []; window.sketchup = new Proxy({}, { get: (_, n) => (...a) => { const o = a[a.length - 1], cb = o && o.onCompleted; if (cb) a.pop(); calls.push([n, ...a]); if (cb) setTimeout(cb, 0); if (n === 'export_begin') setTimeout(() => AXO.exportReady(true), 0); } }); });
-  await p.goto('file://' + path.join(__dirname, '../plugin/axo_diagrams/ui/index.html'));
-  const settle = () => p.waitForFunction(() => AXO.debug.R.n >= 64, null, { timeout: 60000 });
+  await p.goto('file://' + path.join(__dirname, '../plugin/axo_diagrams/ui/index.html') + '?n=24');
+  const settle = () => p.waitForFunction(() => AXO.debug.R.n >= 24, null, { timeout: 60000 });
   if (persp) { // Perspective camera: horizontal field of view becomes vertical.
     for (const q of JSON.parse(ruby('send', 'persp'))) await p.evaluate(q); await settle(); await p.screenshot({ path: out + '/5-persp.png' });
     const v = await p.evaluate(() => AXO.debug.R.cam.fov); assert(Math.abs(v - 2 * Math.atan(Math.tan(35 * Math.PI / 360) * 9 / 16) * 180 / Math.PI) < 1e-6);
@@ -53,12 +53,12 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   await tool('בחירה'); await click(-35, -40, 0); assert.equal(await p.locator('.grip').count(), 2); await p.mouse.move(...await px(48, -40, 0)); await p.mouse.down(); await p.mouse.move(...await px(30, -44, 0), { steps: 3 }); await p.mouse.up();
   assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180030) < .3, 'drag'); await p.click('#undo'); assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180048) < .3, 'undo');
   for (const [i, t] of ['קווי', 'צבע רווי'].entries()) { await btn(t); await settle(); await p.screenshot({ path: `${out}/${3 + i}-style.png` }); }
-  await btn('רך ונופי'); await btn('שכפול'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
+  await btn('מאקט'); await btn('שכפול'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
   // Both schemes through the page and back into the real Ruby writer.
   await p.click('#many'); await p.waitForFunction(() => calls.some(c => c[0] === 'export_done'), null, { timeout: 100000 });
   const f = out + '/calls.json'; fs.writeFileSync(f, JSON.stringify(await p.evaluate(() => calls.filter(c => c[0] !== 'ready'))));
   const state = JSON.parse(ruby('replay', 'x', f, out)); assert.deepEqual(state, await S(), 'state survives the round trip');
-  const dir = fs.readdirSync(out).find(d => d.startsWith('axo_')), png = fs.readdirSync(path.join(out, dir)).sort(); assert.equal(png.length, 2);
+  const dir = fs.readdirSync(out).filter(d => d.startsWith('axo_')).sort().pop(), png = fs.readdirSync(path.join(out, dir)).sort(); assert.equal(png.length, 2);
   const buf = fs.readFileSync(path.join(out, dir, png[0])); assert.equal(buf.readUInt32BE(16), 1920); fs.copyFileSync(path.join(out, dir, png[0]), out + '/6-export.png');
   assert.deepEqual(errs, []); console.log('ok'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

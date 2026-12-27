@@ -1,11 +1,13 @@
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
-  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .42, ao: .34, blur: .5, fade: .6, halo: false, pin: 'solid' },
-  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, blur: 0, fade: 0, halo: true, pin: 'line' },
-  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, base: '#f6f7f8', ground: '#ffffff', shadow: .28, ao: .3, blur: .2, fade: .25, halo: true, pin: 'solid' },
+  model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: false, el: 42 },
+  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, blur: .6, warm: .3, vignette: true, fade: .6, halo: false, pin: 'solid' },
+  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, blur: 0, warm: 0, vignette: true, fade: 0, halo: true, pin: 'line' },
+  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, blur: .25, warm: 0, vignette: true, fade: .25, halo: true, pin: 'solid' },
 };
+const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false };
 export const defaults = () => ({
-  v: 1,
+  v: 2,
   arrowTypes: [
     { id: 'car', name: 'רכב', color: '#e2553d', width: 2.4, dash: 'solid', heads: 1 },
     { id: 'ped', name: 'הולכי רגל', color: '#2f7f9e', width: 1.7, dash: 'dashed', heads: 2 },
@@ -18,8 +20,9 @@ export const defaults = () => ({
     { id: 'pub', name: 'ציבורי', color: '#5b8fc7', grad: false },
     { id: 'off', name: 'תעסוקה', color: '#9a7fb8', grad: false },
     { id: 'grn', name: 'שטח ירוק', color: '#7fb069', grad: true },
+    ROAD,
   ],
-  style: { preset: 'soft', ...STYLES.soft, az: null, el: 48, materials: false, vignette: true, groundOn: true, legend: true },
+  style: { az: null, materials: false, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
   schemes: [{ id: uid(), name: 'מצב קיים', paint: {}, items: [] }],
   cur: 0,
 });
@@ -28,7 +31,13 @@ export function restore(json, office) {
   const read = s => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
   const s = read(json), o = read(office), src = s || o;
   if (src) for (const k of ['arrowTypes', 'fillTypes']) if (Array.isArray(src[k]) && src[k].length) d[k] = src[k];
-  if (src && src.style) Object.assign(d.style, src.style);
+  if (src && src.style) {
+    Object.assign(d.style, src.style);
+    if (src.v !== 2) { // 0.1 used a weaker light model: keep the user's colours and lines, take the new light
+      const n = STYLES[d.style.preset] || STYLES.soft; for (const k of ['shadow', 'ao', 'blur', 'warm']) d.style[k] = n[k];
+      if (!d.fillTypes.some(t => t.id === 'road')) d.fillTypes.push(ROAD);
+    }
+  }
   if (s && Array.isArray(s.schemes) && s.schemes.length) { d.schemes = s.schemes; d.cur = Math.min(s.cur || 0, s.schemes.length - 1); }
   return d;
 }

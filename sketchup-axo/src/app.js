@@ -1,6 +1,6 @@
 import { loadModel } from './model.js';
 import { restore, uid, STYLES } from './state.js';
-import { Renderer, faceKey, SAMPLES } from './render.js';
+import { Renderer, faceKey } from './render.js';
 import { ICONS, drawIcon } from './shapes.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -106,7 +106,7 @@ function panel() {
   else out.push(sec('סכימה', row('שם', el('input', { type: 'text', value: sc.name, onchange: e => { change(() => { sc.name = e.target.value; }, 'marks'); tabs(); } })), el('button', { className: 'ghost', textContent: 'מחיקת הסכימה', disabled: S.schemes.length < 2, onclick: () => { change(() => { S.schemes.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); }); tabs(); panel(); } })));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
   out.push(sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
-    s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה עדינה', 'ao', 0, 1, .02),
+    s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('חום האור', 'warm', 0, 1, .02),
     s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), row('צבע הקו', colorIn(st.edge, v => { st.edge = v; after('base'); })), row('צבע הנפחים', colorIn(st.base, v => { st.base = v; after('base'); })), row('צבע הרקע', colorIn(st.ground, v => { st.ground = v; after('base'); })),
     check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')), check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
   $('#panel').replaceChildren(...out);
@@ -195,7 +195,7 @@ let exportGo = null;
 const frame = () => new Promise(r => setTimeout(r, 0));
 const ask = (n, ...a) => new Promise(r => su[n](...a, { onCompleted: r }));
 async function render(width) {
-  R.resize(R.W, R.H, width / R.W); R.max = SAMPLES;
+  R.resize(R.W, R.H, width / R.W); R.max = R.samples;
   while (R.step()) if (R.n % 4 === 0) await frame();
   const c = el('canvas', { width: R.cv.width, height: R.cv.height }), x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); drawLegend(x, c.width, c.height, legendRows()); return c.toDataURL('image/png').split(',')[1];
 }
