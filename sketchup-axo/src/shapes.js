@@ -39,6 +39,37 @@ export function arrowGeometry({ pts, w, heads, from, to, curve, flat, lift, grow
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setAttribute('ds', new T.Float32BufferAttribute(ds, 3)); g.setIndex(idx); return g;
 }
 
+// Repeatable random numbers, so a row of trees looks the same after every update.
+const seeded = id => { let h = 2166136261; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0; return (h >>> 0) / 4294967296; }; };
+
+// Trees stand on the line at even steps; people are spread loosely around it.
+export function scatter(it, pts) {
+  const r = seeded(it.id), tree = it.what === 'tree', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
+  const len = path ? path.getLength() : 0, n = len ? Math.min(1500, Math.max(1, Math.round(len / it.gap))) : 0;
+  for (let i = 0; i <= n; i++) {
+    const p = n ? path.getPointAt(i / n) : pts[0].clone(), k = n ? it.gap : 0;
+    if (tree) { p.x += (r() - .5) * k * .15; p.z += (r() - .5) * k * .15; } else { p.x += (r() - .5) * k * 1.6; p.z += (r() - .5) * k * 1.6; }
+    out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), r() * 6.28), V(1, 1, 1).multiplyScalar(it.h * (tree ? .8 + r() * .4 : .93 + r() * .14))));
+  }
+  // Shapes are one metre tall: [geometry, use the item's colour]
+  const ball = (x, y, z, s) => new T.IcosahedronGeometry(s, 1).translate(x, y, z);
+  const parts = tree ? [[new T.CylinderGeometry(.022, .03, .45, 6).translate(0, .22, 0), false], [ball(0, .68, 0, .27), true], [ball(.15, .55, .08, .2), true], [ball(-.14, .53, -.07, .21), true], [ball(-.02, .84, -.04, .17), true]]
+    : [[new T.CylinderGeometry(.13, .09, .8, 7).translate(0, .4, 0), true], [ball(0, .9, 0, .1), true]];
+  return parts.map(([g, own]) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; return m; });
+}
+
+// Lettering lying on the ground, centred between two points and turned to read from the viewer's side.
+export function groundText(it, a, b, right, height) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'), px = 160, font = `600 ${px}px "Segoe UI",Arial,sans-serif`;
+  x.font = font; c.width = Math.min(8000, Math.ceil(x.measureText(it.text).width) + 40); c.height = px * 1.4;
+  x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = /[\u0590-\u06ff]/.test(it.text) ? 'rtl' : 'ltr'; x.fillStyle = '#fff'; x.fillText(it.text, c.width / 2, c.height / 2, c.width);
+  const r = b.clone().sub(a).setY(0); if (r.lengthSq() < 1e-6) return null; r.normalize(); if (r.dot(right) < 0) r.negate();
+  const n = V(0, 1, 0), t = new T.CanvasTexture(c); t.anisotropy = 8;
+  // The letters are the alpha channel, so their colour stays exact at the edges.
+  const m = new T.Mesh(new T.PlaneGeometry(height * 1.4 * c.width / c.height, height * 1.4), new T.MeshLambertMaterial({ map: t, color: it.color, transparent: true, depthWrite: false }));
+  m.matrixAutoUpdate = false; m.matrix.makeBasis(r, n.clone().cross(r), n).setPosition(a.clone().lerp(b, .5)); m.receiveShadow = true; return m;
+}
+
 const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
 export const ICONS = {
   person: ['אדם', c => { dot(c, 0, -24, 9); dot(c, 0, -3, 10); c.fillRect(-10, -3, 20, 17); c.fillRect(-8, 8, 7, 26); c.fillRect(1, 8, 7, 26); }],

@@ -27,6 +27,10 @@ const style = process.argv[2] || 'מאקט', n = process.argv[3] || 60;
     const d = { origin: [0, 0, 0], cam: { eye: [9000, -16000, 15000], target: [20 * I, 10 * I, 0], up: [0, 0, 1], persp: false, height: 230 * I, w: 1500, h: 1000 }, defs, inst };
     AXO.begin('scene'); AXO.chunk(JSON.stringify(d)); AXO.end();
     const { S, R } = AXO.debug; S.schemes[0].paint = { proj: { t: 'com' }, roads: { t: 'road' } }; S.fillTypes[1].color = '#d2512c'; S.style.legend = false; R.buildBase(S);
+    const g = (x, y) => [...rot(x, y), .06], tr = (id, a, b, o) => ({ id, kind: 'scatter', what: 'tree', gap: 9, h: 8, color: '#5f8f86', pts: [g(...a), g(...b)], ...o }), man = { what: 'man', gap: 4, h: 1.9, color: '#3c4247' };
+    S.schemes[0].items = [{ id: 't1', kind: 'text', text: 'רחוב הרצל', size: 3, color: '#ffffff', pts: [g(95, 20), g(95, 90)] }, { id: 't2', kind: 'text', text: 'שדרות בן גוריון', size: 3, color: '#ffffff', pts: [g(-97, 20), g(-97, 90)] },
+      tr('a', [107, -110], [107, 170]), tr('b', [-87, -120], [-87, 170]), tr('c', [-30, 60], [40, 60], { gap: 13 }), tr('p', [86, -100], [86, 150], man), tr('q', [0, -42], [80, -42], man), tr('r', [40, -10], [82, -6], { gap: 7 })];
+    R.buildMarks(S);
   });
   await p.click(`button:text-is("${style}")`); await p.waitForFunction(n => AXO.debug.R.n >= n, +n, { timeout: 110000 });
   await p.screenshot({ path: path.join(__dirname, `out/city-${process.argv[4] || 'model'}.png`) }); console.log(style, await p.evaluate(() => AXO.debug.model.tris), Date.now() - t0); await b.close();

@@ -4,7 +4,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
-import { arrowGeometry, drawIcon } from './shapes.js';
+import { arrowGeometry, drawIcon, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
@@ -27,7 +27,7 @@ export class Renderer {
     this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
     this.quad = new FullScreenQuad(this.blend); this.acc = [];
   }
-  dispose(g) { g.traverse(o => { if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
+  dispose(g) { g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
 
   setModel(m) {
     this.m = m;
@@ -151,6 +151,11 @@ export class Renderer {
         for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
         g.setIndex(idx);
         const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.id = it.id; this.marks.add(mesh);
+      } else if (it.kind === 'scatter') {
+        for (const m of scatter(it, pts)) { m.userData.id = it.id; this.marks.add(m); }
+      } else if (it.kind === 'text') {
+        const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
+        if (m) { m.userData.id = it.id; m.renderOrder = 3; this.marks.add(m); }
       } else if (it.kind === 'pin') {
         const col = it.color, h = u * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
@@ -208,7 +213,7 @@ export class Renderer {
   markAt(x, y, items) {
     for (const it of items) if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]).add(V(0, this.unit * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
     const hs = this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id));
-    const rank = o => items.find(i => i.id === o.object.userData.id).kind === 'arrow' ? 0 : 1; hs.sort((a, b) => rank(a) - rank(b));
+    const rank = o => ({ arrow: 0, area: 2 })[items.find(i => i.id === o.object.userData.id).kind] ?? 1; hs.sort((a, b) => rank(a) - rank(b));
     return hs.length ? hs[0].object.userData.id : null;
   }
   onPlane(x, y, height) { return this.aim(x, y).ray.intersectPlane(new T.Plane(V(0, 1, 0), -height), V()); }

@@ -47,8 +47,14 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   s = await S(); const ar = s.schemes[0].items[0]; assert.equal(ar.pts.length, 4); for (const q of ar.pts) assert(Math.abs(q[2]) < .1, 'arrow height ' + q[2]); assert(Math.abs(ar.pts[3][0] - 180006) < .3 && Math.abs(ar.pts[3][1] - 660030) < .3, 'behind building ' + ar.pts[3]);
   await tool('חץ אנכי'); await click(-22, 15, 34); await click(-22, 15, 46); await tool('שטח'); await p.click('[aria-label="בחירת שטח ירוק"]'); for (const q of [[12, 0], [6, 7], [-15, 7], [-15, -6], [6, -6]]) await click(...q, 0); await p.keyboard.press('Enter');
   await tool('אייקון'); await p.click('[aria-label="אדם"]'); await click(9, -28, 0);
-  s = await S(); assert.deepEqual(s.schemes[0].items.map(i => i.kind), ['arrow', 'arrow', 'arrow', 'area', 'pin']); const v = s.schemes[0].items[2]; assert(v.vertical && Math.abs(v.pts[1][2] - 46) < .3, 'vertical ' + JSON.stringify(v.pts));
+  await tool('טקסט'); await p.fill('#panel input[type=text]', 'רחוב הרצל'); await click(-45, -30, 0); await click(-45, 20, 0);
+  await tool('עצים ואנשים'); await click(-36, -30, 0); await click(24, -30, 0); await p.keyboard.press('Enter'); await btn('אנשים'); await click(40, -25, 0); await p.keyboard.press('Enter');
+  s = await S(); assert.deepEqual(s.schemes[0].items.map(i => i.kind), ['arrow', 'arrow', 'arrow', 'area', 'pin', 'text', 'scatter', 'scatter']);
+  assert.equal(s.schemes[0].items[5].text, 'רחוב הרצל'); assert.equal(s.schemes[0].items[7].what, 'man'); assert.equal(s.schemes[0].items[7].pts.length, 1);
+  assert.equal(await p.evaluate(() => AXO.debug.R.marks.children.find(o => o.isInstancedMesh).count), 9, '60 m at 8 m steps'); const v = s.schemes[0].items[2]; assert(v.vertical && Math.abs(v.pts[1][2] - 46) < .3, 'vertical ' + JSON.stringify(v.pts));
   await settle(); await p.screenshot({ path: out + '/2-marked.png' });
+  // Text is selected on the model and edited in place; one undo brings it back.
+  await tool('בחירה'); await click(-45, -5, 0); await p.fill('#panel section:first-child input[type=text]', 'שדרות'); await p.keyboard.press('Tab'); assert.equal((await S()).schemes[0].items[5].text, 'שדרות'); await p.click('#undo'); assert.equal((await S()).schemes[0].items[5].text, 'רחוב הרצל');
   // Select, drag a point, undo.
   await tool('בחירה'); await click(-35, -40, 0); assert.equal(await p.locator('.grip').count(), 2); await p.mouse.move(...await px(48, -40, 0)); await p.mouse.down(); await p.mouse.move(...await px(30, -44, 0), { steps: 3 }); await p.mouse.up();
   assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180030) < .3, 'drag'); await p.click('#undo'); assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180048) < .3, 'undo');
