@@ -11,7 +11,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   if (process.argv[2] !== 'names') { // two parts, run side by side: angles, names
   // The camera bar: the name of the view; turning offers to save; the name turns back. Leaving a view without saving drops the turn.
   const bar = () => p.locator('#cam-view span').last().textContent(), pick = async t => { await p.click('#cam-more'); await p.click(`#menu button:has(span:text-is("${t}"))`); };
-  assert.equal(await bar(), 'מצב קיים'); assert.equal(await drift(), false); await turn(60, 0); assert(!near(await cam(), home)); assert.equal(await drift(), true); assert.equal(await state(), 'שונתה'); await p.click('#cam-view'); assert(near(await cam(), home)); assert.equal(await drift(), false);
+  assert.equal(await bar(), 'מצב קיים'); assert.equal(await drift(), false); await turn(60, 0); assert(!near(await cam(), home)); assert.equal(await drift(), true); assert.equal(await state(), 'שונתה'); { const q = await p.locator('#cam-save').boundingBox(), c = await p.locator('#cam-view').boundingBox(); assert(Math.abs(q.x - c.x - c.width) < 8 && q.width < 50, 'an icon beside the camera'); await p.hover('#cam-save'); await p.waitForTimeout(100); await p.screenshot({ path: out + '/save.png' }); } await p.click('#cam-view'); assert(near(await cam(), home)); assert.equal(await drift(), false);
   await turn(60, 0); await tab(2); assert(near(await cam(), home)); assert.equal(await bar(), 'פרוגרמה');
   // Set for all the views that have none of their own.
   await turn(60, 0); const shared = await cam(); await pick('שמירה כזווית המשותפת'); assert.equal(await drift(), false); await tab(1); assert(near(await cam(), shared)); await tab(2);
