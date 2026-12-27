@@ -210,7 +210,7 @@ function panel() {
     if (it.kind === 'text') k.push(...textOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(clipBar(), ...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); have.item = (sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
+    k.push(clipBar(), orderBar(it), ...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); have.item = (sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
   }
   const painting = () => {
     const go = fn => v => { fn(v); if (tool === 'paint') panel(); else setTool('paint'); }; // touching it takes up the brush
@@ -387,7 +387,12 @@ function rightButton(o) {
   o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
   addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more')) closeMenu(); }, true); addEventListener('wheel', closeMenu, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
 }
-const clipBar = () => el('div', { className: 'pair' }, el('button', { textContent: 'העתקה', title: 'Ctrl+C', onclick: () => { copy(); panel(); } }), el('button', { textContent: 'הדבקה', title: 'Ctrl+V', disabled: !clip, onclick: paste }));
+const CLIP = {
+  copy: ['העתקה', 'Ctrl+C', '<rect x="8.500" y="8.500" width="11" height="11.500" rx="1.500"/><path d="M15.500 8.500V5.500A1.500 1.500 0 0 0 14 4H6a1.500 1.500 0 0 0-1.500 1.500V14A1.500 1.500 0 0 0 6 15.500h2.500"/>', () => { copy(); panel(); }],
+  cut: ['גזירה', 'Ctrl+X', '<circle cx="7" cy="18" r="2.500"/><circle cx="17" cy="18" r="2.500"/><path d="M8.400 15.900 16 4M15.600 15.900 8 4"/>', cut],
+  paste: ['הדבקה', 'Ctrl+V', '<path d="M9 5.500H6.500A1.500 1.500 0 0 0 5 7v12a1.500 1.500 0 0 0 1.500 1.500h11A1.500 1.500 0 0 0 19 19V7a1.500 1.500 0 0 0-1.500-1.500H15"/><rect x="9" y="3.500" width="6" height="4" rx="1"/><path d="M12 10.500v6.500m-2.700-2.700L12 17l2.700-2.700"/>', paste],
+};
+const clipBar = () => el('div', { className: 'order', role: 'group', 'aria-label': 'עריכה' }, el('span', { textContent: 'עריכה' }), ...Object.entries(CLIP).map(([k, [name, key, svg, fn]]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>`, 'data-tip': `${name} ${key}`, 'aria-label': name, 'data-clip': k, disabled: k === 'paste' && !clip, onclick: () => { fn(); const b = $(`[data-clip=${k}]`); if (b) b.focus(); } })));
 // A copy of the selected element in another view, at the same place.
 const copyTo = it => S.schemes.length < 2 ? [] : [row('העתקה למבט', pickOne({ '': 'בחירת מבט…', ...Object.fromEntries(S.schemes.map((s, i) => [i, s.name || 'ללא שם']).filter(([i]) => i !== S.cur).map(([i, n]) => ['v' + i, n])) }, '', v => {
   if (!v) return; const to = S.schemes[+v.slice(1)]; change(() => { const c = JSON.parse(JSON.stringify(it)); c.id = uid(); delete c.z; to.items.push(c); }, 'marks'); note(`הועתק למבט "${to.name}"${isHidden(it, to.hide) ? ', אבל השכבה שלו מוסתרת שם' : ''}`); panel();

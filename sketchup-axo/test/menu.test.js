@@ -18,6 +18,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   // Keyboard: Ctrl+X and Ctrl+V; arrows and Enter inside the menu; Delete.
   await tab(3); await p.mouse.click(...at); await p.keyboard.press('Control+x'); assert.equal((await cars(2)).length, 0); await p.keyboard.press('Control+v'); assert.deepEqual((await cars(2))[0].pts, src.pts);
   await right(...at); await p.keyboard.press('ArrowUp'); await p.keyboard.press('Enter'); assert.equal((await cars(2)).length, 0); await p.keyboard.press('Control+v');
+  // The same by the icons of the panel, above those of the order.
+  await p.mouse.click(...at); const y = async s => (await p.locator(s).boundingBox()).y; assert(await y('[data-clip=copy]') < await y('[data-order=front]')); await p.click('[data-clip=copy]'); await p.screenshot({ path: out + '/clip.png' }); await p.click('[data-clip=cut]'); assert.equal((await cars(2)).length, 0); await p.keyboard.press('Control+v'); assert.equal((await cars(2)).length, 1); await p.click('[data-clip=paste]'); assert.equal((await cars(2)).length, 2); await p.click('#undo');
   // With another tool in hand the element is picked first. A click outside closes the menu; near the edge it stays inside the window.
   await p.click('#tools [data-t=paint]'); await right(...at); assert.equal(await p.getAttribute('#tools [data-t=select]', 'aria-pressed'), 'true'); await p.click('header', { position: { x: 500, y: 10 } }); assert.equal(await p.locator('#menu').count(), 0);
   await right(bx.x + 20, bx.y + bx.height - 3); const m = await p.locator('#menu').boundingBox(); assert(m.x >= 0 && m.y + m.height <= 760); await p.keyboard.press('Escape');
