@@ -4,6 +4,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+import { stack } from './order.js';
 import { arrowGeometry, isSharp, outline, drawIcon, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
@@ -41,12 +42,18 @@ export class Renderer {
     const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
     this.blend = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, b: { value: null }, k: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a,b;uniform float k;void main(){gl_FragColor=mix(texture2D(a,v),texture2D(b,v),k);}' });
     this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
-    this.solid = new T.Scene(); this.aoU = { aoMap: { value: null }, aoRes: { value: new T.Vector2(1, 1) }, aoK: { value: 0 } };
+    this.solid = new T.Scene(); this.aoU = { aoMap: { value: null }, aoRes: { value: new T.Vector2(1, 1) }, aoK: { value: 0 } }; this.solidU = { solidMap: { value: null }, solidRes: this.aoU.aoRes };
     this.aoMat = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, fragmentShader: AO_SHADER, uniforms: { dep: { value: null }, nor: { value: null }, P: { value: null }, Pi: { value: null }, radius: { value: 1 }, seed: { value: 0 }, rows: { value: 1 } } });
     this.quad = new FullScreenQuad(this.blend); this.acc = [];
   }
   dispose(g) { g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
 
+  // Drawn elements are hidden by the model only; between themselves the order of the pile decides, not the depth.
+  flat(m) {
+    const was = m.onBeforeCompile, key = m.customProgramCacheKey(); Object.assign(m, { transparent: true, depthTest: false, depthWrite: false });
+    m.onBeforeCompile = s => { was.call(m, s); Object.assign(s.uniforms, this.solidU); s.fragmentShader = 'uniform sampler2D solidMap;uniform vec2 solidRes;\n' + s.fragmentShader.replace('void main() {', 'void main() {\nif(gl_FragCoord.z>texture2D(solidMap,gl_FragCoord.xy/solidRes).r)discard;'); };
+    m.customProgramCacheKey = () => 'flat' + key; return m;
+  }
   shaded(m, more) { // multiplies a lit material by the ambient shading of the pixel
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.aoU);
@@ -90,7 +97,7 @@ export class Renderer {
     this.gl.setPixelRatio(ratio); this.gl.setSize(this.W, this.H, false);
     const s = this.gl.getDrawingBufferSize(new T.Vector2()), o = { type: T.HalfFloatType };
     [this.rt, this.pre, this.ao, ...this.acc].forEach(x => x && x.dispose());
-    this.pre = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) });
+    this.pre = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) }); this.solidU.solidMap.value = this.pre.depthTexture;
     this.ao = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }); this.aoU.aoMap.value = this.ao.texture; this.aoU.aoRes.value.copy(s);
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
     this.reset();
@@ -132,7 +139,7 @@ export class Renderer {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3));
       const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
-      if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide }))); }
+      if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
     const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0]; for (const v of P.edges) t.push(v); });
     if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
@@ -165,17 +172,19 @@ export class Renderer {
     this.dispose(this.marks); this.front = [];
     const st = state.style, u = this.unit, lift = u * .06;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
-    state.schemes[state.cur].items.forEach((it, n) => {
+    const pile = stack(state.schemes[state.cur].items), trees = pile.findLastIndex ? pile.findLastIndex(i => i.kind === 'scatter') : pile.map(i => i.kind).lastIndexOf('scatter');
+    pile.forEach((it, n) => {
+      const z = 10 + n * .1;
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
         const t = at[it.type]; if (!t || pts.length < 2) return;
         const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts: outline(pts, pts.map((_, i) => isSharp(it, i)), it.round ?? .7), w, heads: t.heads, from: a, to: C(t.color), flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
         const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash); return m; };
         const g = arrowGeometry(o); if (!g) return;
-        if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); this.marks.add(h); this.front.push([h, -.25]); }
-        const mesh = new T.Mesh(g, mat({})); mesh.userData.id = it.id; this.marks.add(mesh);
+        if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), this.flat(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }))); h.renderOrder = z - .03; this.marks.add(h); }
+        const mesh = new T.Mesh(g, this.flat(mat({}))); mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
         // Hidden stretch: same dash pattern, just paler, so a dash always means the type.
-        const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 12; this.marks.add(h); this.front.push([h, .8]);
+        const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 10 + Math.max(n, trees) * .1 + .03; this.marks.add(h); this.front.push([h, .8]);
       } else if (it.kind === 'area') {
         const t = ft[it.type]; if (!t || pts.length < 3) return; pts = this.areaLine(it);
         const tri = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p.x, -p.z)), []), mid = pts.reduce((s, p) => s.add(p), V(0, 0, 0)).multiplyScalar(1 / pts.length);
@@ -189,17 +198,17 @@ export class Renderer {
         // Consistent winding (up): DoubleSide lighting flips normals on back faces.
         for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
         g.setIndex(idx);
-        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.shaded(mesh.material); mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.id = it.id; this.marks.add(mesh);
+        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.flat(this.shaded(mesh.material)); mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
       } else if (it.kind === 'scatter') {
-        for (const m of scatter(it, pts)) { m.userData.id = it.id; this.marks.add(m); }
+        for (const m of scatter(it, pts)) { m.userData.id = it.id; m.material.transparent = true; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'text') {
         const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
-        if (m) { m.userData.id = it.id; m.renderOrder = 3; this.marks.add(m); }
+        if (m) { this.flat(m.material); m.userData.id = it.id; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'pin') {
         const col = it.color, ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
-        const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = 21; this.marks.add(s);
-        const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h, p.z], col, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = 20;
+        const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
+        const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h, p.z], col, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
       }
     });
     this.reset();
@@ -235,8 +244,11 @@ export class Renderer {
     this.shift.forEach(([o, k]) => off(o, k)); this.front.forEach(([o, k]) => off(o, -k));
     this.cam.setViewOffset(this.W, this.H, hal(i, 5) - .5, hal(i, 7) - .5, this.W, this.H);
     this.aoU.aoK.value = st.face || 0;
+    if (st.face || this.marks.children.length) {
+      this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
+    }
     if (st.face) {
-      const q = this.aoMat.uniforms; this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
+      const q = this.aoMat.uniforms;
       q.dep.value = this.pre.depthTexture; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse; q.radius.value = st.reach * this.unit; q.seed.value = i; q.rows.value = this.ao.height;
       this.quad.material = this.aoMat; this.gl.setRenderTarget(this.ao); this.quad.render(this.gl);
     }
@@ -258,14 +270,22 @@ export class Renderer {
     return null;
   }
   markAt(x, y, items) { // a near miss still counts: thin arrows and the gaps of dashed ones
-    for (const r of [0, 4, 8]) for (let k = 0; k < (r ? 8 : 1); k++) { const id = this.markHit(x + r * Math.cos(k * .785), y + r * Math.sin(k * .785), items); if (id && (!r || items.find(i => i.id === id).kind === 'arrow')) return id; }
+    for (const r of [0, 4, 8]) for (let k = 0; k < (r ? 8 : 1); k++) { const id = this.markHit(x + r * Math.cos(k * .785), y + r * Math.sin(k * .785), r ? items.filter(i => i.kind === 'arrow') : items); if (id) return id; }
     return null;
   }
+  // Screen rectangle of a drawn element, for telling which ones overlap.
+  extent(it) {
+    const q = [], add = (p, r = 0) => { const s = this.project(p); q.push([s[0] - r, s[1] - r], [s[0] + r, s[1] + r]); };
+    if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]); add(p); add(p.clone().add(V(0, this.pageScale(p) * 9, 0)), this.H * .038); }
+    else { const v = V(), m = new T.Matrix4(); for (const o of this.marks.children) if (o.userData.id === it.id) { const g = o.geometry; if (o.isInstancedMesh) { g.computeBoundingBox(); const { min, max } = g.boundingBox; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); add(v.copy(min).applyMatrix4(m)); add(v.copy(max).applyMatrix4(m)); } } else { const p = g.attributes.position; for (let i = 0; i < p.count; i++) add(v.fromBufferAttribute(p, i).applyMatrix4(o.matrix)); } } }
+    return [Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))];
+  }
+  overlaps(a, b) { const p = this.extent(a), q = this.extent(b); return p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]; }
   markHit(x, y, items) {
-    for (const it of items) if (it.kind === 'pin') { const q = this.toLocal(it.pts[0]), p = q.clone().add(V(0, this.pageScale(q) * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
-    const hs = this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id));
-    const rank = o => ({ arrow: 0, area: 2 })[items.find(i => i.id === o.object.userData.id).kind] ?? 1; hs.sort((a, b) => rank(a) - rank(b));
-    return hs.length ? hs[0].object.userData.id : null;
+    const found = [];
+    for (const it of items) if (it.kind === 'pin') { const q = this.toLocal(it.pts[0]), p = q.clone().add(V(0, this.pageScale(q) * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) found.push(it); }
+    for (const h of this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id))) { const it = items.find(i => i.id === h.object.userData.id); if (it) found.push(it); }
+    return found.length ? found.sort((a, b) => b.z - a.z)[0].id : null; // the one on top
   }
   onPlane(x, y, height) { return this.aim(x, y).ray.intersectPlane(new T.Plane(V(0, 1, 0), -height), V()); }
   onVertical(x, y, p) {

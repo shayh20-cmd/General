@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1360, height: 860 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => { errs.push(e.message); console.error(e.stack.slice(0, 400)); }); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const near = (a, q, d = 3) => Math.hypot(a[0] - q[0], a[1] - q[1]) < d, count = q => p.locator(q).count(), settle = () => p.waitForFunction(() => AXO.debug.R.n >= 3, null, { timeout: 30000 });
   const items = k => p.evaluate(k => { const { S, R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(); return S.schemes[2].items.filter(i => i.kind === k).map(i => ({ n: i.pts.length, c: i.pts.map(q => q[3] || 0), z: i.pts.map(q => q[2]), at: i.pts.map(q => { const a = R.project(R.toLocal(q)); return [a[0] + o.x, a[1] + o.y]; }) })); }, k);
   const arrow = async () => (await items('arrow'))[2], box = () => p.locator('#over').boundingBox();
@@ -32,5 +32,18 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.keyboard.press('Delete'); assert.equal((await items('arrow')).length, 2);
   // Files from earlier versions, where one switch made the whole arrow straight.
   await p.evaluate(() => { const { S, R } = AXO.debug; S.schemes[2].items.find(i => i.kind === 'arrow').straight = true; R.buildMarks ? R.buildMarks(S, 2) : 0; });
+  // Order: an area brought over an arrow covers it, step by step and all the way; undo, disabled ends and picking follow.
+  await p.evaluate(() => { const { S, R } = AXO.debug, sc = S.schemes[2], a = sc.items.find(i => i.kind === 'arrow' && !i.vertical), [p, q] = [a.pts[0], a.pts[a.pts.length - 1]], m = [0, 1, 2].map(k => (p[k] + q[k]) / 2); delete a.straight;
+    const mk = (id, type, d) => ({ id, kind: 'area', type, pts: [[-d, -d], [d, -d], [d, d], [-d, d]].map(v => [m[0] + v[0], m[1] + v[1], m[2]]) });
+    const h = { ...a, id: 'A', pts: [[m[0] - 40, m[1], m[2] + 60], [m[0] + 40, m[1], m[2] + 60]] }; m[2] += 60; sc.items = [h, mk('X', S.fillTypes[0].id, 12), mk('Y', S.fillTypes[1].id, 12), { id: 'T', kind: 'scatter', what: 'tree', h: 12, gap: 5, color: '#4d8a7d', pts: [[m[0] - 9, m[1], m[2]], [m[0] + 9, m[1], m[2]]] }]; R.buildMarks(S); window.M = m; });
+  const order = () => p.evaluate(() => [...AXO.debug.S.schemes[2].items].sort((a, b) => a.z - b.z).map(i => i.id).join(''));
+  const pix = async (dx, dy) => { await p.waitForTimeout(60); await settle(); return p.evaluate(([dx, dy]) => { const { R } = AXO.debug, c = document.createElement('canvas'); c.width = R.cv.width; c.height = R.cv.height; const x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); const q = R.project(R.toLocal([M[0] + dx, M[1] + dy, M[2]])), k = c.width / R.W; return [...x.getImageData(q[0] * k, q[1] * k, 1, 1).data.slice(0, 3)]; }, [dx, dy]); };
+  const spot = await p.evaluate(() => { const { R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(), q = R.project(R.toLocal([M[0] - 30, M[1], M[2]])); return [q[0] + o.x, q[1] + o.y]; }), far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))), btn = h => p.locator(`[data-order=${h}]`);
+  await pix(0, 0); assert.equal(await order(), 'XYAT', 'areas under arrows under trees'); await p.mouse.click(...spot); assert.equal(await count('[data-order]'), 4);
+  const over = await pix(-11, 0); await p.screenshot({ path: out + '/order-1.png' });
+  await btn('down').click(); assert.equal(await order(), 'XAYT'); const under = await pix(-11, 0); assert(far(over, under) > 30, 'area covers the arrow ' + over + ' / ' + under);
+  await btn('back').click(); assert.equal(await order(), 'AXYT'); assert(await btn('back').isDisabled() && await btn('down').isDisabled()); await p.keyboard.press('Control+z'); assert.equal(await order(), 'XAYT');
+  await btn('up').click(); assert.equal(await order(), 'XYAT');
+  await p.keyboard.press('Control+Shift+BracketRight'); assert.equal(await order(), 'XYTA'); assert(await btn('front').isDisabled()); await p.waitForTimeout(100); await settle(); await p.screenshot({ path: out + '/order-2.png' });
   assert.deepEqual(errs, []); console.log('edit ok'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

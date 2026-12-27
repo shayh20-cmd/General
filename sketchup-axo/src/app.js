@@ -1,6 +1,7 @@
 import { loadModel } from './model.js';
 import { restore, uid, STYLES } from './state.js';
 import { Renderer, faceKey } from './render.js';
+import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, isSharp } from './shapes.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -120,7 +121,7 @@ function panel() {
     if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), row('צבע', colorIn(it.color, v => { it.color = v; after('marks'); })));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'שטח נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
+    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'שטח נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
     out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'נפח', face: 'פאה' }, level, v => { level = v; panel(); }), seg({ type: 'ייעוד', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
       ...(brush === 'type' ? fillTypes(fill, v => { fill = v; panel(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
@@ -142,6 +143,15 @@ function panel() {
 }
 const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), row('צבע', colorIn(o.color, v => { o.color = v; done(); }))];
 const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), row('צבע', colorIn(o.color, v => { o.color = v; done(); }))];
+const ORDER = {
+  front: ['הבאה לקדמה', '<path class="s" d="M4 4h16v2.200H4z"/><path d="M12 20V9.500M7.500 14 12 9.500l4.500 4.500"/>'],
+  up: ['קדימה', '<path d="M12 19V6M7 11l5-5 5 5"/>'],
+  down: ['אחורה', '<path d="M12 5v13M7 13l5 5 5-5"/>'],
+  back: ['העברה לרקע', '<path class="s" d="M4 17.800h16V20H4z"/><path d="M12 4v10.500M7.500 10l4.500 4.500 4.500-4.500"/>'],
+};
+const place = (it, how) => target(scheme().items, it, how, (a, b) => R.overlaps(a, b));
+function reorder(how) { const it = sel && item(sel); if (!it) return; const to = place(it, how); if (to === null) return note(how === 'front' || how === 'up' ? 'אין מעליו אלמנט חופף' : 'אין מתחתיו אלמנט חופף'); change(() => moveTo(scheme().items, it, to), 'marks'); panel(); }
+const orderBar = it => el('div', { className: 'order', role: 'group', 'aria-label': 'סדר' }, el('span', { textContent: 'סדר' }), ...Object.entries(ORDER).map(([how, [name, svg]]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>`, 'data-tip': name, 'aria-label': name, 'data-order': how, disabled: place(it, how) === null, onclick: () => { reorder(how); const b = $(`[data-order=${how}]`); if (b) b.focus(); } })));
 function corners(it) {
   if (it.vertical) return []; const inner = i => it.kind === 'area' || (i > 0 && i < it.pts.length - 1), all = it.pts.map((_, i) => i).filter(inner), state = l => l.every(i => isSharp(it, i)) ? 'sharp' : l.some(i => isSharp(it, i)) ? '' : 'round';
   const make = (l, v) => { change(() => setCorner(it, l, v === 'sharp'), 'marks'); panel(); }, names = { sharp: 'חדות', round: 'מעוגלות' }, out = [];
@@ -300,6 +310,7 @@ function start() {
     if (!S || exporting) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
+    if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
     if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') point !== null ? dropPoint(point) : remove();
   });
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
