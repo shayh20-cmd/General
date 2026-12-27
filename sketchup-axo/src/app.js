@@ -7,7 +7,7 @@ import { ICONS, drawIcon, isSharp } from './shapes.js';
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
-let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, exporting = false, past = [], timer;
+let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, lines = false, exporting = false, past = [], timer;
 let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinColor = '#2f7f9e', surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
@@ -32,7 +32,9 @@ function setScene(d) {
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
 }
+let redraw = 0;
 function setView(c) {
+  if (S.style.sketch) { clearTimeout(redraw); redraw = setTimeout(() => R.buildBase(S), 200); } // strokes lie in the plane of the picture
   const o = R.camData; R.setCamera(c); R.buildMarks(S); draft = null;
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('המבט עודכן');
 }
@@ -134,10 +136,12 @@ function panel() {
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
   out.push(sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
     s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
-    s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
+    el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['צבע הקו', 'edge'], ['צבע הנפחים', 'base'], ['צבע הרקע', 'ground']].map(([name, k]) => {
+        if (k === 'edge') { const b = el('button', { className: 'swatch', 'data-tip': 'קווים', 'aria-label': 'קווים', id: 'lines', 'aria-expanded': String(lines), innerHTML: SWATCH.edge, onclick: () => { lines = !lines; panel(); $('#lines').focus(); } }); b.style.setProperty('--c', st.edge); return b; }
         const b = el('label', { className: 'swatch', 'data-tip': name }), show = () => b.style.setProperty('--c', st[k]); b.innerHTML = SWATCH[k]; b.append(colorIn(st[k], v => { st[k] = v; show(); after('base'); }, name)); show(); return b;
-      }))),
+      }))), ...(lines ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, row('צבע הקו', colorIn(st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
+      s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
     check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')), check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
   $('#panel').replaceChildren(...out);
 }

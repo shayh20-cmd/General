@@ -1,9 +1,9 @@
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
-  model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: false, el: 42 },
-  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, face: .5, reach: 9, blur: .6, warm: .3, vignette: true, fade: .6, halo: false, pin: 'solid' },
-  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: true, fade: 0, halo: true, pin: 'line' },
-  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: true, fade: .25, halo: true, pin: 'solid' },
+  model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: false, el: 42 },
+  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, sketch: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, face: .5, reach: 9, blur: .6, warm: .3, vignette: true, fade: .6, halo: false, pin: 'solid' },
+  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: true, fade: 0, halo: true, pin: 'line' },
+  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: true, fade: .25, halo: true, pin: 'solid' },
 };
 const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
 export const defaults = () => ({

@@ -142,9 +142,14 @@ export class Renderer {
       if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
     const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0]; for (const v of P.edges) t.push(v); });
-    if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
+    let outer = E[0];
+    if (st.sketch > 0) {
+      // By hand: a loose main stroke that runs past the corners, and a lighter one drawn over it.
+      if (st.sil > 0) outer = this.sketch(E[0], st.sketch, 0)[0]; const [a, b] = this.sketch(E[0], st.sketch), near = -.35 * st.sketch; E[0] = a; E[1] = this.sketch(E[1], st.sketch)[0];
+      if (st.edgeW > 0) { if (a.length) this.shift.push([this.line(this.base, a, st.edge, st.edgeW), near]); if (b.length) this.shift.push([this.line(this.base, b, C(st.edge).lerp(WHITE, .3), Math.max(.4, st.edgeW * .6)), near]); }
+    } else if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
     if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
-    if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.sil), 1]);
+    if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, outer, st.edge, st.sil), 1]);
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
       const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }); // always behind the model's own ground faces
@@ -158,6 +163,23 @@ export class Renderer {
     }
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.reset();
+  }
+  // Bends straight edges in the plane of the picture. Repeatable, so the strokes hold still between updates.
+  sketch(E, k, past = 1) {
+    const out = [[], []], u = this.unit * k, x = V().setFromMatrixColumn(this.cam.matrixWorld, 0), y = V().setFromMatrixColumn(this.cam.matrixWorld, 1), a = V(), b = V(), t = V(), s = V(), p = V(), q = V();
+    const heavy = E.length / 6 > 60000, strokes = heavy ? 1 : 2; let h = 1; const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0; return (h >>> 0) / 4294967296 * 2 - 1; };
+    for (let i = 0; i < E.length; i += 6) {
+      a.fromArray(E, i); b.fromArray(E, i + 3); t.copy(b).sub(a); const len = t.length(), tx = t.dot(x), ty = t.dot(y), on = Math.hypot(tx, ty); if (len < 1e-6) continue;
+      if (on < len * .02) { for (let n = 0; n < strokes; n++) out[n].push(a.x, a.y, a.z, b.x, b.y, b.z); continue; } // seen end-on
+      h = Math.imul(Math.round((a.x + b.x) * 50), 73856093) ^ Math.imul(Math.round((a.y + b.y) * 50), 19349663) ^ Math.imul(Math.round((a.z + b.z) * 50), 83492791) || 1; r();
+      s.copy(x).multiplyScalar(-ty / on).addScaledVector(y, tx / on); t.multiplyScalar(1 / len);
+      const amp = Math.min(u * .32, len * .05), over = Math.min(u * 1.1, len * .1) * past, steps = heavy ? 2 : Math.min(8, Math.max(3, Math.ceil(on / this.unit / 2.5)));
+      for (let n = 0; n < strokes; n++) {
+        const from = -over * (.5 + .5 * r()), to = len + over * (.5 + .5 * r()), d0 = r() * amp, d1 = r() * amp, bow = r() * amp * .8, w = r() * 3, f = 2 + r();
+        for (let j = 0; j <= steps; j++) { const v = j / steps; q.copy(a).addScaledVector(t, from + (to - from) * v).addScaledVector(s, d0 + (d1 - d0) * v + bow * Math.sin(Math.PI * v) + amp * .35 * Math.sin(w + v * f * 6)); if (j) out[n].push(p.x, p.y, p.z, q.x, q.y, q.z); p.copy(q); }
+      }
+    }
+    return out;
   }
   line(g, p, color, w) {
     const q = new LineSegmentsGeometry(); q.setPositions(p);
