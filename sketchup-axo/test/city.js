@@ -12,7 +12,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   // The model changes and the painting stays.
   const top = () => p.evaluate(() => AXO.debug.model.max[1]); const h = await top(); await p.click('#refresh'); await p.waitForFunction(h => AXO.debug.model.max[1] > h + 10, h); assert(!/לא נמצאו/.test(await p.textContent('#note')), 'nothing lost');
   // Line settings live behind the line icon; the sketchy bar bends the strokes, repeatably, and off means straight again.
-  assert.equal(await p.locator('label:has-text("עובי קווים")').count(), 0); await p.click('#lines'); assert.equal(await p.locator('.lines .row').count(), 4);
+  assert.equal(await p.locator('label:has-text("עובי קווים")').count(), 0); await p.click('#lines'); assert.equal(await p.locator('.lines .row').count(), 3);
   const strokes = () => p.evaluate(() => AXO.debug.R.base.children.filter(o => o.isLineSegments2).map(o => { const g = o.geometry.attributes.instanceStart; let h = 0; for (let i = 0; i < g.count; i += 7) h += g.getX(i) * (i % 13 + 1); return [g.count, Math.round(h)]; }));
   const bar = p.locator('.lines label:has-text("סקיצתי") input'), s0 = await strokes(); await bar.fill('0.5'); const s1 = await strokes(); assert(s1[0][0] >= s0[0][0] * 3 && s1.length === s0.length + 1, 'bent ' + s0 + ' / ' + s1); await bar.fill('0.8'); assert.notDeepEqual(await strokes(), s1); await bar.fill('0.5'); assert.deepEqual(await strokes(), s1); await bar.fill('0'); assert.deepEqual(await strokes(), s0); await p.click('#lines'); assert.equal(await p.locator('.lines').count(), 0);
   // A road just above the ground stays visible in a small window too.

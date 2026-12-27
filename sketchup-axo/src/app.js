@@ -87,7 +87,18 @@ const SWATCH = {
   edge: '<svg viewBox="0 0 24 24"><path class="o" d="M4 20 20 4"/><path class="c" d="M4 20 20 4"/></svg>',
   base: '<svg viewBox="0 0 24 24"><path class="f" d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path class="l" d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
   ground: '<svg viewBox="0 0 24 24"><path class="f" d="m12 11 10 5-10 5-10-5z"/><path class="l" d="M8.5 13V6.5L12 5l3.5 1.5V13L12 14.7z" fill="#fff"/></svg>',
+  fill: '<svg viewBox="0 0 24 24"><circle class="f" cx="12" cy="12" r="9"/></svg>',
+  line: '<svg viewBox="0 0 24 24"><circle class="o" cx="12" cy="12" r="8"/><circle class="c" cx="12" cy="12" r="8"/></svg>',
+  noFill: '<svg viewBox="0 0 24 24"><circle class="l" cx="12" cy="12" r="9"/><path class="no" d="M5.600 18.400 18.400 5.600"/></svg>',
+  noLine: '<svg viewBox="0 0 24 24"><circle class="l" cx="12" cy="12" r="9" stroke-dasharray="2.500 3.200"/><path class="no" d="M5.600 18.400 18.400 5.600"/></svg>',
+  text: '<svg viewBox="0 0 24 24"><path class="l" d="M6 5.500V3.500h12v2M12 3.500V14M9.500 14h5"/><path class="f" d="M3.500 17.500h17v4h-17z"/></svg>',
+  tree: '<svg viewBox="0 0 24 24"><path class="l" d="M12 14v7.500"/><circle class="f" cx="12" cy="9" r="6.500"/></svg>',
+  man: '<svg viewBox="0 0 24 24"><circle class="f" cx="12" cy="5" r="2.800"/><path class="f" d="M8 10h8v6h-1.500v6h-5v-6H8z"/></svg>',
+  area: '<svg viewBox="0 0 24 24"><path class="f" d="M4 7 17 4l3.500 11L9 20z"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path class="o" d="M4 19 18 6M10.500 5H19v8.500"/><path class="c" d="M4 19 18 6M10.500 5H19v8.500"/></svg>',
 };
+// Every colour in the panel is a button with an icon painted in that colour; its name shows on hover.
+const swatch = (icon, name, v, fn) => { const b = el('label', { className: 'swatch', 'data-tip': name, innerHTML: SWATCH[icon] }), show = c => b.style.setProperty('--c', c); b.append(colorIn(v, c => { show(c); fn(c); }, name)); show(v); return b; };
 const colorIn = (v, fn, label) => { let live = false; return el('input', { type: 'color', value: v, 'aria-label': label, oninput: e => { if (!live) { snap(); live = true; } fn(e.target.value); }, onchange: () => { live = false; } }); };
 const check = (label, v, fn) => el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: v, onchange: e => fn(e.target.checked) }), label);
 const pickOne = (o, v, fn, label) => { const s = el('select', { 'aria-label': label || '', onchange: e => fn(e.target.value) }, ...Object.entries(o).map(([k, t]) => el('option', { value: k, textContent: t }))); s.value = v; return s; };
@@ -96,7 +107,7 @@ const seg = (o, v, fn) => el('div', { className: 'seg' }, ...Object.entries(o).m
 function typeRow(list, t, active, pick, extra) {
   const used = S.schemes.some(s => s.items.some(i => i.type === t.id) || Object.values(s.paint).some(p => p.t === t.id));
   return el('div', { className: 'type' + (active ? ' on' : '') },
-    el('button', { className: 'use', title: 'בחירה', 'aria-label': 'בחירת ' + t.name, 'aria-pressed': active, onclick: pick }), colorIn(t.color, v => { t.color = v; after('all'); }, 'צבע ' + t.name),
+    el('button', { className: 'use', title: 'בחירה', 'aria-label': 'בחירת ' + t.name, 'aria-pressed': active, onclick: pick }), swatch(list === S.arrowTypes ? 'arrow' : 'area', 'צבע ' + t.name, t.color, v => { t.color = v; after('all'); }),
     el('input', { type: 'text', value: t.name, 'aria-label': 'שם', onchange: e => change(() => { t.name = e.target.value; }) }),
     el('button', { className: 'x', textContent: '×', title: used ? 'הסוג בשימוש ולכן אי אפשר למחוק אותו' : 'מחיקה', disabled: used || list.length < 2, onclick: () => { change(() => { list.splice(list.indexOf(t), 1); }); fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; panel(); } }), ...(active ? extra : []));
 }
@@ -139,14 +150,14 @@ function panel() {
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['צבע הקו', 'edge'], ['צבע הנפחים', 'base'], ['צבע הרקע', 'ground']].map(([name, k]) => {
         if (k === 'edge') { const b = el('button', { className: 'swatch', 'data-tip': 'קווים', 'aria-label': 'קווים', id: 'lines', 'aria-expanded': String(lines), innerHTML: SWATCH.edge, onclick: () => { lines = !lines; panel(); $('#lines').focus(); } }); b.style.setProperty('--c', st.edge); return b; }
-        const b = el('label', { className: 'swatch', 'data-tip': name }), show = () => b.style.setProperty('--c', st[k]); b.innerHTML = SWATCH[k]; b.append(colorIn(st[k], v => { st[k] = v; show(); after('base'); }, name)); show(); return b;
-      }))), ...(lines ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, row('צבע הקו', colorIn(st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
+        return swatch(k, name, st[k], v => { st[k] = v; after('base'); });
+      }))), ...(lines ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, el('div', { className: 'paint' }, swatch('edge', 'צבע הקו', st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
       s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
     check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')), check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
   $('#panel').replaceChildren(...out);
 }
-const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), row('צבע', colorIn(o.color, v => { o.color = v; done(); }))];
-const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), row('צבע', colorIn(o.color, v => { o.color = v; done(); }))];
+const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; done(); }))];
+const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), el('div', { className: 'paint' }, swatch(o.what === 'tree' ? 'tree' : 'man', o.what === 'tree' ? 'צבע העצים' : 'צבע האנשים', o.color, v => { o.color = v; done(); }))];
 const ORDER = {
   front: ['הבאה לקדמה', '<path class="s" d="M4 4h16v2.200H4z"/><path d="M12 20V9.500M7.500 14 12 9.500l4.500 4.500"/>'],
   up: ['קדימה', '<path d="M12 19V6M7 11l5-5 5 5"/>'],
@@ -172,8 +183,9 @@ function dropPoint(i) {
 }
 const surf = () => check('כל נקודה נצמדת למשטח שמתחתיה', surface, v => { surface = v; });
 function pinColors(o, set, live) {
-  const c = iconColors(o, S.style.pin === 'solid'), one = (name, k, no) => el('div', { className: 'row', role: 'group', 'aria-label': name }, el('span', { textContent: name }), el('div', { className: 'paint' }, colorIn(c[k], v => { o[k] = v; if (o[no]) { delete o[no]; const b = $(`[data-none=${k}] input`); if (b) b.checked = false; } live(); }, name), el('span', { 'data-none': k }, check('שקוף', !!o[no], v => set(() => { if (v) o[no] = true; else delete o[no]; })))));
-  return [one('מילוי', 'fill', 'noFill'), one('קו מתאר', 'line', 'noLine')];
+  const c = iconColors(o, S.style.pin === 'solid'), one = (name, k, no, off) => [swatch(k, name, c[k], v => { o[k] = v; if (o[no]) { delete o[no]; $(`[data-none=${k}]`).setAttribute('aria-pressed', 'false'); } live(); }),
+    el('button', { className: 'swatch', innerHTML: SWATCH[no], 'data-tip': off, 'aria-label': off, 'data-none': k, 'aria-pressed': !!o[no], onclick: () => { set(() => { if (o[no]) delete o[no]; else o[no] = true; }); $(`[data-none=${k}]`).focus(); } })];
+  return [el('div', { className: 'paint' }, ...one('צבע המילוי', 'fill', 'noFill', 'מילוי שקוף'), el('i'), ...one('צבע קו המתאר', 'line', 'noLine', 'קו מתאר שקוף'))];
 }
 const icons = (cur, fn) => el('div', { className: 'icons' }, ...Object.keys(ICONS).map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, { fill: '#ffffff', line: '#1f2a33', sign: '#1f2a33' }); return el('button', { title: ICONS[k][0], 'aria-label': ICONS[k][0], 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }));
 const areaOf = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z; }, 0)) / 2;
