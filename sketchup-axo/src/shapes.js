@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 const V = (x, y, z) => new T.Vector3(x, y, z);
 
 // Straight segments, addressed by arc length like a three.js curve.
@@ -77,16 +76,19 @@ export function scatter(it, pts) {
   return parts.map(([g, own]) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; return m; });
 }
 
-// Lettering lying on the ground, centred between two points and turned to read from the viewer's side.
-export function groundText(it, a, b, right, height) {
-  const c = document.createElement('canvas'), x = c.getContext('2d'), px = 160, font = `600 ${px}px "Segoe UI",Arial,sans-serif`;
-  x.font = font; c.width = Math.min(8000, Math.ceil(x.measureText(it.text).width) + 40); c.height = px * 1.4;
-  x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = /[\u0590-\u06ff]/.test(it.text) ? 'rtl' : 'ltr'; x.fillStyle = '#fff'; x.fillText(it.text, c.width / 2, c.height / 2, c.width);
-  const r = b.clone().sub(a).setY(0); if (r.lengthSq() < 1e-6) return null; r.normalize(); if (r.dot(right) < 0) r.negate();
-  const n = V(0, 1, 0), t = new T.CanvasTexture(c); t.anisotropy = 8;
+// Lettering centred on `c` in the plane [x, y, n], with a coloured plate behind it when asked for. Returns the meshes, back to front.
+export function lettering(it, c, [x, y, n], height, Mat) {
+  const q = document.createElement('canvas'), g = q.getContext('2d'), px = 160, font = `600 ${px}px "Segoe UI",Arial,sans-serif`;
+  g.font = font; q.width = Math.min(8000, Math.ceil(g.measureText(it.text).width) + 40); q.height = px * 1.4;
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = /[\u0590-\u06ff]/.test(it.text) ? 'rtl' : 'ltr'; g.fillStyle = '#fff'; g.fillText(it.text, q.width / 2, q.height / 2, q.width);
+  const t = new T.CanvasTexture(q), h = height * 1.4, w = h * q.width / q.height, out = []; t.anisotropy = 8;
+  const put = (geo, m) => { const o = new T.Mesh(geo, m); o.matrixAutoUpdate = false; o.matrix.makeBasis(x, y, n).setPosition(c); o.matrixWorld.copy(o.matrix); o.receiveShadow = true; out.push(o); };
+  if (it.plate) {
+    const a = w / 2 + h * .1, b = h / 2, r = h * .16, s = new T.Shape(); s.moveTo(r - a, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, r - b); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(r - a, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, r - b); s.quadraticCurveTo(-a, -b, r - a, -b);
+    put(new T.ShapeGeometry(s, 6), new Mat({ color: it.bg, transparent: true, depthWrite: false }));
+  }
   // The letters are the alpha channel, so their colour stays exact at the edges.
-  const m = new T.Mesh(new T.PlaneGeometry(height * 1.4 * c.width / c.height, height * 1.4), new T.MeshLambertMaterial({ map: t, color: it.color, transparent: true, depthWrite: false }));
-  m.matrixAutoUpdate = false; m.matrix.makeBasis(r, n.clone().cross(r), n).setPosition(a.clone().lerp(b, .5)); m.receiveShadow = true; return m;
+  put(new T.PlaneGeometry(w, h), new Mat({ map: t, color: it.color, transparent: true, depthWrite: false })); return out;
 }
 
 const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
@@ -135,7 +137,7 @@ export function drawIcon(c, kind, { fill, line, sign, letter }) {
   c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; if (ICONS[kind]) ICONS[kind][1](c, { letter }); else if (pictures[kind]) picture(c, pictures[kind], sign); c.restore();
 }
 
-// Simple shapes: outlines one unit wide, counter-clockwise, star-shaped around the middle.
+// Simple shapes: outlines one unit wide, counter-clockwise.
 const ngon = (n, a = 0) => Array.from({ length: n }, (_, i) => [Math.cos(a + i * 2 * Math.PI / n) / 2, Math.sin(a + i * 2 * Math.PI / n) / 2]);
 export const SHAPES = {
   rect: ['מלבן', [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]],
@@ -145,22 +147,16 @@ export const SHAPES = {
   half: ['חצי עיגול', Array.from({ length: 37 }, (_, i) => [Math.cos(i * Math.PI / 36) / 2, Math.sin(i * Math.PI / 36) / 2 - .2])],
   cross: ['פלוס', [[-.17, -.5], [.17, -.5], [.17, -.17], [.5, -.17], [.5, .17], [.17, .17], [.17, .5], [-.17, .5], [-.17, .17], [-.5, .17], [-.5, -.17], [-.17, -.17]]],
 };
-export const TOPS = { flat: 'ישר', point: 'מחודד', dome: 'כיפה' };
-// Faces and outline of a shape standing at `c`. `eye(p)`: direction from the viewer to p, for the contour of round bodies.
-export function shapeGeometry(it, c, lift, eye) {
-  const a = (it.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), O = SHAPES[it.shape][1].map(([x, y]) => { x *= it.w; y *= it.d; return [x * cos - y * sin, x * sin + y * cos]; }), n = O.length;
-  const at = (i, k, h) => V(c.x + O[i % n][0] * k, c.y + h, c.z - O[i % n][1] * k), tri = T.ShapeUtils.triangulateShape(O.map(p => new T.Vector2(...p)), []), P = [], L = [], put = (A, ...q) => q.forEach(p => A.push(p.x, p.y, p.z));
-  const levels = !it.solid ? [[1, lift]] : it.top === 'point' ? [[1, 0], [0, it.h]] : it.top === 'dome' ? Array.from({ length: 13 }, (_, i) => [Math.cos(i * Math.PI / 24), Math.sin(i * Math.PI / 24) * it.h]) : [[1, 0], [1, it.h]];
-  const [topK, topH] = levels[levels.length - 1];
-  if (topK > .01) for (const t of tri) put(P, ...t.map(i => at(i, topK, topH)));
-  for (let i = 0; i < n; i++) { put(L, at(i, 1, levels[0][1]), at(i + 1, 1, levels[0][1])); if (it.solid && topK > .01) put(L, at(i, topK, topH), at(i + 1, topK, topH)); }
-  if (it.solid) {
-    const seen = []; // which wall panels face the viewer
-    for (let l = 0; l < levels.length - 1; l++) { const [k0, h0] = levels[l], [k1, h1] = levels[l + 1]; seen.push(O.map((_, i) => { const A = at(i, k0, h0), B = at(i + 1, k0, h0), C1 = at(i + 1, k1, h1), D = at(i, k1, h1); put(P, A, B, D); if (k1 > .01) put(P, B, C1, D); const m = B.clone().sub(A).cross(D.clone().sub(A)); return m.dot(eye(A)) < 0; })); }
-    for (let i = 0; i < n; i++) {
-      const p = O[(i + n - 1) % n], q = O[i], r = O[(i + 1) % n], u = [q[0] - p[0], q[1] - p[1]], v = [r[0] - q[0], r[1] - q[1]], corner = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) > .4;
-      seen.forEach((s, l) => { if (corner || s[i] !== s[(i + n - 1) % n]) put(L, at(i, ...levels[l]), at(i, ...levels[l + 1])); if (l && s[i] !== seen[l - 1][i]) put(L, at(i, ...levels[l]), at(i + 1, ...levels[l])); });
-    }
-  }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); return { body: toCreasedNormals(g, .5), lines: L };
+// The plane a shape lies in: x and y across it. On a wall or a slope y points up; on flat ground it points north.
+export function plane(n) {
+  if (n.y > .98 || n.lengthSq() < .5) return [V(1, 0, 0), V(0, 0, -1), V(0, 1, 0)];
+  const y = Math.abs(n.y) > .98 ? V(0, 0, 1) : V(0, 1, 0).addScaledVector(n, -n.y).normalize(); return [y.clone().cross(n), y, n];
+}
+// Face and outline of a shape around `c` in the plane [x, y, n]; `low` is how far it reaches below its middle.
+export function shapeGeometry(it, c, [x, y, n]) {
+  const a = (it.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), O = SHAPES[it.shape][1].map(([u, v]) => { u *= it.w; v *= it.d; return [u * cos - v * sin, u * sin + v * cos]; });
+  const at = i => { const p = O[i % O.length]; return c.clone().addScaledVector(x, p[0]).addScaledVector(y, p[1]); }, P = [], N = [], L = [];
+  for (const t of T.ShapeUtils.triangulateShape(O.map(p => new T.Vector2(...p)), [])) for (const i of t) { P.push(...at(i).toArray()); N.push(n.x, n.y, n.z); }
+  O.forEach((_, i) => L.push(...at(i).toArray(), ...at(i + 1).toArray()));
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); return { body: g, lines: L, low: -Math.min(...O.map(p => p[1])) };
 }

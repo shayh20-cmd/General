@@ -7,7 +7,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
 import { paintOf } from './state.js';
 import { layerTest, isHidden } from './layers.js';
-import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, groundText, scatter } from './shapes.js';
+import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, plane, lettering, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 // Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
@@ -197,7 +197,7 @@ export class Renderer {
     this.dispose(this.marks); this.front = [];
     const st = state.style, u = this.unit, lift = u * .06, hide = state.schemes[state.cur].hide;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
-    const pile = stack(state.schemes[state.cur].items), trees = pile.map(i => i.kind === 'scatter' || !!i.solid).lastIndexOf(true);
+    const pile = stack(state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
     pile.forEach((it, n) => {
       if (isHidden(it, hide)) return;
       const z = 10 + n * .1;
@@ -226,15 +226,26 @@ export class Renderer {
         g.setIndex(idx);
         const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.flat(this.shaded(mesh.material)); mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
       } else if (it.kind === 'shape') {
-        const eye = p => this.cam.isPerspectiveCamera ? p.clone().sub(this.cam.position) : this.dir, { body, lines } = shapeGeometry(it, pts[0], lift, eye);
-        let m = new T.MeshLambertMaterial({ color: it.fill, side: T.DoubleSide, transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); if (!it.solid) { m.opacity = .9; m = this.flat(this.shaded(m)); } m.visible = !it.noFill;
-        const mesh = new T.Mesh(body, m); mesh.castShadow = !!it.solid; mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
-        if (!it.noLine) { const l = this.line(this.marks, lines, it.line, it.lw); if (it.solid) { l.material.transparent = true; l.material.depthWrite = false; } else this.flat(l.material); l.renderOrder = z + .02; }
+        const c = pts[0], fill = { color: it.fill, side: T.DoubleSide }; let m, frame, low = 0;
+        if (it.stand) { // faces the viewer on a stem, in front of everything, like the icons
+          frame = this.facing(); m = new T.MeshBasicMaterial({ ...fill, transparent: true, depthTest: false, depthWrite: false });
+          low = shapeGeometry(it, c, frame).low; const gap = it.stem === false ? 0 : this.pageScale(c) * 4; c.copy(this.raise(c, low + gap, gap, it.noLine ? it.fill : it.line, z));
+        } else { frame = plane(this.normal(it.n)); c.addScaledVector(frame[2], lift); m = this.flat(this.shaded(new T.MeshLambertMaterial({ ...fill, opacity: .9 }))); }
+        const { body, lines } = shapeGeometry(it, c, frame); m.visible = !it.noFill;
+        const mesh = new T.Mesh(body, m); mesh.receiveShadow = !it.stand; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
+        if (!it.noLine) { const l = this.line(this.marks, lines, it.line, it.lw); if (it.stand) { l.material.transparent = true; l.material.depthTest = false; } else this.flat(l.material); l.renderOrder = z + .02; }
       } else if (it.kind === 'scatter') {
         for (const m of scatter(it, pts)) { m.userData.id = it.id; m.material.transparent = true; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'text') {
-        const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
-        if (m) { this.flat(m.material); m.userData.id = it.id; m.renderOrder = z; this.marks.add(m); }
+        if (!it.text) return; let list;
+        if (it.stand) { // faces the viewer on a stem, like the icons
+          const k = this.pageScale(pts[0]), h = it.size * k, gap = it.stem === false ? 0 : k * 4, f = this.facing(), c = this.raise(pts[0], h * .7 + gap, gap, it.plate ? it.bg : it.color, z);
+          list = lettering(it, c, f, h, T.MeshBasicMaterial); list.forEach(m => { m.material.depthTest = false; });
+        } else {
+          const n = this.normal(it.n), r = pts[1].clone().sub(pts[0]); r.addScaledVector(n, -r.dot(n)); if (r.lengthSq() < 1e-6) return; r.normalize(); if (r.dot(this.facing()[0]) < 0) r.negate();
+          list = lettering(it, pts[0].lerp(pts[1], .5).addScaledVector(n, lift * 2), [r, n.clone().cross(r), n], it.size * u, T.MeshLambertMaterial); list.forEach(m => this.flat(m.material));
+        }
+        list.forEach((m, i) => { m.userData.id = it.id; m.renderOrder = z + i * .01; this.marks.add(m); });
       } else if (it.kind === 'pin') {
         const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line, letter: it.letter });
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
@@ -302,9 +313,20 @@ export class Renderer {
     }
     return null;
   }
-  // Direction of the surface under the pointer (degrees, 0-90), so a new shape lines up with what it stands on.
-  bearing(x, y) {
-    const h = this.hit(x, y); if (!h) return 0;
+  facing() { return [0, 1, 2].map(k => V().setFromMatrixColumn(this.cam.matrixWorld, k)); }
+  // The middle of a standing element that rises `up` on the page above the point p, with a stem as long as `gap`.
+  raise(p, up, gap, color, z) {
+    const k = Math.max(.25, this.facing()[1].y); if (gap) { const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + gap / k, p.z], color, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03; }
+    return p.clone().add(V(0, up / k, 0));
+  }
+  onSurface(x, y, n, p) { return this.aim(x, y).ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(this.normal(n), p), V()); }
+  normal(n) { return n ? V(n[0], n[2], -n[1]) : V(0, 1, 0); } // stored in the axes of the model
+  // The surface under the pointer: its point, its direction towards the viewer, and the turn that lines a shape up with it.
+  surface(x, y) {
+    const h = this.hit(x, y); if (!h) return null; const [a, b, c] = [0, 1, 2].map(v => V().fromArray(this.m.pos, h.tri * 9 + v * 3)), n = b.sub(a).cross(c.sub(a)).normalize(); if (n.dot(this.ray.ray.direction) > 0) n.negate();
+    return { point: h.point, n: [n.x, -n.z, n.y].map(v => Math.round(v * 1e5) / 1e5), rot: n.y > .98 ? this.bearing(h) : 0 };
+  }
+  bearing(h) {
     const q = [0, 1, 2].map(v => V().fromArray(this.m.pos, h.tri * 9 + v * 3)), e = q.map((p, i) => q[(i + 1) % 3].clone().sub(p)).sort((a, b) => a.length() - b.length())[1]; // the longer leg; the longest is the diagonal
     return Math.hypot(e.x, e.z) < 1e-3 ? 0 : Math.round((Math.atan2(-e.z, e.x) * 180 / Math.PI + 360) % 90 * 10) / 10;
   }
