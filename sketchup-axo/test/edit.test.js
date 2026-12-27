@@ -24,7 +24,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.waitForTimeout(450); await p.mouse.dblclick(...c.at[1]); assert.equal((await arrow()).c[1], 2);
   await p.click('button:text-is("חדה")'); assert.equal((await arrow()).c[1], 1); await p.click('button:text-is("חדות")'); assert.deepEqual((await arrow()).c.slice(1, 5), [1, 1, 1, 1]); await p.click('button:text-is("מעוגלות")'); assert.deepEqual((await arrow()).c.slice(1, 5), [2, 2, 2, 2]);
   // Remove: right click, Delete on the chosen point. The arrow itself stays, and never drops below two points.
-  await p.mouse.click(...c.at[1], { button: 'right' }); assert.equal((await arrow()).n, 5);
+  await p.mouse.click(...c.at[1], { button: 'right' }); await p.click('#menu button:has-text("מחיקת הנקודה")'); assert.equal((await arrow()).n, 5);
   for (let i = 0; i < 5; i++) { a = await arrow(); await p.waitForTimeout(450); await p.mouse.click(...a.at[1]); await p.keyboard.press('Delete'); } assert.equal((await arrow()).n, 2);
   // Esc lets go of the point, then of the arrow. Dragging the body moves all of it.
   await p.keyboard.press('Escape'); assert.equal(await count('.grip.on'), 0); assert.equal(await count('.grip'), 2); await p.keyboard.press('Escape'); assert.equal(await count('.grip'), 0);

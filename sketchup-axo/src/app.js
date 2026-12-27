@@ -98,7 +98,7 @@ const TOOL_ICONS = {
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל · קליק ימני פותח תפריט'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 function setTool(t) { tool = t; if (t === 'paint') { lent = lent || !isOpen('paint'); reveal('paint'); } else { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; if (t !== 'select') reveal('item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
@@ -347,6 +347,35 @@ function paste() {
   if (!clip) return; const c = JSON.parse(JSON.stringify(clip.it)), here = scheme().items.some(i => i.kind === c.kind && JSON.stringify(i.pts) === JSON.stringify(c.pts) && i.icon === c.icon && i.text === c.text && i.shape === c.shape);
   delete c.z; delete c.off; c.id = uid(); tool = 'select'; draft = null; point = null; add(c); sel = c.id; panel(); overlay(); note(here ? 'הודבק בדיוק מעל אותו אלמנט. אפשר לגרור אותו הצידה' : `הודבק במבט "${scheme().name}", באותו מיקום`);
 }
+function cut() { if (!copy()) return false; const name = itemName(clip.it); remove(); overlay(); note(`נגזר: ${name}. ההדבקה תחזיר אותו לאותו מיקום, בכל מבט`); return true; }
+// The menu of the right button. On an element: its actions. Elsewhere: paste, when there is something to paste.
+function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
+function openMenu(e) {
+  closeMenu(); if (!S || exporting) return; if (draft) return finish();
+  const [x, y] = at(e), was = sel && item(sel), g = was && grip(was, x, y), id = g ? sel : R.markAt(x, y, scheme().items.filter(i => !isHidden(i, scheme().hide)));
+  if (id) { if (tool !== 'select') setTool('select'); point = g && !g.add ? g.i : null; sel = id; panel(); overlay(); }
+  const it = id && item(id), acts = [];
+  if (it) acts.push(['העתקה', 'Ctrl+C', () => { copy(); panel(); }], ['גזירה', 'Ctrl+X', cut]);
+  if (clip) acts.push(['הדבקה', 'Ctrl+V', paste]);
+  if (it && point !== null && it.pts.length > least(it) && canAdd(it)) { const i = point; acts.push(['מחיקת הנקודה', '', () => dropPoint(i)]); }
+  if (it) acts.push(['מחיקה', point === null ? 'Delete' : '', () => { remove(); overlay(); }]);
+  if (!acts.length) return;
+  const m = el('div', { id: 'menu', role: 'menu', 'aria-label': it ? itemName(it) : 'הדבקה', onkeydown: q => {
+    const all = [...m.children], k = all.indexOf(document.activeElement), to = { ArrowDown: (k + 1) % all.length, ArrowUp: (k - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[q.key];
+    if (to !== undefined) { q.preventDefault(); q.stopPropagation(); all[to].focus(); } else if (q.key === 'Escape' || q.key === 'Tab') { q.preventDefault(); q.stopPropagation(); closeMenu(); } else if (!/^(Enter| |Control|Meta|Shift|Alt)$/.test(q.key)) closeMenu();
+  }, oncontextmenu: q => q.preventDefault() }, ...acts.map(([t, key, fn]) => el('button', { role: 'menuitem', className: t === 'מחיקה' ? 'danger' : '', onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }), el('kbd', { textContent: key }))));
+  document.body.append(m); m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - m.offsetHeight - 4)) + 'px'; m.firstChild.focus({ preventScroll: true });
+}
+// A right drag turns the view, so the menu opens only for a click that stayed in place. Some systems ask for the menu on press, others on release.
+let press = null;
+function rightButton(o) {
+  o.addEventListener('pointerdown', e => { press = e.button === 2 ? { x: e.clientX, y: e.clientY, down: true } : null; });
+  o.addEventListener('pointermove', e => { if (press && press.down && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 4) press.moved = true; });
+  o.addEventListener('pointerup', e => { if (!press || e.button !== 2) return; press.down = false; if (press.asked && !press.moved) openMenu(e); });
+  o.addEventListener('pointercancel', () => { press = null; });
+  o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
+  addEventListener('pointerdown', e => { if (!e.target.closest('#menu')) closeMenu(); }, true); addEventListener('wheel', closeMenu, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
+}
 const clipBar = () => el('div', { className: 'pair' }, el('button', { textContent: 'העתקה', title: 'Ctrl+C', onclick: () => { copy(); panel(); } }), el('button', { textContent: 'הדבקה', title: 'Ctrl+V', disabled: !clip, onclick: paste }));
 // A copy of the selected element in another view, at the same place.
 const copyTo = it => S.schemes.length < 2 ? [] : [row('העתקה למבט', pickOne({ '': 'בחירת מבט…', ...Object.fromEntries(S.schemes.map((s, i) => [i, s.name || 'ללא שם']).filter(([i]) => i !== S.cur).map(([i, n]) => ['v' + i, n])) }, '', v => {
@@ -507,12 +536,12 @@ function start() {
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
   $('#tools').append(el('button', { id: 'layers', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="m12 3 9 4.700-9 4.700-9-4.700z"/><path d="m3 12.200 9 4.700 9-4.700M3 16.600l9 4.700 9-4.700"/></svg>', 'data-tip': 'שכבות', 'aria-label': 'שכבות', 'aria-pressed': 'false', onclick: () => { if (isOpen('views')) fold('views'); else { reveal('views'); panel(); $('[data-part=views]').scrollIntoView({ block: 'nearest' }); } } }));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
-  o.addEventListener('dblclick', () => finish()); o.addEventListener('contextmenu', e => { e.preventDefault(); if (draft) return finish(); const it = sel && item(sel), g = it && grip(it, ...at(e)); if (g && !g.add) dropPoint(g.i); });
+  o.addEventListener('dblclick', () => finish()); rightButton(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) { if (e.code === 'KeyC' ? !String(getSelection()) && copy() : clip) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^Key[CXV]$/.test(e.code)) { if (e.code === 'KeyV' ? clip : !String(getSelection()) && (e.code === 'KeyX' ? cut() : copy())) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
     if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
     if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') point !== null ? dropPoint(point) : remove();
   });

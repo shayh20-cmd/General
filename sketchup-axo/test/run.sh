@@ -10,4 +10,5 @@ node test/layers.test.js & f=$!
 node test/edit.test.js & e=$!
 node test/views.test.js & g=$!
 node test/panel.test.js & h=$!
-wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
+node test/menu.test.js & i=$!
+wait $i; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
