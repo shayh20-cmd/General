@@ -39,7 +39,7 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   assert.equal(model.tris, 9 * 12 + 2 + 2); assert.equal(model.parts, 7 + 2 + 1 + 1); assert.equal(model.edges, 9 * 12 - 1);
   // World metres -> page pixel, through the same camera.
   const px = (x, y, z) => p.evaluate(w => { const R = AXO.debug.R, q = R.project(R.toLocal([w[0] + 180000, w[1] + 660000, w[2]])), b = document.querySelector('#over').getBoundingClientRect(); return [q[0] + b.left, q[1] + b.top]; }, [x, y, z]);
-  const click = async (...w) => p.mouse.click(...await px(...w)), btn = t => p.click(`button:text-is("${t}")`), tool = t => p.click(`#tools button:text-is("${t}")`);
+  const click = async (...w) => p.mouse.click(...await px(...w)), btn = t => p.click(`button:text-is("${t}")`), tool = t => p.click(`#tools button[aria-label="${t}"]`);
   const S = () => p.evaluate(() => JSON.parse(JSON.stringify(AXO.debug.S)));
   await settle(); await p.screenshot({ path: out + '/1-start.png' });
   // Ambient shading: one wall gets darker towards the ground, and evenly lit again when it is switched off.
@@ -62,10 +62,10 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   await tool('חץ אנכי'); await click(-22, 15, 34); await click(-22, 15, 46); await tool('שטח'); await p.click('[aria-label="בחירת שטח ירוק"]'); for (const q of [[12, 0], [6, 7], [-15, 7], [-15, -6], [6, -6]]) await click(...q, 0); await p.keyboard.press('Enter');
   await tool('אייקון'); await p.click('[aria-label="אדם"]'); await click(9, -28, 0);
   await tool('טקסט'); await p.fill('#panel input[type=text]', 'רחוב הרצל'); await click(-45, -30, 0); await click(-45, 20, 0);
-  await tool('עצים ואנשים'); await click(-36, -30, 0); await click(24, -30, 0); await p.keyboard.press('Enter'); await btn('אנשים'); await click(40, -25, 0); await p.keyboard.press('Enter');
+  await tool('עצים ואנשים'); await click(-36, -30, 0); await click(26, -30, 0); await p.keyboard.press('Enter'); await btn('אנשים'); await click(40, -25, 0); await p.keyboard.press('Enter');
   s = await S(); assert.deepEqual(s.schemes[0].items.map(i => i.kind), ['arrow', 'arrow', 'arrow', 'area', 'pin', 'text', 'scatter', 'scatter']);
   assert.equal(s.schemes[0].items[5].text, 'רחוב הרצל'); assert.equal(s.schemes[0].items[7].what, 'man'); assert.equal(s.schemes[0].items[7].pts.length, 1);
-  assert.equal(await p.evaluate(() => AXO.debug.R.marks.children.find(o => o.isInstancedMesh).count), 9, '60 m at 8 m steps'); const v = s.schemes[0].items[2]; assert(v.vertical && Math.abs(v.pts[1][2] - 46) < .3, 'vertical ' + JSON.stringify(v.pts));
+  assert.equal(await p.evaluate(() => AXO.debug.R.marks.children.find(o => o.isInstancedMesh).count), 9, '62 m at 8 m steps'); const v = s.schemes[0].items[2]; assert(v.vertical && Math.abs(v.pts[1][2] - 46) < .3, 'vertical ' + JSON.stringify(v.pts));
   await settle(); await p.screenshot({ path: out + '/2-marked.png' });
   // Text is selected on the model and edited in place; one undo brings it back.
   await tool('בחירה'); await click(-45, -5, 0); await p.fill('#panel section:first-child input[type=text]', 'שדרות'); await p.keyboard.press('Tab'); assert.equal((await S()).schemes[0].items[5].text, 'שדרות'); await p.click('#undo'); assert.equal((await S()).schemes[0].items[5].text, 'רחוב הרצל');

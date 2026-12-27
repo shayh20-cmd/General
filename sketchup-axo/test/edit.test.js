@@ -10,8 +10,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   const drag = async (a, d) => { await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(a[0] + d[0], a[1] + d[1], { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(450); };
   await p.click('#tabs button:nth-child(3)'); const b0 = await box();
   // Every tool leaves the picture where it was, and Esc goes back to selecting - also in the middle of drawing.
-  for (let i = 1; i <= await count('#tools button'); i++) { const t = p.locator(`#tools button:nth-child(${i})`); if (await t.isEnabled() && !/ביטול/.test(await t.textContent())) await t.click(); assert.deepEqual(await box(), b0, 'picture moved with tool ' + i); }
-  await p.click('#tools button:text-is("חץ")'); await p.mouse.click(700, 300); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.querySelector('#tools .on, #tools [aria-pressed=true]').textContent), 'בחירה'); assert.equal((await items('arrow')).length, 3);
+  for (let i = 1; i <= await count('#tools button'); i++) { const t = p.locator(`#tools button:nth-child(${i})`); if (await t.isEnabled()) await t.click(); assert.deepEqual(await box(), b0, 'picture moved with tool ' + i); }
+  await p.click('#tools button[aria-label="חץ"]'); await p.mouse.click(700, 300); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.querySelector('#tools .on, #tools [aria-pressed=true]').getAttribute('aria-label')), 'בחירה'); assert.equal((await items('arrow')).length, 3);
   // Select at the very tip, then add a point with the plus and place it in the same drag.
   let a = await arrow(); const start = a; assert.equal(a.n, 5); await p.mouse.click(...a.at[0]); assert.equal(await count('.grip'), 5); assert.equal(await count('.plus'), 4);
   const m = [(a.at[0][0] + a.at[1][0]) / 2, (a.at[0][1] + a.at[1][1]) / 2]; await drag(m, [15, 45]);
