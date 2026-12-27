@@ -7,6 +7,22 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { arrowGeometry, drawIcon, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
+// Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
+// A few random probes per pixel and frame; the frame accumulation averages the grain away.
+const AO_SHADER = `varying vec2 v;uniform sampler2D dep,nor;uniform mat4 P,Pi;uniform float radius,seed,rows;
+vec3 at(vec2 u){vec4 q=Pi*vec4(vec3(u,texture2D(dep,u).r)*2.-1.,1.);return q.xyz/q.w;}
+float h(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+void main(){
+  vec4 N=texture2D(nor,v);if(N.a<.5){gl_FragColor=vec4(0.);return;}
+  vec3 n=normalize(N.rgb*2.-1.),p=at(v)+n*radius*.012;float o=0.;
+  // Far or edge-on, one pixel spans more depth than the probes can resolve: fade out there.
+  bool persp=P[2][3]<-.5;float px=2./(P[1][1]*rows)*(persp?-p.z:1.),nz=max(.001,abs(dot(n,persp?normalize(p):vec3(0.,0.,1.)))),foot=px*sqrt(1.-min(1.,nz*nz))/nz;
+  float keep=1.-smoothstep(.12,.45,foot/radius),bias=radius*.006+foot*.7;if(keep<=0.){gl_FragColor=vec4(0.);return;}
+  for(int i=0;i<8;i++){vec3 s=vec3(gl_FragCoord.xy,seed*17.+float(i));
+    float z=h(s)*2.-1.,a=h(s+71.7)*6.2832,r=sqrt(1.-z*z),d=h(s+133.1);
+    vec3 q=p+normalize(n*1.001+vec3(r*cos(a),r*sin(a),z))*radius*d;vec4 c=P*vec4(q,1.);vec2 u=c.xy/c.w*.5+.5;
+    if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;float g=at(u).z-q.z;o+=step(bias,g)*(1.-smoothstep(radius,radius*2.5,g));}
+  gl_FragColor=vec4(o/8.*keep,0.,0.,1.);}`;
 const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 export const SAMPLES = 192;
 
@@ -25,9 +41,20 @@ export class Renderer {
     const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
     this.blend = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, b: { value: null }, k: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a,b;uniform float k;void main(){gl_FragColor=mix(texture2D(a,v),texture2D(b,v),k);}' });
     this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
+    this.solid = new T.Scene(); this.aoU = { aoMap: { value: null }, aoRes: { value: new T.Vector2(1, 1) }, aoK: { value: 0 } };
+    this.aoMat = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, fragmentShader: AO_SHADER, uniforms: { dep: { value: null }, nor: { value: null }, P: { value: null }, Pi: { value: null }, radius: { value: 1 }, seed: { value: 0 }, rows: { value: 1 } } });
     this.quad = new FullScreenQuad(this.blend); this.acc = [];
   }
   dispose(g) { g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
+
+  shaded(m, more) { // multiplies a lit material by the ambient shading of the pixel
+    m.onBeforeCompile = s => {
+      Object.assign(s.uniforms, this.aoU);
+      s.fragmentShader = 'uniform sampler2D aoMap;uniform vec2 aoRes;uniform float aoK;\n' + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{float o=aoK*texture2D(aoMap,gl_FragCoord.xy/aoRes).r;gl_FragColor.rgb*=exp(-o*vec3(2.1,2.2,2.25));}');
+      if (more) more(s);
+    };
+    m.customProgramCacheKey = () => 'ao' + !!more; return m;
+  }
 
   setModel(m) {
     this.m = m;
@@ -62,7 +89,9 @@ export class Renderer {
     this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h));
     this.gl.setPixelRatio(ratio); this.gl.setSize(this.W, this.H, false);
     const s = this.gl.getDrawingBufferSize(new T.Vector2()), o = { type: T.HalfFloatType };
-    [this.rt, ...this.acc].forEach(x => x && x.dispose());
+    [this.rt, this.pre, this.ao, ...this.acc].forEach(x => x && x.dispose());
+    this.pre = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) });
+    this.ao = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }); this.aoU.aoMap.value = this.ao.texture; this.aoU.aoRes.value.copy(s);
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
     this.reset();
   }
@@ -78,7 +107,7 @@ export class Renderer {
   }
   buildBase(state) {
     const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
-    this.dispose(this.base); this.shift = [];
+    this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = [];
     const base = C(st.base), info = m.faces.map((f, i) => {
       const L = this.look(f.part, i, paint), t = types[L.t];
       return { mode: L.m || '', top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
@@ -103,6 +132,7 @@ export class Renderer {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3));
       const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
+      if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide }))); }
     });
     const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0]; for (const v of P.edges) t.push(v); });
     if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
@@ -112,12 +142,12 @@ export class Renderer {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
       const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }); // always behind the model's own ground faces
       // The lit ground melts into the flat background, so a perspective view shows no horizon line.
-      gm.onBeforeCompile = s => {
+      this.shaded(gm, s => {
         s.uniforms.bg = { value: C(st.ground) }; s.uniforms.fadeR = { value: new T.Vector2(near, near * 3) };
         s.vertexShader = 'varying vec2 gP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngP=position.xz;');
         s.fragmentShader = 'varying vec2 gP;uniform vec3 bg;uniform vec2 fadeR;\n' + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,bg,smoothstep(fadeR.x,fadeR.y,length(gP)));');
-      };
-      const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p);
+      });
+      const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })));
     }
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.reset();
@@ -159,7 +189,7 @@ export class Renderer {
         // Consistent winding (up): DoubleSide lighting flips normals on back faces.
         for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
         g.setIndex(idx);
-        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.id = it.id; this.marks.add(mesh);
+        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.shaded(mesh.material); mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.id = it.id; this.marks.add(mesh);
       } else if (it.kind === 'scatter') {
         for (const m of scatter(it, pts)) { m.userData.id = it.id; this.marks.add(m); }
       } else if (it.kind === 'text') {
@@ -202,6 +232,12 @@ export class Renderer {
     const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
     this.shift.forEach(([o, k]) => off(o, k)); this.front.forEach(([o, k]) => off(o, -k));
     this.cam.setViewOffset(this.W, this.H, hal(i, 5) - .5, hal(i, 7) - .5, this.W, this.H);
+    this.aoU.aoK.value = st.face || 0;
+    if (st.face) {
+      const q = this.aoMat.uniforms; this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
+      q.dep.value = this.pre.depthTexture; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse; q.radius.value = st.reach * this.unit; q.seed.value = i; q.rows.value = this.ao.height;
+      this.quad.material = this.aoMat; this.gl.setRenderTarget(this.ao); this.quad.render(this.gl);
+    }
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();

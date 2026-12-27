@@ -6,8 +6,8 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   const p = await b.newPage({ viewport: { width: 1360, height: 860 } }), errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.addInitScript(() => { window.calls = []; window.sketchup = new Proxy({}, { get: (_, n) => (...a) => { const o = a[a.length - 1], cb = o && o.onCompleted; if (cb) a.pop(); calls.push([n, ...a]); if (cb) setTimeout(cb, 0); if (n === 'export_begin') setTimeout(() => AXO.exportReady(true), 0); } }); });
-  await p.goto('file://' + path.join(__dirname, '../plugin/axo_diagrams/ui/index.html') + '?n=24');
-  const settle = () => p.waitForFunction(() => AXO.debug.R.n >= 24, null, { timeout: 60000 });
+  await p.goto('file://' + path.join(__dirname, '../plugin/axo_diagrams/ui/index.html') + '?n=12');
+  const settle = () => p.waitForFunction(() => AXO.debug.R.n >= 12, null, { timeout: 60000 });
   if (persp) { // Perspective camera: horizontal field of view becomes vertical.
     for (const q of JSON.parse(ruby('send', 'persp'))) await p.evaluate(q); await settle(); await p.screenshot({ path: out + '/5-persp.png' });
     const v = await p.evaluate(() => AXO.debug.R.cam.fov); assert(Math.abs(v - 2 * Math.atan(Math.tan(35 * Math.PI / 360) * 9 / 16) * 180 / Math.PI) < 1e-6);
@@ -16,7 +16,7 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
       const { R, S } = AXO.debug, I = 39.3701, X = 180000 * I, Y = 660000 * I; S.style.vignette = false; S.style.legend = false;
       S.schemes[0].items = [[-60, -60], [60, 90]].map(([x, y], i) => ({ id: 'p' + i, kind: 'pin', icon: 'car', color: '#a03030', pts: [[180000 + x, 660000 + y, 0]] })); S.schemes[0].items.push({ id: 'm', kind: 'scatter', what: 'man', gap: 9, h: 6, color: '#737b82', pts: [[180000 - 40, 660000 - 50, 0], [180000 + 45, 660000 - 50, 0]] });
       AXO.begin('camera'); AXO.chunk(JSON.stringify({ eye: [X + 20 * I, Y - 260 * I, 60 * I], target: [X, Y, 25 * I], up: [0, 0, 1], persp: true, fov: 35, w: 1600, h: 900 })); AXO.end(); R.buildBase(S);
-      while (R.n < 24) await new Promise(r => setTimeout(r, 20));
+      while (R.n < 12) await new Promise(r => setTimeout(r, 20));
       const c = document.createElement('canvas'); c.width = R.cv.width; c.height = R.cv.height; const x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); const d = x.getImageData(4, 0, 1, c.height).data; let step = 0; for (let i = 4; i < d.length; i += 4) step = Math.max(step, Math.abs(d[i] - d[i - 4]));
       return { step, pins: R.marks.children.filter(o => o.isSprite).map(o => { const a = o.position.clone(), b = a.clone(); b.y += o.scale.y; return Math.abs(R.project(a)[1] - R.project(b)[1]); }) };
     });
@@ -42,6 +42,10 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   const click = async (...w) => p.mouse.click(...await px(...w)), btn = t => p.click(`button:text-is("${t}")`), tool = t => p.click(`#tools button:text-is("${t}")`);
   const S = () => p.evaluate(() => JSON.parse(JSON.stringify(AXO.debug.S)));
   await settle(); await p.screenshot({ path: out + '/1-start.png' });
+  // Ambient shading: one wall gets darker towards the ground, and evenly lit again when it is switched off.
+  const wall = () => p.evaluate(() => { const { R } = AXO.debug, c = document.createElement('canvas'); c.width = R.cv.width; c.height = R.cv.height; const x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); return [1.5, 15].map(z => { const q = R.project(R.toLocal([180000 - 26, 660000 - 22, z])), k = c.width / R.W; return x.getImageData(q[0] * k, q[1] * k, 1, 1).data[0]; }); });
+  const w1 = await wall(); await p.evaluate(() => { const { R, S } = AXO.debug; S.style.face = 0; R.buildBase(S); }); await settle(); const w0 = await wall(); await p.evaluate(() => { const { R, S } = AXO.debug; S.style.face = .6; R.buildBase(S); });
+  assert(w1[1] - w1[0] > 12 && Math.abs(w0[1] - w0[0]) < 8, 'wall shading ' + w1 + ' / ' + w0);
   // The view must match SketchUp's parallel camera: 110 m tall picture.
   const [a, c] = [await px(0, 0, 8), await px(0, 0, 18)], H = await p.evaluate(() => AXO.debug.R.H), cos = Math.hypot(150, 150) / Math.hypot(150, 150, 142);
   assert(Math.abs((a[1] - c[1]) - 10 * cos * H / 110) < .5, 'scale'); 
