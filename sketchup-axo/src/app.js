@@ -136,6 +136,15 @@ const colorIn = (v, fn, label) => { let live = false; return el('input', { type:
 const check = (label, v, fn) => el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: v, onchange: e => fn(e.target.checked) }), label);
 const pickOne = (o, v, fn, label) => { const s = el('select', { 'aria-label': label || '', onchange: e => fn(e.target.value) }, ...Object.entries(o).map(([k, t]) => el('option', { value: k, textContent: t }))); s.value = v; return s; };
 const seg = (o, v, fn) => el('div', { className: 'seg' }, ...Object.entries(o).map(([k, t]) => el('button', { textContent: t, 'aria-pressed': k === v, onclick: () => fn(k) })));
+// The same row with icons; the name shows on hover.
+const LOOKS = {
+  type: ['צבע', '<path d="M12 3.500c3.500 4.200 5.500 7 5.500 10a5.500 5.500 0 0 1-11 0c0-3 2-5.800 5.500-10z" fill="currentColor"/>'],
+  solid: ['אטום', '<path d="m12 3.500 7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700z" fill="currentColor"/><path d="m4.500 7.700 7.500 4.200 7.500-4.200M12 11.900v8.600" class="cut"/>'],
+  x: ['שקוף', '<path d="m12 3.500 7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700zM4.500 7.700l7.500 4.200 7.500-4.200M12 11.900v8.600"/><path d="M12 3.500v8.400M4.500 16.300l7.500-4.400 7.500 4.400" stroke-dasharray="1.500 2.200" stroke-width="1.200"/>'],
+  h: ['הסתרה', '<path d="M3 12s3.300-5.500 9-5.500S21 12 21 12s-3.300 5.500-9 5.500S3 12 3 12z"/><circle cx="12" cy="12" r="2.500"/><path d="m4.500 19.500 15-15"/>'],
+  none: ['ניקוי', '<path d="m13.500 4.500 6 6-8.500 8.500H7.500L4 15.500a1.200 1.200 0 0 1 0-1.700zM9 9l6 6M11 19h9"/>'],
+};
+const lookBar = (keys, v, fn) => el('div', { className: 'seg looks', role: 'group', 'aria-label': 'מראה' }, ...keys.map(k => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${LOOKS[k][1]}</svg>`, 'data-tip': LOOKS[k][0], 'aria-label': LOOKS[k][0], 'data-look': k, 'aria-pressed': k === v, onclick: () => { fn(k); const b = $(`[data-look=${k}]`); if (b) b.focus({ preventScroll: true }); } })));
 
 function typeRow(list, t, active, pick, extra) {
   const used = S.schemes.some(s => s.items.some(i => i.type === t.id) || Object.values(s.paint).some(p => p.t === t.id));
@@ -191,7 +200,7 @@ function paintUnits(how, v, live) {
 }
 function unitPanel() {
   const { t, m } = unitLook(), on = unitPlain ?? (t ? isPlain(t) : !!plain);
-  return sec('צביעה', el('p', { textContent: unitCount() }), seg({ solid: 'אטום', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, m === undefined ? '' : m || 'solid', v => paintUnits(v)),
+  return sec('צביעה', el('p', { textContent: unitCount() }), lookBar(['solid', 'x', 'h', 'none'], m === undefined ? '' : m || 'solid', v => paintUnits(v)),
     ...paintPick('base', t || (on ? plain || lastPlain : fill), (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { on, set: v => { unitPlain = v; panel(); }, now: t }),
     el('button', { className: 'ghost', textContent: 'ביטול הבחירה', title: 'Esc', onclick: () => { dropUnits(); panel(); overlay(); } }));
 }
@@ -253,7 +262,7 @@ function panel() {
   const painting = () => {
     if (units.length) return unitPanel();
     const go = fn => v => { fn(v); if (tool === 'paint') panel(); else setTool('paint'); }; // touching it takes up the brush
-    return sec('צביעה', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, go(v => { level = v; })), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, go(v => { brush = v; })),
+    return sec('צביעה', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, go(v => { level = v; })), lookBar(['type', 'x', 'h', 'none'], brush, go(v => { brush = v; })),
       ...(brush === 'type' ? paintPick('base', plain || fill, (v, live) => { takePaint(v, true); if (!live) go(() => {})(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') }));
   };
   if (isOpen('paint')) have.paint = painting();
