@@ -110,7 +110,14 @@ export class Renderer {
     if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.sil), 1]);
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
-      const p = new T.Mesh(g, new T.MeshLambertMaterial({ color: st.ground })); p.receiveShadow = true; this.base.add(p);
+      const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground });
+      // The lit ground melts into the flat background, so a perspective view shows no horizon line.
+      gm.onBeforeCompile = s => {
+        s.uniforms.bg = { value: C(st.ground) }; s.uniforms.fadeR = { value: new T.Vector2(near, near * 3) };
+        s.vertexShader = 'varying vec2 gP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngP=position.xz;');
+        s.fragmentShader = 'varying vec2 gP;uniform vec3 bg;uniform vec2 fadeR;\n' + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,bg,smoothstep(fadeR.x,fadeR.y,length(gP)));');
+      };
+      const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p);
     }
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.reset();
@@ -119,6 +126,8 @@ export class Renderer {
     const q = new LineSegmentsGeometry(); q.setPositions(p);
     const l = new LineSegments2(q, new LineMaterial({ color, linewidth: w })); l.frustumCulled = false; g.add(l); return l;
   }
+  // 1% of the picture height at the depth of p, so icons keep one size in perspective.
+  pageScale(p) { const f = this.focus, c = this.cam; return c.isPerspectiveCamera ? this.unit * Math.max(.02, p.clone().sub(c.position).dot(this.dir) / f.clone().sub(c.position).dot(this.dir)) : this.unit; }
   toLocal(p) { const o = this.m.origin; return V(p[0] - o[0], p[2] - o[2], -(p[1] - o[1])); }
   toWorld(v) { const o = this.m.origin; return [v.x + o[0], -v.z + o[1], v.y + o[2]]; }
 
@@ -157,9 +166,9 @@ export class Renderer {
         const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
         if (m) { m.userData.id = it.id; m.renderOrder = 3; this.marks.add(m); }
       } else if (it.kind === 'pin') {
-        const col = it.color, h = u * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
+        const col = it.color, ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
-        const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(u * 7.5); s.renderOrder = 21; this.marks.add(s);
+        const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = 21; this.marks.add(s);
         const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h, p.z], col, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = 20;
       }
     });
@@ -211,7 +220,7 @@ export class Renderer {
     return null;
   }
   markAt(x, y, items) {
-    for (const it of items) if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]).add(V(0, this.unit * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
+    for (const it of items) if (it.kind === 'pin') { const q = this.toLocal(it.pts[0]), p = q.clone().add(V(0, this.pageScale(q) * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
     const hs = this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id));
     const rank = o => ({ arrow: 0, area: 2 })[items.find(i => i.id === o.object.userData.id).kind] ?? 1; hs.sort((a, b) => rank(a) - rank(b));
     return hs.length ? hs[0].object.userData.id : null;

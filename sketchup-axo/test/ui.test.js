@@ -11,6 +11,16 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   if (persp) { // Perspective camera: horizontal field of view becomes vertical.
     for (const q of JSON.parse(ruby('send', 'persp'))) await p.evaluate(q); await settle(); await p.screenshot({ path: out + '/5-persp.png' });
     const v = await p.evaluate(() => AXO.debug.R.cam.fov); assert(Math.abs(v - 2 * Math.atan(Math.tan(35 * Math.PI / 360) * 9 / 16) * 180 / Math.PI) < 1e-6);
+    // Low view with sky above the ground: no visible step between ground and background, and icons keep one size.
+    const low = await p.evaluate(async () => {
+      const { R, S } = AXO.debug, I = 39.3701, X = 180000 * I, Y = 660000 * I; S.style.vignette = false; S.style.legend = false;
+      S.schemes[0].items = [[-60, -60], [60, 90]].map(([x, y], i) => ({ id: 'p' + i, kind: 'pin', icon: 'car', color: '#a03030', pts: [[180000 + x, 660000 + y, 0]] })); S.schemes[0].items.push({ id: 'm', kind: 'scatter', what: 'man', gap: 9, h: 6, color: '#737b82', pts: [[180000 - 40, 660000 - 50, 0], [180000 + 45, 660000 - 50, 0]] });
+      AXO.begin('camera'); AXO.chunk(JSON.stringify({ eye: [X + 20 * I, Y - 260 * I, 60 * I], target: [X, Y, 25 * I], up: [0, 0, 1], persp: true, fov: 35, w: 1600, h: 900 })); AXO.end(); R.buildBase(S);
+      while (R.n < 24) await new Promise(r => setTimeout(r, 20));
+      const c = document.createElement('canvas'); c.width = R.cv.width; c.height = R.cv.height; const x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); const d = x.getImageData(4, 0, 1, c.height).data; let step = 0; for (let i = 4; i < d.length; i += 4) step = Math.max(step, Math.abs(d[i] - d[i - 4]));
+      return { step, pins: R.marks.children.filter(o => o.isSprite).map(o => { const a = o.position.clone(), b = a.clone(); b.y += o.scale.y; return Math.abs(R.project(a)[1] - R.project(b)[1]); }) };
+    });
+    await p.screenshot({ path: out + '/7-low.png' }); assert(low.step <= 2, 'horizon step ' + low.step); assert(Math.abs(low.pins[0] / low.pins[1] - 1) < .06, 'icon sizes ' + low.pins);
     // 1,500 instances x 200 triangles: load time and drawing.
     const r = await p.evaluate(() => {
       const n = 200, P = [], F = [], E = [], f32 = a => { const u = new Uint8Array(new Float32Array(a).buffer); let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s); };

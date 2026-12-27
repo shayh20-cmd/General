@@ -52,9 +52,10 @@ export function scatter(it, pts) {
     out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), r() * 6.28), V(1, 1, 1).multiplyScalar(it.h * (tree ? .8 + r() * .4 : .93 + r() * .14))));
   }
   // Shapes are one metre tall: [geometry, use the item's colour]
-  const ball = (x, y, z, s) => new T.IcosahedronGeometry(s, 1).translate(x, y, z);
+  const ball = (x, y, z, s) => new T.IcosahedronGeometry(s, 2).translate(x, y, z);
+  const limb = (x, y, a, b, h, tilt) => new T.CylinderGeometry(a, b, h, 7).rotateX(tilt * 3).translate(x, y, 0);
   const parts = tree ? [[new T.CylinderGeometry(.022, .03, .45, 6).translate(0, .22, 0), false], [ball(0, .68, 0, .27), true], [ball(.15, .55, .08, .2), true], [ball(-.14, .53, -.07, .21), true], [ball(-.02, .84, -.04, .17), true]]
-    : [[new T.CylinderGeometry(.13, .09, .8, 7).translate(0, .4, 0), true], [ball(0, .9, 0, .1), true]];
+    : [[limb(-.055, .24, .032, .024, .48, .05), true], [limb(.055, .24, .032, .024, .48, -.05), true], [new T.CylinderGeometry(.1, .068, .37, 10).scale(1, 1, .62).translate(0, .645, 0), true], [ball(0, .845, 0, .082).scale(1, 1, .62).translate(0, -.03, 0), true], [ball(0, .93, 0, .062), true], [limb(-.118, .64, .026, .02, .36, -.06), true], [limb(.118, .64, .026, .02, .36, .06), true]];
   return parts.map(([g, own]) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; return m; });
 }
 

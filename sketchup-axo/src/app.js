@@ -8,7 +8,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, exporting = false, past = [], timer;
 let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinColor = '#2f7f9e', surface = false;
-const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#3c4247' } };
+const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
 
@@ -16,7 +16,7 @@ const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.i
 let inbox, kind;
 window.AXO = {
   begin(k) { kind = k; inbox = []; }, chunk(s) { inbox.push(s); },
-  end() { const d = JSON.parse(inbox.join('')); inbox = null; kind === 'scene' ? setScene(d) : (R.setCamera(d), fit(), note('המבט עודכן')); },
+  end() { const d = JSON.parse(inbox.join('')); inbox = null; kind === 'scene' ? setScene(d) : (R.setCamera(d), R.buildMarks(S), fit(), note('המבט עודכן')); },
   error(m) { exporting = false; busy(''); note('שגיאה: ' + m, true); },
   exportReady(ok) { exportGo && exportGo(ok); },
 };
