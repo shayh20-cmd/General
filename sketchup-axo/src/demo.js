@@ -97,7 +97,7 @@ addEventListener('DOMContentLoaded', () => {
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }
   }, $('#note'));
   button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } view = { ...HOME, t: [...HOME.t] }; changed = false; pers.setAttribute('aria-pressed', false); send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#note'));
-  const tip = document.createElement('span'); tip.textContent = 'גרירה בקליק ימני: סיבוב · עם Shift: הזזה · גלגלת: זום'; $('#copy').before(tip);
+  const tip = document.createElement('span'); tip.textContent = 'מבט: גרירה ימנית, Shift להזזה, גלגלת לזום'; $('#copy').before(tip);
 
   const o = $('#over'); let drag = null, turned = false;
   o.addEventListener('pointerdown', e => { if (e.button !== 2 && e.button !== 1) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, pan: e.button === 1 || e.shiftKey }; turned = false; o.setPointerCapture(e.pointerId); });

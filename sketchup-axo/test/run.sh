@@ -6,4 +6,5 @@ node test/ui.test.js & a=$!
 node test/ui.test.js persp & b=$!
 node test/city.js use & c=$!
 node test/city.js size & d=$!
-wait $a; wait $b; wait $c; wait $d
+node test/edit.test.js & e=$!
+wait $a; wait $b; wait $c; wait $d; wait $e

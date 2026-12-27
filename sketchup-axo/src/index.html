@@ -18,6 +18,11 @@ header{grid-column:1/3;display:flex;flex-wrap:wrap;gap:6px;align-items:center;pa
 section{display:grid;gap:7px;padding:12px 0;border-bottom:1px solid var(--line)}h2{font-size:14px;margin:0}p{margin:0}
 .row{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:8px}.row input[type=range]{width:100%;margin:0;accent-color:var(--on)}
 .row input[type=text]{width:100%}input[type=text],select{border:1px solid var(--line);border-radius:4px;padding:4px 7px;background:#fff;min-width:0}
+.swatches{margin:10px 0}.swatches>div{display:flex;gap:8px;margin-top:6px}
+.swatch{position:relative;width:40px;height:36px;border:1px solid #cfd6da;border-radius:4px;display:grid;place-items:center;background:#fff;cursor:pointer}.swatch:hover{border-color:#1f2a33}.swatch:focus-within{outline:2px solid #12749b;outline-offset:1px}
+.swatch svg{width:24px;height:24px;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}.swatch .f{fill:var(--c);stroke:#1f2a33;stroke-width:1.4}.swatch .l{stroke:#1f2a33;stroke-width:1.4}.swatch .o{stroke:#1f2a33;stroke-width:6}.swatch .c{stroke:var(--c);stroke-width:3.4}
+.swatch input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.swatch::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);inset-inline-start:0;background:#1f2a33;color:#fff;font-size:12px;line-height:1;padding:6px 8px;border-radius:4px;white-space:nowrap;pointer-events:none;opacity:0;z-index:5}.swatch:hover::after,.swatch:focus-within::after{opacity:1}
 input[type=color]{width:34px;height:26px;padding:0;border:0;background:none;cursor:pointer}
 .chk{display:flex;gap:7px;align-items:center}.chk input{margin:0}
 .seg{display:flex}.seg button{flex:1;border-radius:0;padding:5px 4px;margin-inline-start:-1px}
@@ -28,13 +33,13 @@ input[type=color]{width:34px;height:26px;padding:0;border:0;background:none;curs
 #stage{position:relative;display:grid;place-items:center;overflow:hidden;min-width:0;min-height:0}
 #frame{position:relative;background:#fff;box-shadow:0 1px 5px #0002}#frame>*{position:absolute;top:0;left:0;width:100%;height:100%}
 #legend{pointer-events:none}#over{touch-action:none;direction:ltr}#over:not([data-tool=select]){cursor:crosshair}
-.draft{fill:#2f7f9e22;stroke:#12749b;stroke-width:2;stroke-dasharray:5 4}.dot{fill:#fff;stroke:#12749b;stroke-width:2;pointer-events:none}.grip{fill:#fff;stroke:#12749b;stroke-width:3;cursor:move}
+.draft{fill:#2f7f9e22;stroke:#12749b;stroke-width:2;stroke-dasharray:5 4}.dot{fill:#fff;stroke:#12749b;stroke-width:2;pointer-events:none}.grip{fill:#fff;stroke:#12749b;stroke-width:3;cursor:move}.grip.on{fill:#12749b;stroke:#fff}.plus{fill:#12749bcc;cursor:copy}.plussign{stroke:#fff;stroke-width:1.6;pointer-events:none}.guide{fill:none;stroke:#12749b;stroke-width:1;stroke-dasharray:3 4;pointer-events:none}
 #busy{position:absolute;padding:12px 20px;background:var(--on);color:#fff;border-radius:4px;max-width:80%}
-footer{grid-column:1/3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:6px 12px;background:#fff;border-top:1px solid var(--line);color:var(--dim)}#note{margin-inline-start:auto}footer button{padding:2px 9px}#note.bad{color:#a92c1c;font-weight:600}
+footer{grid-column:1/3;display:flex;align-items:center;gap:4px 14px;user-select:none;padding:6px 12px;background:#fff;border-top:1px solid var(--line);color:var(--dim)}footer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}#note{margin-inline-start:auto;flex:none}footer button{flex:none}footer button{padding:2px 9px}#note.bad{color:#a92c1c;font-weight:600}
 dialog{border:0;border-radius:6px;padding:16px;width:min(1200px,94vw);max-height:92vh;box-shadow:0 8px 40px #0005}dialog::backdrop{background:#1f2a3399}dialog form{display:flex;justify-content:space-between;align-items:center;gap:12px}
 #shots{overflow:auto;display:grid;gap:14px;margin-top:12px}figure{margin:0}figure img{width:100%;display:block}#styletext{width:100%;height:160px;direction:ltr}
 @media(max-width:860px){body{grid-template-columns:230px 1fr}.row{grid-template-columns:78px minmax(0,1fr)}.seg{flex-wrap:wrap}}
-@media(max-width:600px){body{height:auto;min-height:100vh;overflow:auto;grid-template:auto auto 62vw auto auto/minmax(0,1fr)}header,#tabs,footer{grid-column:1}#tools{flex-wrap:wrap}#stage{grid-row:3}#panel{grid-row:4;overflow:visible}}
+@media(max-width:600px){body{height:auto;min-height:100vh;overflow:auto;grid-template:auto auto 62vw auto auto/minmax(0,1fr)}header,#tabs,footer{grid-column:1}#tools{flex-wrap:wrap}#stage{grid-row:3}#panel{grid-row:4;overflow:visible}footer{flex-wrap:wrap}footer span{white-space:normal}}
 </style></head><body>
 <header><div id="tools" role="toolbar" aria-label="כלים"></div><button id="undo">ביטול פעולה</button>
 <button id="view" class="push" title="לוקח את זווית המצלמה הנוכחית מסקצ'אפ">עדכון מבט</button><button id="refresh" title="קורא מחדש את הגיאומטריה ואת המבט">עדכון מודל</button>

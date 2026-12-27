@@ -12,28 +12,45 @@ function polyline(P) {
   };
 }
 
+// Corner kind is kept on the point itself, as a fourth number: 1 sharp, 2 rounded.
+// Arrows are rounded unless told otherwise, areas are sharp.
+export const isSharp = (it, i) => it.straight || (it.pts[i][3] ? it.pts[i][3] === 1 : it.kind === 'area');
+// Straight runs joined by rounded corners. `round` 1 cuts to the middle of the shorter side, which gives one flowing curve.
+export function outline(pts, sharp, round, closed) {
+  const n = pts.length, out = [];
+  pts.forEach((p, i) => {
+    if (sharp[i] || !round || n < 3 || (!closed && (!i || i === n - 1))) return out.push(p);
+    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], d = Math.min(p.distanceTo(a), p.distanceTo(b)) / 2 * round; if (d < 1e-3) return out.push(p);
+    const A = p.clone().addScaledVector(a.clone().sub(p).normalize(), d), B = p.clone().addScaledVector(b.clone().sub(p).normalize(), d);
+    for (let k = 0; k <= 16; k++) { const t = k / 16; out.push(A.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(p, 2 * t * (1 - t)).addScaledVector(B, t * t)); }
+  });
+  return out.filter((p, i) => !i || p.distanceTo(out[i - 1]) > 1e-3);
+}
+
 // Flat ribbon with arrow heads. `ds` = distance along / across in arrow widths, and 1 on heads.
-export function arrowGeometry({ pts, w, heads, from, to, curve, flat, lift, grow = 0 }) {
-  const P = pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3); if (P.length < 2) return null;
-  let path;
-  if (curve && P.length > 2) path = new T.CatmullRomCurve3(P, false, 'centripetal');
-  else path = polyline(P);
-  path.arcLengthDivisions = 400;
-  const len = path.getLength(), hw = Math.min(w * 1.25, len * .3), hl = hw * 1.75, s0 = heads === 2 ? hl : 0, s1 = heads ? len - hl : len;
+export function arrowGeometry({ pts: P, w, heads, from, to, flat, lift, grow = 0 }) {
+  if (P.length < 2) return null;
+  const path = polyline(P), len = path.getLength(), hw = Math.min(w * 1.25, len * .3), hl = hw * 1.75, s0 = heads === 2 ? hl : 0, s1 = heads ? len - hl : len, half = w / 2 + grow;
   const pos = [], col = [], ds = [], idx = [], c = new T.Color(), up = V(0, 1, 0);
-  const side = u => { const t = path.getTangentAt(u); let s = flat ? flat.clone() : t.clone().cross(up).setY(0); if (s.lengthSq() < 1e-8) s = V(1, 0, 0); return [s.normalize(), t]; };
-  const row = (s, h, head) => {
-    const u = T.MathUtils.clamp(s / len, 0, 1), [sd, t] = side(u), p = path.getPointAt(u).addScaledVector(t, s - u * len); p.y += lift;
+  const across = t => { if (flat) return flat.clone(); const s = t.clone().cross(up).setY(0); return s.lengthSq() < 1e-8 ? V(1, 0, 0) : s.normalize(); };
+  const row = (s, h, head, sd) => {
+    const u = T.MathUtils.clamp(s / len, 0, 1), t = path.getTangentAt(u), p = path.getPointAt(u).addScaledVector(t, s - u * len); p.y += lift; sd = sd || across(t);
     c.lerpColors(from, to, Math.min(1, (heads === 2 ? Math.abs(u - .5) * 2 : u) * 1.2));
     for (const k of [-1, 1]) { pos.push(p.x + sd.x * h * k, p.y + sd.y * h * k, p.z + sd.z * h * k); col.push(c.r, c.g, c.b); ds.push((s - s0) / w, k * h / w, head ? 1 : 0); }
   };
   const strip = rows => { const a = pos.length / 3; rows.forEach(r => row(...r)); for (let i = 1; i < rows.length; i++) { const j = a + i * 2; idx.push(j - 2, j - 1, j, j - 1, j + 1, j); } };
-  // Straight paths need a row at every corner; curves are sampled evenly.
-  const at = new Set([s0, s1]); const n = curve ? 120 : 24; for (let i = 1; i < n; i++) at.add(s0 + (s1 - s0) * i / n);
-  if (!(curve && P.length > 2)) { let d = 0; for (let i = 1; i < P.length - 1; i++) { d += P[i].distanceTo(P[i - 1]); if (d > s0 && d < s1) { at.add(d - 1e-3); at.add(d + 1e-3); } } }
-  const S = [...at].sort((a, b) => a - b).map(s => [s, w / 2 + grow, false]);
-  if (grow) { if (!heads) S.push([len + grow, w / 2 + grow, false]); if (heads !== 2) S.unshift([-grow, w / 2 + grow, false]); }
-  strip(S);
+  // One mitred row at every vertex; plain rows too close to a corner would fold over it, so they are left out.
+  const S = [], turns = []; let d = 0;
+  for (let i = 1; i < P.length - 1; i++) {
+    d += P[i].distanceTo(P[i - 1]); if (d <= s0 || d >= s1) continue;
+    const a = across(P[i].clone().sub(P[i - 1]).normalize()), b = across(P[i + 1].clone().sub(P[i]).normalize()), m = a.clone().add(b), cos = Math.sqrt(Math.max(0, (1 + a.dot(b)) / 2));
+    if (cos < .3) { S.push([d - 1e-3, half, false, a], [d + 1e-3, half, false, b]); turns.push([d, half]); continue; } // hairpin: cut flat
+    S.push([d, half, false, m.normalize().multiplyScalar(1 / cos)]); turns.push([d, half * Math.sqrt(1 - cos * cos) / cos]);
+  }
+  const free = s => turns.every(([d, r]) => Math.abs(s - d) > r + 1e-3);
+  for (let i = 0; i <= 40; i++) { const s = s0 + (s1 - s0) * i / 40; if (!i || i === 40 || free(s)) S.push([s, half, false]); }
+  if (grow) { if (!heads) S.push([len + grow, half, false]); if (heads !== 2) S.push([-grow, half, false]); }
+  strip(S.sort((a, b) => a[0] - b[0]));
   if (heads) strip([[s1 - grow, hw + grow * 1.9, true], [len + grow * 2, .001, true]]);
   if (heads === 2) strip([[-grow * 2, .001, true], [s0 + grow, hw + grow * 1.9, true]]);
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setAttribute('ds', new T.Float32BufferAttribute(ds, 3)); g.setIndex(idx); return g;
@@ -54,7 +71,7 @@ export function scatter(it, pts) {
   // Shapes are one metre tall: [geometry, use the item's colour]
   const ball = (x, y, z, s) => new T.IcosahedronGeometry(s, 2).translate(x, y, z);
   const limb = (x, y, a, b, h, tilt) => new T.CylinderGeometry(a, b, h, 7).rotateX(tilt * 3).translate(x, y, 0);
-  const parts = tree ? [[new T.CylinderGeometry(.022, .03, .45, 6).translate(0, .22, 0), false], [ball(0, .68, 0, .27), true], [ball(.15, .55, .08, .2), true], [ball(-.14, .53, -.07, .21), true], [ball(-.02, .84, -.04, .17), true]]
+  const parts = tree ? [[new T.CylinderGeometry(.022, .026, .5, 8).translate(0, .25, 0), false], [new T.SphereGeometry(.29, 22, 16).translate(0, .71, 0), true]]
     : [[limb(-.055, .24, .032, .024, .48, .05), true], [limb(.055, .24, .032, .024, .48, -.05), true], [new T.CylinderGeometry(.1, .068, .37, 10).scale(1, 1, .62).translate(0, .645, 0), true], [ball(0, .845, 0, .082).scale(1, 1, .62).translate(0, -.03, 0), true], [ball(0, .93, 0, .062), true], [limb(-.118, .64, .026, .02, .36, -.06), true], [limb(.118, .64, .026, .02, .36, .06), true]];
   return parts.map(([g, own]) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; return m; });
 }

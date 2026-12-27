@@ -4,7 +4,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
-import { arrowGeometry, drawIcon, groundText, scatter } from './shapes.js';
+import { arrowGeometry, isSharp, outline, drawIcon, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 // Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
@@ -166,10 +166,10 @@ export class Renderer {
     const st = state.style, u = this.unit, lift = u * .06;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     state.schemes[state.cur].items.forEach((it, n) => {
-      const pts = it.pts.map(p => this.toLocal(p));
+      let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
         const t = at[it.type]; if (!t || pts.length < 2) return;
-        const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts, w, heads: t.heads, from: a, to: C(t.color), curve: !it.straight, flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
+        const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts: outline(pts, pts.map((_, i) => isSharp(it, i)), it.round ?? .7), w, heads: t.heads, from: a, to: C(t.color), flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
         const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash); return m; };
         const g = arrowGeometry(o); if (!g) return;
         if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); this.marks.add(h); this.front.push([h, -.25]); }
@@ -177,7 +177,7 @@ export class Renderer {
         // Hidden stretch: same dash pattern, just paler, so a dash always means the type.
         const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 12; this.marks.add(h); this.front.push([h, .8]);
       } else if (it.kind === 'area') {
-        const t = ft[it.type]; if (!t || pts.length < 3) return;
+        const t = ft[it.type]; if (!t || pts.length < 3) return; pts = this.areaLine(it);
         const tri = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p.x, -p.z)), []), mid = pts.reduce((s, p) => s.add(p), V(0, 0, 0)).multiplyScalar(1 / pts.length);
         const g = new T.BufferGeometry(), P = [], K = [], r = Math.max(...pts.map(p => p.distanceTo(mid))), a = C(t.color), b = C(t.color).lerp(WHITE, .65), c = new T.Color();
         pts.forEach(p => { P.push(p.x, p.y + lift, p.z); (t.grad ? c.lerpColors(a, b, p.distanceTo(mid) / r) : c.copy(a)).toArray(K, K.length); });
@@ -207,6 +207,8 @@ export class Renderer {
 
   // Sun from the viewer's left, so the two visible sides of a block get different tones.
   sunBearing() { return Math.round((Math.atan2(this.dir.x, -this.dir.z) * 180 / Math.PI + 180 + 42) % 360); }
+
+  areaLine(it) { return outline(it.pts.map(p => this.toLocal(p)), it.pts.map((_, i) => isSharp(it, i)), it.round ?? .7, true); }
 
   step() {
     if (this.n >= this.max || !this.cam || !this.rt) return false;
@@ -255,7 +257,11 @@ export class Renderer {
     }
     return null;
   }
-  markAt(x, y, items) {
+  markAt(x, y, items) { // a near miss still counts: thin arrows and the gaps of dashed ones
+    for (const r of [0, 4, 8]) for (let k = 0; k < (r ? 8 : 1); k++) { const id = this.markHit(x + r * Math.cos(k * .785), y + r * Math.sin(k * .785), items); if (id && (!r || items.find(i => i.id === id).kind === 'arrow')) return id; }
+    return null;
+  }
+  markHit(x, y, items) {
     for (const it of items) if (it.kind === 'pin') { const q = this.toLocal(it.pts[0]), p = q.clone().add(V(0, this.pageScale(q) * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
     const hs = this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id));
     const rank = o => ({ arrow: 0, area: 2 })[items.find(i => i.id === o.object.userData.id).kind] ?? 1; hs.sort((a, b) => rank(a) - rank(b));
