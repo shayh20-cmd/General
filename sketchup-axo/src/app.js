@@ -38,13 +38,12 @@ let redraw = 0;
 function setView(c) {
   if (S.style.sketch) { clearTimeout(redraw); redraw = setTimeout(() => R.buildBase(S), 200); } // strokes lie in the plane of the picture
   if ($('#write')) $('#write').blur(); const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null;
-  if (waiting) { const s = S.schemes.find(q => q.id === waiting); waiting = null; if (s) keepAngle(s, c); }
   drift();
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('הזווית עודכנה');
 }
 // ---------- angles: a view either has its own (scheme.cam) or takes the shared one: S.cam once it was set, till then the angle the model opened in.
 // Turning the picture changes neither; it is kept only by saving.
-let free, page, aimed = null, waiting = null;
+let free, page, aimed = null;
 const angle = c => ({ eye: c.eye, target: c.target, up: c.up, persp: !!c.persp, ...(c.persp ? { fov: c.fov } : { height: c.height }) });
 const sameAngle = (a, b) => { const f = c => [...c.eye, ...c.target, ...c.up, c.persp ? -c.fov : c.height]; const p = f(a), q = f(b); return !!a.persp === !!b.persp && p.every((v, i) => Math.abs(v - q[i]) < 1e-3 * Math.max(1, Math.abs(v) * 1e-3)); };
 const angleOf = s => s.cam || S.cam || free, drifted = () => !!R.camData && !sameAngle(angleOf(scheme()), R.camData);
@@ -54,8 +53,7 @@ function aim() {
   const s = scheme(), key = s.id + JSON.stringify(s.cam || S.cam || 0); if (key === aimed) return false; aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
-let wasDrift = '';
-function drift() { const on = drifted(); camBar(on); const now = scheme().id + on; if (now !== wasDrift) { wasDrift = now; if (isOpen('views')) panel(); } }
+function drift() { const on = drifted(); camBar(on); }
 function camBar(on) {
   const s = scheme(), n = s.name || 'ללא שם', b = $('#cam-view'); b.lastElementChild.textContent = n; b.title = on ? 'חזרה לזווית השמורה' : 'זו הזווית השמורה'; b.setAttribute('aria-label', `${n}, חזרה לזווית השמורה`); $('#cam-save').hidden = !on;
 }
@@ -64,11 +62,11 @@ function cameraMenu() {
   if ($('#menu')) return closeMenu(); const s = scheme(), go = (c, n) => { look(c); call('follow_view', JSON.stringify(R.camData)); R.buildBase(S); R.buildMarks(S); draft = null; drift(); overlay(); note(drifted() ? `מוצגת ${n}. "שמירת הזווית" תקבע אותה במבט "${s.name}"` : 'זו הזווית השמורה של המבט הזה'); };
   const acts = [['הזווית המשותפת', s.cam ? '' : 'שמורה כאן', () => go(S.cam || free, 'הזווית המשותפת')], ...S.schemes.filter(q => q.cam).map(q => [q.name || 'ללא שם', q === s ? 'שמורה כאן' : '', () => go(q.cam, `הזווית של "${q.name}"`)])];
   if (drifted()) acts.push(['שמירה כזווית המשותפת', '', () => { const c = angle(R.camData); change(() => { S.cam = c; delete s.cam; }); drift(); panel(); note('הזווית נשמרה לכל המבטים שאין להם זווית משלהם'); }]);
+  if (su && su.set_view) acts.push(['פתיחת הזווית בסקצ\'אפ', '', () => call('set_view', JSON.stringify(angle(R.camData)))]);
   const b = $('#cam').getBoundingClientRect(); showMenu('בחירת זווית', acts, b.left, b.bottom + 4);
 }
-function keepAngle(s, c) { change(() => { s.cam = angle(c); }); drift(); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }
-// In SketchUp the angle comes from the model window; in the browser it is what the picture shows.
-function updateAngle(s) { if (su && su.follow_view) keepAngle(s, R.camData); else { waiting = s.id; call('refresh_view'); } }
+// Saving the shared angle in a view ties it to the shared one again.
+function keepAngle(s, c) { change(() => { if (sameAngle(c, S.cam || free)) delete s.cam; else s.cam = angle(c); }); drift(); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }
 function backToAngle() { aimed = null; if (aim()) { R.buildBase(S); R.buildMarks(S); } drift(); overlay(); }
 function orphans() {
   const ok = new Set(); model.parts.forEach(p => { if (p.alias) p.alias.forEach(a => ok.add(a)); else p.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; ok.add(k); return k; }, ''); });
@@ -320,14 +318,6 @@ function layers() {
   const views = S.schemes.map((s, i) => {
     const hide = s.hide || {}, k = s.id, flip = (key, what) => put(`${k}|${key}`, what, () => { s.hide = { ...s.hide }; if (s.hide[key]) delete s.hide[key]; else s.hide[key] = true; }), out = [];
     if (treeOpen.has(k)) {
-      const ak = k + '|angle', state = i === S.cur && drifted() ? 'שונתה' : s.cam ? 'שמורה' : 'משותפת', others = S.schemes.filter(q => q !== s);
-      out.push(el('div', { className: 'leaf' }, caret(ak, 'זווית'), el('button', { className: 'layer', innerHTML: CAM, 'data-k': ak, 'aria-label': 'זווית', onclick: () => { treeOpen.has(ak) ? treeOpen.delete(ak) : treeOpen.add(ak); again(ak); } }, el('span', { textContent: 'זווית' }), el('small', { textContent: state }))));
-      if (treeOpen.has(ak)) out.push(el('div', { className: 'angle' },
-        el('button', { textContent: su && !su.follow_view ? 'עדכון לזווית מסקצ\'אפ' : 'עדכון לזווית שעל המסך', onclick: () => updateAngle(s) }),
-        ...(state === 'שונתה' ? [el('button', { textContent: 'חזרה לזווית השמורה', onclick: backToAngle })] : []),
-        ...(others.length ? [pickOne({ '': 'העתקה ממבט…', ...Object.fromEntries(others.map(q => ['v' + q.id, (q.name || 'ללא שם') + (q.cam ? '' : ' (משותפת)')])) }, '', v => { const from = S.schemes.find(q => 'v' + q.id === v); if (from) { keepAngle(s, angleOf(from)); note(`הזווית של "${from.name}" הועתקה למבט "${s.name}"`); } }, 'העתקת זווית ממבט')] : []),
-        ...(su && su.set_view ? [el('button', { textContent: 'פתיחת הזווית בסקצ\'אפ', onclick: () => call('set_view', JSON.stringify(angleOf(s))) })] : []),
-        ...(s.cam ? [el('button', { textContent: 'מעבר לזווית המשותפת', title: 'מוחק את הזווית השמורה של המבט הזה', onclick: () => { change(() => { delete s.cam; }); drift(); panel(); } })] : [])));
       for (const [key, name] of layerList) out.push(el('div', { className: 'leaf' }, eye(`${k}|${key}`, !hide[key], name, () => flip(key, 'all'), name)));
       for (const [kind, name] of Object.entries(DRAWN)) {
         const key = 'd:' + kind, own = s.items.filter(q => drawnKey(q) === key), g = `${k}|${key}`, seen = {}, off = own.filter(q => q.off).length; if (!own.length) continue;

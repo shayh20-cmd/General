@@ -6,8 +6,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=6'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const S = (f, a) => p.evaluate(f, a), tab = i => p.click(`#tabs button:nth-child(${i})`), cam = () => S(() => { const c = AXO.debug.R.camData; return [...c.eye, ...c.target, c.persp ? -c.fov : c.height].map(v => Math.round(v)); }), box = await p.locator('#over').boundingBox();
   const turn = async (dx, dy) => { await p.mouse.move(box.x + 300, box.y + 300); await p.mouse.down({ button: 'right' }); await p.mouse.move(box.x + 300 + dx, box.y + 300 + dy, { steps: 4 }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(150); };
-  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3), state = () => p.locator('.view.on .layer[aria-label="זווית"] small').textContent(), drift = () => p.locator('#cam-save').isVisible(), btn = t => p.click(`.angle button:text-is("${t}")`);
-  const home = await cam(); await p.click('[data-part=views] .fold'); assert.equal(await state(), 'משותפת'); await p.click('.view.on .layer[aria-label="זווית"]');
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3), state = async () => (await drift()) ? 'שונתה' : (await S(() => AXO.debug.S.schemes[AXO.debug.S.cur].cam)) ? 'שמורה' : 'משותפת', drift = () => p.locator('#cam-save').isVisible();
+  const home = await cam(); await p.click('[data-part=views] .fold'); assert.equal(await state(), 'משותפת');
   if (process.argv[2] !== 'names') { // two parts, run side by side: angles, names
   // The camera bar: the name of the view; turning offers to save; the name turns back. Leaving a view without saving drops the turn.
   const bar = () => p.locator('#cam-view span').last().textContent(), pick = async t => { await p.click('#cam-more'); await p.click(`#menu button:has(span:text-is("${t}"))`); };
@@ -16,7 +16,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   // Set for all the views that have none of their own.
   await turn(60, 0); const shared = await cam(); await pick('שמירה כזווית המשותפת'); assert.equal(await drift(), false); await tab(1); assert(near(await cam(), shared)); await tab(2);
   // Keep one for this view, turn away, come back, update.
-  await p.click('.view.on .layer[aria-label="זווית"]'); await turn(100, 60); await btn('עדכון לזווית שעל המסך'); const own = await cam(); assert.equal(await state(), 'שמורה'); assert.equal(await drift(), false);
+  assert.equal(await p.locator('#panel [aria-label="זווית"]').count(), 0, 'only in the bar'); await turn(100, 60); await p.click('#cam-save'); const own = await cam(); assert.equal(await state(), 'שמורה'); assert.equal(await drift(), false);
   await tab(1); const free = await cam(); assert(near(free, shared), 'others keep the shared angle'); await tab(2); assert(near(await cam(), own), 'its own angle returns');
   // The list shows another angle without changing what is saved, until it is saved.
   await p.click('#cam-more'); await p.waitForFunction(() => AXO.debug.R.n >= 6); await p.screenshot({ path: out + '/camera.png' }); assert.deepEqual(await p.locator('#menu span').allTextContents(), ['הזווית המשותפת', 'פרוגרמה']); await p.click('#cam-more'); assert.equal(await p.locator('#menu').count(), 0);
@@ -27,12 +27,12 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   // Turning goes on from the saved angle, not from the last one of the mouse.
   await turn(4, 0); const c = await cam(); assert(c.every((v, i) => Math.abs(v - own[i]) < 1500), 'no jump ' + c + ' / ' + own); await p.click('#cam-view');
   // Copy to another view; perspective is part of the angle.
-  await p.click('#persp'); await p.waitForTimeout(150); await btn('עדכון לזווית שעל המסך'); const persp = await cam(); assert(persp[6] < 0); await tab(3); assert(near(await cam(), free)); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'false'); await p.click('.view.on .layer[aria-label="זווית"]'); await p.selectOption('.view.on [aria-label="העתקת זווית ממבט"]', { label: 'פרוגרמה' }); assert(near(await cam(), persp)); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'true');
+  await p.click('#persp'); await p.waitForTimeout(150); await p.click('#cam-save'); const persp = await cam(); assert(persp[6] < 0); await tab(3); assert(near(await cam(), free)); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'false'); await pick('פרוגרמה'); await p.click('#cam-save'); assert(near(await cam(), persp)); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'true');
   // Export takes every view from its own angle, at one size, and leaves the screen as it was.
   await S(() => { const R = AXO.debug.R, was = R.buildMarks.bind(R); window.used = []; R.buildMarks = s => { used.push([s.cur, R.camData.persp]); was(s); }; document.querySelector('#size').value = '1920'; R.samples = 3; }); const sizes = await S(async () => { const l = await AXO.debug.exportPng(true); return l.map(s => { const u = atob(s.slice(0, 40)); return u.charCodeAt(18) * 256 + u.charCodeAt(19) + 'x' + (u.charCodeAt(22) * 256 + u.charCodeAt(23)); }); });
   assert.equal(new Set(sizes).size, 1, sizes.join()); assert.deepEqual((await S(() => used)).slice(0, 4), [[0, false], [1, true], [2, true], [3, false]]); assert(near(await cam(), persp)); await p.keyboard.press('Escape');
   // It survives a reload, and can go back to the shared one.
-  await p.waitForTimeout(400); await p.reload(); await p.waitForFunction(() => window.AXO && AXO.debug.S && AXO.debug.R.n); assert(near(await cam(), persp)); await p.click('.view.on .layer[aria-label="זווית"]'); await btn('מעבר לזווית המשותפת'); assert(near(await cam(), free), 'the shared angle is kept too'); assert.equal(await state(), 'משותפת');
+  await p.waitForTimeout(400); await p.reload(); await p.waitForFunction(() => window.AXO && AXO.debug.S && AXO.debug.R.n); assert(near(await cam(), persp)); await pick('הזווית המשותפת'); await p.click('#cam-save'); assert(near(await cam(), free), 'the shared angle is kept too'); assert.equal(await state(), 'משותפת');
   } else {
   // Reading the model again leaves the angle alone, saved or not yet.
   await turn(60, 0); await p.click('#cam-save'); const mine = await cam(), sync = async () => { await p.click('#refresh'); await p.waitForTimeout(400); }; await sync(); assert(near(await cam(), mine)); assert.equal(await drift(), false); await turn(30, 0); const now = await cam(); await sync(); assert(near(await cam(), now)); assert.equal(await drift(), true); await p.click('#undo'); await tab(3);
