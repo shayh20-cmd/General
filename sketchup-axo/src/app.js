@@ -2,13 +2,13 @@ import { loadModel } from './model.js';
 import { restore, uid, STYLES } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { target, move as moveTo } from './order.js';
-import { ICONS, drawIcon, isSharp } from './shapes.js';
+import { ICONS, drawIcon, iconColors, isSharp } from './shapes.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, lines = false, exporting = false, past = [], timer;
-let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinColor = '#2f7f9e', surface = false;
+let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
@@ -120,7 +120,7 @@ function panel() {
     const k = [];
     if (it.kind === 'arrow') k.push(...arrowTypes(it.type, v => set('type', v)), ...corners(it), el('button', { textContent: 'היפוך כיוון', onclick: () => set('pts', [...it.pts].reverse()) }));
     if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), ...fillTypes(it.type, v => set('type', v)), ...corners(it));
-    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), row('צבע', colorIn(it.color, v => { it.color = v; after('marks'); })));
+    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
     k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'שטח נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
@@ -129,7 +129,7 @@ function panel() {
       ...(brush === 'type' ? fillTypes(fill, v => { fill = v; panel(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
   } else if (tool === 'area') out.push(sec('ייעוד', surf(), ...fillTypes(fill, v => { fill = v; panel(); })));
   else if (tool === 'arrow' || tool === 'vert') out.push(sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
-  else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), row('צבע', colorIn(pinColor, v => { pinColor = v; }))));
+  else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'text') out.push(sec('טקסט על הקרקע', ...textOpts(txt, () => {})));
   else if (tool === 'scatter') out.push(sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
   else out.push(sec('סכימה', row('שם', el('input', { type: 'text', value: sc.name, onchange: e => { change(() => { sc.name = e.target.value; }, 'marks'); tabs(); } })), el('button', { className: 'ghost', textContent: 'מחיקת הסכימה', disabled: S.schemes.length < 2, onclick: () => { change(() => { S.schemes.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); }); tabs(); panel(); } })));
@@ -171,7 +171,11 @@ function dropPoint(i) {
   change(() => it.pts.splice(i, 1), 'marks'); point = Math.min(i, it.pts.length - 1); panel(); overlay();
 }
 const surf = () => check('כל נקודה נצמדת למשטח שמתחתיה', surface, v => { surface = v; });
-const icons = (cur, fn) => el('div', { className: 'icons' }, ...Object.keys(ICONS).map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, '#1f2a33', false); return el('button', { title: ICONS[k][0], 'aria-label': ICONS[k][0], 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }));
+function pinColors(o, set, live) {
+  const c = iconColors(o, S.style.pin === 'solid'), one = (name, k, no) => el('div', { className: 'row', role: 'group', 'aria-label': name }, el('span', { textContent: name }), el('div', { className: 'paint' }, colorIn(c[k], v => { o[k] = v; if (o[no]) { delete o[no]; const b = $(`[data-none=${k}] input`); if (b) b.checked = false; } live(); }, name), el('span', { 'data-none': k }, check('שקוף', !!o[no], v => set(() => { if (v) o[no] = true; else delete o[no]; })))));
+  return [one('מילוי', 'fill', 'noFill'), one('קו מתאר', 'line', 'noLine')];
+}
+const icons = (cur, fn) => el('div', { className: 'icons' }, ...Object.keys(ICONS).map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, { fill: '#ffffff', line: '#1f2a33', sign: '#1f2a33' }); return el('button', { title: ICONS[k][0], 'aria-label': ICONS[k][0], 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }));
 const areaOf = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z; }, 0)) / 2;
 function remove() { if (!sel) return; const id = sel; sel = null; change(() => { scheme().items = scheme().items.filter(i => i.id !== id); }, 'marks'); panel(); }
 
@@ -214,7 +218,7 @@ function grips(it) {
   return out;
 }
 const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x, g.at[1] - y) })).filter(g => g.d < 11).sort((a, b) => a.d - b.d)[0];
-function escape() { if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else sel = null; panel(); overlay(); }
+function escape() { if ($('#note').classList.contains('bad')) note(''); if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else sel = null; panel(); overlay(); }
 function down(e) {
   if (!S || exporting || e.button) return; const [x, y] = at(e);
   if (tool === 'select') {
@@ -228,7 +232,7 @@ function down(e) {
   }
   if (tool === 'paint') return paintAt(x, y);
   const p = locate(x, y); if (!p) return;
-  if (tool === 'pin') return change(() => scheme().items.push({ id: uid(), kind: 'pin', icon, color: pinColor, pts: [R.toWorld(p)] }), 'marks');
+  if (tool === 'pin') return change(() => scheme().items.push({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] }), 'marks');
   if (!draft) draft = { pts: [p] }; else if (p.distanceTo(draft.pts[draft.pts.length - 1]) > R.unit * .15) draft.pts.push(p);
   if ((tool === 'vert' || tool === 'text') && draft.pts.length === 2) return finish();
   overlay();

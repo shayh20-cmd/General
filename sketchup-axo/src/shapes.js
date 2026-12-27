@@ -97,8 +97,14 @@ export const ICONS = {
   wind: ['רוח', c => { for (const [y, l, r] of [[-9, 12, 9], [3, 20, 9]]) { c.beginPath(); c.moveTo(-28, y); c.lineTo(l, y); c.arc(l, y - r, r, Math.PI / 2, -Math.PI * .8, true); c.stroke(); } c.beginPath(); c.moveTo(-28, 15); c.lineTo(8, 15); c.arc(8, 23, 8, -Math.PI / 2, Math.PI * .7); c.stroke(); }],
   entry: ['כניסה', c => { c.beginPath(); [[-22, -13], [0, 20], [22, -13]].forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fill(); }],
 };
-export function drawIcon(c, kind, color, solid) {
+// Colours of an icon. Until a colour is chosen the style decides; the sign inside always stays readable.
+const light = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11 > 170; };
+export function iconColors(it, solid) {
+  const fill = it.fill || (solid ? it.color : '#ffffff'), line = it.line || (solid ? '#ffffff' : it.color), dark = [!it.noFill && fill, !it.noLine && line, it.color, '#1f2a33'].find(c => c && !light(c));
+  return { fill, line, sign: it.noFill || light(fill) ? (!it.noLine && !light(line) ? line : dark) : '#ffffff', stem: dark };
+}
+export function drawIcon(c, kind, { fill, line, sign }) {
   c.save(); c.translate(c.canvas.width / 2, c.canvas.height / 2); c.scale(c.canvas.width / 128, c.canvas.width / 128);
-  c.beginPath(); c.arc(0, 0, 57, 0, 7); c.fillStyle = solid ? color : '#fff'; c.fill(); c.lineWidth = 4; c.strokeStyle = solid ? '#fff' : color; c.stroke();
-  c.fillStyle = c.strokeStyle = solid ? '#fff' : color; c.lineWidth = 5; c.lineCap = 'round'; ICONS[kind][1](c); c.restore();
+  c.beginPath(); c.arc(0, 0, 57, 0, 7); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.lineWidth = 4; c.strokeStyle = line; c.stroke(); }
+  c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; ICONS[kind][1](c); c.restore();
 }

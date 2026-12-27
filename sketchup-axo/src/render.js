@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
-import { arrowGeometry, isSharp, outline, drawIcon, groundText, scatter } from './shapes.js';
+import { arrowGeometry, isSharp, outline, drawIcon, iconColors, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 // Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
@@ -227,10 +227,10 @@ export class Renderer {
         const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
         if (m) { this.flat(m.material); m.userData.id = it.id; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'pin') {
-        const col = it.color, ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
+        const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line });
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
         const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
-        const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h, p.z], col, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
+        const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h - (it.noFill ? ps * 3.4 : 0), p.z], k.stem, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
       }
     });
     this.reset();
