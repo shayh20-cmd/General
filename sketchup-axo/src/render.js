@@ -6,6 +6,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
 import { paintOf } from './state.js';
+import { layerTest, isHidden } from './layers.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
@@ -114,11 +115,12 @@ export class Renderer {
     return r;
   }
   buildBase(state) {
-    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
+    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = [];
     const base = C(st.base), info = m.faces.map((f, i) => {
       const L = this.look(f.part, i, paint), t = paintOf(L.t, types);
-      return { mode: L.m || '', top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
+      const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) this.used.add(L.t);
+      return { mode, top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
     });
     this.info = info;
     const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
@@ -142,7 +144,7 @@ export class Renderer {
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
       if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
-    const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0]; for (const v of P.edges) t.push(v); });
+    const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); });
     let outer = E[0];
     if (st.sketch > 0) {
       // By hand: a loose main stroke that runs past the corners, and a lighter one drawn over it.
@@ -193,10 +195,11 @@ export class Renderer {
 
   buildMarks(state) {
     this.dispose(this.marks); this.front = [];
-    const st = state.style, u = this.unit, lift = u * .06;
+    const st = state.style, u = this.unit, lift = u * .06, hide = state.schemes[state.cur].hide;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     const pile = stack(state.schemes[state.cur].items), trees = pile.map(i => i.kind === 'scatter' || !!i.solid).lastIndexOf(true);
     pile.forEach((it, n) => {
+      if (isHidden(it, hide)) return;
       const z = 10 + n * .1;
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
@@ -233,7 +236,7 @@ export class Renderer {
         const m = it.text && groundText(it, pts[0].add(V(0, lift * 2, 0)), pts[1].add(V(0, lift * 2, 0)), V().setFromMatrixColumn(this.cam.matrixWorld, 0), it.size * u);
         if (m) { this.flat(m.material); m.userData.id = it.id; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'pin') {
-        const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line });
+        const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line, letter: it.letter });
         const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
         const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
         const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h - (it.noFill ? ps * 3.4 : 0), p.z], k.stem, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;

@@ -90,6 +90,22 @@ export function groundText(it, a, b, right, height) {
 }
 
 const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+const cut = (c, d) => c.fill(new Path2D(d), 'evenodd'), pen = (c, d, w) => { c.lineWidth = w; c.lineJoin = 'round'; c.stroke(new Path2D(d)); };
+const sign = (c, t) => { let k = 62; const f = () => { c.font = `700 ${k}px "Segoe UI",Arial,sans-serif`; return c.measureText(t); }; let m = f(); if (m.width > 78) { k *= 78 / m.width; m = f(); } c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(t, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); };
+// Pictures the user added, by id. A one-colour picture on a clear background is tinted like the built-in signs; any other fills the disc as it is.
+const pictures = {};
+export const loadIcons = list => Promise.all((list || []).filter(q => !pictures[q.id]).map(q => new Promise(done => { const i = new Image(); i.onload = () => { pictures[q.id] = { i, tint: q.tint }; done(); }; i.onerror = done; i.src = q.src; })));
+export async function readIcon(file) {
+  const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  const i = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }), n = 160, c = document.createElement('canvas'), x = c.getContext('2d'), w = i.naturalWidth || n, h = i.naturalHeight || n, k = n / Math.max(w, h); c.width = c.height = n;
+  x.drawImage(i, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); const p = x.getImageData((n - w * k) / 2, (n - h * k) / 2, Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))).data; let clear = 0, lo = [255, 255, 255], hi = [0, 0, 0];
+  for (let j = 0; j < p.length; j += 4) { if (p[j + 3] < 30) clear++; else if (p[j + 3] > 200) for (let v = 0; v < 3; v++) { lo[v] = Math.min(lo[v], p[j + v]); hi[v] = Math.max(hi[v], p[j + v]); } }
+  return { name: file.name.replace(/\.[^.]*$/, '').slice(0, 40), src: c.toDataURL('image/png'), tint: clear > p.length / 4 * .05 && hi.every((v, j) => v - lo[j] < 40) };
+}
+function picture(c, { i, tint }, color) {
+  if (!tint) { c.beginPath(); c.arc(0, 0, 53, 0, 7); c.clip(); c.drawImage(i, -53, -53, 106, 106); return; }
+  const q = document.createElement('canvas'), x = q.getContext('2d'); q.width = q.height = 160; x.drawImage(i, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, 160, 160); c.drawImage(q, -36, -36, 72, 72);
+}
 export const ICONS = {
   person: ['אדם', c => { dot(c, 0, -24, 9); dot(c, 0, -3, 10); c.fillRect(-10, -3, 20, 17); c.fillRect(-8, 8, 7, 26); c.fillRect(1, 8, 7, 26); }],
   car: ['רכב', c => { c.beginPath(); [[-31, 12], [-31, -1], [-20, -4], [-11, -17], [12, -17], [21, -4], [31, 0], [31, 12]].forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.fill(); dot(c, -17, 13, 7.5); dot(c, 17, 13, 7.5); }],
@@ -97,6 +113,15 @@ export const ICONS = {
   sun: ['שמש', c => { dot(c, 0, 0, 13); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.beginPath(); c.moveTo(20 * Math.cos(a), 20 * Math.sin(a)); c.lineTo(29 * Math.cos(a), 29 * Math.sin(a)); c.stroke(); } }],
   wind: ['רוח', c => { for (const [y, l, r] of [[-9, 12, 9], [3, 20, 9]]) { c.beginPath(); c.moveTo(-28, y); c.lineTo(l, y); c.arc(l, y - r, r, Math.PI / 2, -Math.PI * .8, true); c.stroke(); } c.beginPath(); c.moveTo(-28, 15); c.lineTo(8, 15); c.arc(8, 23, 8, -Math.PI / 2, Math.PI * .7); c.stroke(); }],
   entry: ['כניסה', c => { c.beginPath(); [[-22, -13], [0, 20], [22, -13]].forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fill(); }],
+  bus: ['אוטובוס', c => { cut(c, 'M-27-19H27a4 4 0 0 1 4 4V13H-31V-15a4 4 0 0 1 4-4zM-25-13V-1H-11V-13zM-7-13V-1H7V-13zM11-13V-1H25V-13z'); dot(c, -17, 14, 6.5); dot(c, 17, 14, 6.5); }],
+  train: ['רכבת', c => { cut(c, 'M-11-29H11a9 9 0 0 1 9 9V9a9 9 0 0 1-9 9H-11a9 9 0 0 1-9-9V-20a9 9 0 0 1 9-9zM-13-20V-4H13V-20zM-14 7a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0zM7 7a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z'); pen(c, 'M-9 20L-17 30M9 20L17 30M-13 25H13', 4); }],
+  bike: ['אופניים', c => pen(c, 'M-30 9a11 11 0 1 0 22 0a11 11 0 1 0-22 0zM8 9a11 11 0 1 0 22 0a11 11 0 1 0-22 0zM-19 9L-9-9H12L0 9H-19M-11-15L0 9M19 9L10-18H18M-16-16H-6', 4)],
+  moto: ['אופנוע', c => { pen(c, 'M-29 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0zM11 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0zM20 12L8-19H0', 5); cut(c, 'M-30-7H-9L-3-12H11L15 0L5 12H-8L-15 1H-26z'); }],
+  leaf: ['עלה', c => { cut(c, 'M-17 19C-32-10-6-27 27-27C28 6 10 28-12 20L9-7z'); pen(c, 'M-13 18L-23 29', 5); }],
+  building: ['בניין', c => cut(c, 'M-18-29H18V28H5V15H-5V28H-18zM-11-22V-15H-4V-22zM4-22V-15H11V-22zM-11-10V-3H-4V-10zM4-10V-3H11V-10zM-11 2V9H-4V2zM4 2V9H11V2z')],
+  star: ['כוכב', c => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 13 : 32; c.lineTo(r * Math.cos(a), 2 + r * Math.sin(a)); } c.closePath(); c.fill(); }],
+  money: ['כסף', c => sign(c, '₪')],
+  letter: ['אות', (c, o) => sign(c, o.letter || 'א')],
 };
 // Colours of an icon. Until a colour is chosen the style decides; the sign inside always stays readable.
 const light = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11 > 170; };
@@ -104,10 +129,10 @@ export function iconColors(it, solid) {
   const fill = it.fill || (solid ? it.color : '#ffffff'), line = it.line || (solid ? '#ffffff' : it.color), dark = [!it.noFill && fill, !it.noLine && line, it.color, '#1f2a33'].find(c => c && !light(c));
   return { fill, line, sign: it.noFill || light(fill) ? (!it.noLine && !light(line) ? line : dark) : '#ffffff', stem: dark };
 }
-export function drawIcon(c, kind, { fill, line, sign }) {
+export function drawIcon(c, kind, { fill, line, sign, letter }) {
   c.save(); c.translate(c.canvas.width / 2, c.canvas.height / 2); c.scale(c.canvas.width / 128, c.canvas.width / 128);
   c.beginPath(); c.arc(0, 0, 57, 0, 7); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.lineWidth = 4; c.strokeStyle = line; c.stroke(); }
-  c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; ICONS[kind][1](c); c.restore();
+  c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; if (ICONS[kind]) ICONS[kind][1](c, { letter }); else if (pictures[kind]) picture(c, pictures[kind], sign); c.restore();
 }
 
 // Simple shapes: outlines one unit wide, counter-clockwise, star-shaped around the middle.

@@ -27,6 +27,7 @@ export const defaults = () => ({
   ],
   style: { az: null, materials: false, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
   schemes: [{ id: uid(), name: 'מצב קיים', paint: {}, items: [] }],
+  icons: [], // pictures the user added: { id, name, src, tint }
   cur: 0,
 });
 export function restore(json, office) {
@@ -43,6 +44,7 @@ export function restore(json, office) {
       if (!d.fillTypes.some(t => t.id === 'road')) d.fillTypes.push(ROAD);
     }
   }
+  d.icons = s && Array.isArray(s.icons) ? s.icons : [];
   if (s && Array.isArray(s.schemes) && s.schemes.length) { d.schemes = s.schemes; d.cur = Math.min(s.cur || 0, s.schemes.length - 1); }
   return d;
 }

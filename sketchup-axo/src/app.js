@@ -2,13 +2,14 @@ import { loadModel } from './model.js';
 import { restore, uid, STYLES, isPlain } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { target, move as moveTo } from './order.js';
-import { ICONS, drawIcon, iconColors, isSharp, SHAPES, TOPS } from './shapes.js';
+import { ICONS, drawIcon, iconColors, isSharp, SHAPES, TOPS, loadIcons, readIcon } from './shapes.js';
+import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
-let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, shapeNew = { shape: 'rect', solid: false, w: 0, d: 0, h: 0, rot: null, top: 'flat', fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
+let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layersOn = false, layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', solid: false, w: 0, d: 0, h: 0, rot: null, top: 'flat', fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
@@ -25,7 +26,8 @@ function setScene(d) {
   const first = !S;
   try { model = loadModel(d); } catch (e) { return AXO.error(e.message); }
   R.setModel(model); R.setCamera(d.cam);
-  if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); }
+  if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
+  layerList = modelLayers(model);
   draft = sel = null; busy(''); fit(); all();
   const lost = orphans();
   if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
@@ -132,14 +134,15 @@ function fillTypes(cur, pick) {
 }
 const sec = (t, ...k) => el('section', {}, el('h2', { textContent: t }), ...k);
 function panel() {
-  document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];
+  document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];
   const st = S.style, out = [], it = sel && item(sel), sc = scheme();
+  if (layersOn) out.push(layers());
   if (it) {
     const set = (k, v, w = 'marks') => { change(() => { it[k] = v; }, w); panel(); };
     const k = [];
     if (it.kind === 'arrow') k.push(...arrowTypes(it.type, v => set('type', v)), ...corners(it), el('button', { textContent: 'היפוך כיוון', onclick: () => set('pts', [...it.pts].reverse()) }));
     if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), ...paintPick('area', it.type, (v, live) => { if (live) { it.type = v; after('marks'); } else set('type', v); }), ...corners(it));
-    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
+    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...letterOpt(it.icon, it, true), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
     if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
@@ -149,7 +152,7 @@ function panel() {
       ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
   } else if (tool === 'area') out.push(sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') out.push(sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
-  else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
+  else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); out.push(sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
   else if (tool === 'text') out.push(sec('טקסט על הקרקע', ...textOpts(txt, () => {})));
   else if (tool === 'scatter') out.push(sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
@@ -212,7 +215,30 @@ function shapeOpts(o, set, live) {
     seg({ flat: 'דו־ממד', solid: 'תלת־ממד' }, o.solid ? 'solid' : 'flat', v => set(() => { o.solid = v === 'solid'; delete o.z; })), ...(o.solid ? [row('חלק עליון', seg(TOPS, o.top, v => set(() => { o.top = v; })))] : []),
     bar('רוחב', 'w'), bar('אורך', 'd'), ...(o.solid ? [bar('גובה', 'h')] : []), bar('סיבוב', 'rot', 0, 360, 1), ...fillLine(o, o, set, live), ...(o.noLine ? [] : [bar('עובי המתאר', 'lw', .5, 6, .1)])];
 }
-const icons = (cur, fn) => el('div', { className: 'icons' }, ...Object.keys(ICONS).map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, { fill: '#ffffff', line: '#1f2a33', sign: '#1f2a33' }); return el('button', { title: ICONS[k][0], 'aria-label': ICONS[k][0], 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }));
+// A new element shows even when its layer was off.
+function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת בסכימה הזו והוצגה מחדש`); if (layersOn) panel(); }
+// ---------- layers: what this diagram shows
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="s" cx="12" cy="12" r="2.800"/><path class="off" d="M4 20 20 4"/></svg>';
+function layers() {
+  const sc = scheme(), hide = sc.hide || {}, put = fn => { change(() => { sc.hide = { ...sc.hide }; fn(sc.hide); if (sel && item(sel) && isHidden(item(sel), sc.hide)) { sel = null; point = null; } }); const at = document.activeElement && document.activeElement.dataset.layer; panel(); const b = at && document.querySelector(`[data-layer="${CSS.escape(at)}"]`); if (b) b.focus(); };
+  const line = ([key, name]) => el('button', { className: 'layer', innerHTML: EYE, 'data-layer': key, 'aria-pressed': !hide[key], 'aria-label': name, title: hide[key] ? 'הצגה' : 'הסתרה', onclick: () => put(h => { if (h[key]) delete h[key]; else h[key] = true; }) });
+  const list = (title, rows) => rows.length ? [el('h3', { textContent: title }), ...rows.map(([key, name, n]) => { const b = line([key, name]); b.append(el('span', { textContent: name }), ...(n ? [el('small', { textContent: n })] : [])); return b; })] : [];
+  const drawn = Object.entries(DRAWN).map(([k, name]) => ['d:' + k, name, sc.items.filter(i => drawnKey(i) === 'd:' + k).length]).filter(q => q[2]);
+  return sec(`שכבות בסכימה: ${sc.name}`, ...list('מהמודל', layerList), ...list('מה שסימנת', drawn), el('div', { className: 'pair' },
+    el('button', { textContent: 'הצגת הכול', disabled: !Object.keys(hide).length, onclick: () => put(h => { for (const k in h) delete h[k]; }) }),
+    el('button', { textContent: 'החלה על כל הסכימות', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} הסכימות`); panel(); } })));
+}
+const letterOpt = (kind, o, saved) => {
+  if (kind === 'letter') return [row('אות', el('input', { type: 'text', maxLength: 3, value: o.letter || 'א', onchange: e => { if (saved) snap(); o.letter = e.target.value.trim() || 'א'; after('marks'); } }))];
+  const own = S.icons.find(q => q.id === kind); if (!own) return [];
+  const used = S.schemes.some(s => s.items.some(i => i.icon === kind && i.id !== (saved && o.id)));
+  return saved ? [] : [el('button', { className: 'ghost', textContent: 'מחיקת האייקון מהרשימה', disabled: used, title: used ? 'האייקון בשימוש ולכן אי אפשר למחוק אותו' : '', onclick: () => { change(() => { S.icons.splice(S.icons.indexOf(own), 1); }, 'marks'); icon = 'person'; panel(); } })];
+};
+const addIcon = fn => el('label', { className: 'add', 'data-tip': 'הוספת אייקון מקובץ', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>' }, el('input', { type: 'file', accept: 'image/png,image/svg+xml,image/jpeg,image/webp', 'aria-label': 'הוספת אייקון מקובץ', onchange: async e => {
+  const f = e.target.files[0]; if (!f) return; let q; try { q = { id: 'u' + uid(), ...await readIcon(f) }; } catch (x) { return note('לא הצלחתי לקרוא את הקובץ. אפשר PNG, SVG או JPG', true); }
+  await loadIcons([q]); change(() => S.icons.push(q), 'marks'); fn(q.id);
+} }));
+const icons = (cur, fn) => el('div', { className: 'icons' }, ...[...Object.keys(ICONS), ...S.icons.map(q => q.id)].map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, { fill: '#ffffff', line: '#1f2a33', sign: '#1f2a33' }); const name = ICONS[k] ? ICONS[k][0] : S.icons.find(q => q.id === k).name; return el('button', { title: name, 'aria-label': name, 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }), addIcon(fn));
 const areaOf = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z; }, 0)) / 2;
 function remove() { if (!sel) return; const id = sel; sel = null; change(() => { scheme().items = scheme().items.filter(i => i.id !== id); }, 'marks'); panel(); }
 
@@ -245,7 +271,7 @@ function finish() {
   if (p.length < need) return overlay();
   const it = { id: uid(), kind: tool === 'area' ? 'area' : 'arrow', type: tool === 'area' ? plain || fill : arrow, pts: p.map(v => R.toWorld(v)) }; if (tool === 'vert') it.vertical = true;
   if (tool === 'text' || tool === 'scatter') { delete it.type; Object.assign(it, { kind: tool }, tool === 'text' ? txt : sca); }
-  change(() => scheme().items.push(it), 'marks');
+  add(it);
 }
 // Points of the selected element, and a + between every two of them.
 let tap = {};
@@ -264,13 +290,13 @@ function down(e) {
     else if (g) {
       const twice = tap.i === g.i && tap.id === sel && e.timeStamp - tap.t < 400; tap = { i: g.i, id: sel, t: twice ? 0 : e.timeStamp }; point = g.i;
       if (twice && (it.kind === 'area' || (it.kind === 'arrow' && !it.vertical && g.i > 0 && g.i < it.pts.length - 1))) change(() => setCorner(it, [g.i], !isSharp(it, g.i)), 'marks'); else begin({ it, i: g.i });
-    } else { sel = R.markAt(x, y, scheme().items); point = null; const m = sel && item(sel), from = m && R.onPlane(x, y, R.toLocal(m.pts[0]).y); if (from) begin({ it: m, from, pts: m.pts.map(p => [...p]) }); }
+    } else { sel = R.markAt(x, y, scheme().items.filter(i => !isHidden(i, scheme().hide))); point = null; const m = sel && item(sel), from = m && R.onPlane(x, y, R.toLocal(m.pts[0]).y); if (from) begin({ it: m, from, pts: m.pts.map(p => [...p]) }); }
     panel(); overlay(); return;
   }
   if (tool === 'paint') return paintAt(x, y);
   const p = locate(x, y); if (!p) return;
-  if (tool === 'pin') return change(() => scheme().items.push({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] }), 'marks');
-  if (tool === 'shape') { sized(); return change(() => scheme().items.push({ id: uid(), kind: 'shape', ...shapeNew, rot: shapeNew.rot ?? R.bearing(x, y), pts: [R.toWorld(p)] }), 'marks'); }
+  if (tool === 'pin') return add({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] });
+  if (tool === 'shape') { sized(); return add({ id: uid(), kind: 'shape', ...shapeNew, rot: shapeNew.rot ?? R.bearing(x, y), pts: [R.toWorld(p)] }); }
   if (!draft) draft = { pts: [p] }; else if (p.distanceTo(draft.pts[draft.pts.length - 1]) > R.unit * .15) draft.pts.push(p);
   if ((tool === 'vert' || tool === 'text') && draft.pts.length === 2) return finish();
   overlay();
@@ -306,7 +332,7 @@ function overlay() {
 
 // ---------- legend (same data on screen and in the exported picture)
 function legendRows() {
-  const sc = scheme(), used = new Set([...sc.items.map(i => i.type), ...Object.values(sc.paint).map(p => p.t)]);
+  const sc = scheme(), used = new Set([...sc.items.filter(i => !isHidden(i, sc.hide)).map(i => i.type), ...(R.used || [])]);
   return S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t, line: true }))] : [];
 }
 function drawLegend(c, W, H, rows) {
@@ -350,6 +376,7 @@ async function exportPng(multi) {
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
+  $('#tools').append(el('button', { id: 'layers', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="m12 3 9 4.700-9 4.700-9-4.700z"/><path d="m3 12.200 9 4.700 9-4.700M3 16.600l9 4.700 9-4.700"/></svg>', 'data-tip': 'שכבות', 'aria-label': 'שכבות', 'aria-pressed': 'false', onclick: () => { layersOn = !layersOn; $('#layers').setAttribute('aria-pressed', layersOn); panel(); $('#panel').scrollTop = 0; } }));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
   o.addEventListener('dblclick', () => finish()); o.addEventListener('contextmenu', e => { e.preventDefault(); if (draft) return finish(); const it = sel && item(sel), g = it && grip(it, ...at(e)); if (g && !g.add) dropPoint(g.i); });
   addEventListener('keydown', e => {

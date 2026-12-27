@@ -6,16 +6,17 @@ const I = 39.3701, KEY = 'axo-demo-v1', $ = s => document.querySelector(s);
 const rot = (x, y) => [x * .94 - y * .34, x * .34 + y * .94];
 const b64 = a => { const u = new Uint8Array(a.buffer); let q = ''; for (let i = 0; i < u.length; i += 8192) q += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(q); };
 
+const LAYERS = [['b', 'בניינים קיימים'], ['proj', 'הפרויקט'], ['pave', 'מדרכות'], ['roads', 'כבישים'], ['park', 'פארק']];
 function city(changed) {
   let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647, defs = [], inst = [];
   // box: [x0, x1, y0, y1, top, bottom]; equal top and bottom make a flat face.
   const solid = (key, boxes, floors) => {
     const P = [], F = [], E = [], fp = [], quad = q => { [0, 1, 2, 0, 2, 3].forEach(i => P.push(...q[i])); F.push(fp.length, fp.length); fp.push(key + ':' + fp.length); };
-    for (const [x0, x1, y0, y1, h, z = 0] of boxes) {
+    for (const [x0, x1, y0, y1, h, z = .1] of boxes) {
       const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => rot(...q).map(v => v * I)), H = h * I, Z = z * I; quad(c.map(q => [...q, H])); if (h - z < .2) continue;
-      c.forEach((a, i) => { const d = c[(i + 1) % 4]; quad([[...a, Z], [...d, Z], [...d, H], [...a, H]]); E.push(...a, H, ...d, H, ...a, Z, ...a, H); if (floors) for (let f = z + 3; f < h - 1; f += 3) E.push(...a, f * I, ...d, f * I); });
+      c.forEach((a, i) => { const d = c[(i + 1) % 4]; quad([[...a, Z], [...d, Z], [...d, H], [...a, H]]); E.push(...a, H, ...d, H, ...a, Z, ...a, H, ...a, Z, ...d, Z); if (floors) for (let f = z + 3; f < h - 1; f += 3) E.push(...a, f * I, ...d, f * I); });
     }
-    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), e: b64(new Float32Array(E)) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: -1 });
+    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), e: b64(new Float32Array(E)) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: -1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
   };
   const X = [-330, -250, -175, -88, 0, 84, 175, 250, 330], Y = [-330, -265, -190, -120, -45, 30, 105, 170, 250, 330]; let k = 0;
   solid('roads', [[86, 104, -340, 340, .05], [-340, 340, -57, -44, .06], [-104, -90, -340, 340, .05]]);
@@ -38,7 +39,7 @@ function city(changed) {
     }
     for (let q = 0; q < 2; q++) { const cx = x0 + dep + 5 + r() * Math.max(1, x1 - x0 - 2 * dep - 20), cy = y0 + dep + 4 + r() * Math.max(1, y1 - y0 - 2 * dep - 16); solid('b' + k++, [[cx, cx + 8, cy, cy + 8, 4 + r() * 4]]); }
   }
-  return { v: 1, title: 'demo', origin: [0, 0, 0], defs, inst };
+  return { v: 1, title: 'demo', layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
 }
 
 // ---------- ready-made schemes, so there is something to judge at once

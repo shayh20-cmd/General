@@ -37,7 +37,7 @@ module Sketchup
   class AppObserver; end
   Color = Struct.new(:red, :green, :blue)
   Material = Struct.new(:color)
-  Layer = Struct.new(:shown, :folder) { def visible? = shown }
+  Layer = Struct.new(:shown, :folder, :name) { def visible? = shown }
   class Entity
     @@id = 100
     attr_accessor :layer, :material, :hidden, :persistent_id
@@ -78,6 +78,7 @@ module Sketchup
   Bounds = Struct.new(:center) { def empty? = false }
   class Model
     attr_accessor :entities, :active_view, :bounds, :title, :attrs, :ops
+    def layers = (@layers ||= [Layer.new(true, nil, 'Untagged')])
     def initialize = (@attrs = {}; @ops = 0)
     def get_attribute(d, k) = @attrs[[d, k]]
     def set_attribute(d, k, v) = @attrs[[d, k]] = v
@@ -146,7 +147,7 @@ def group(e, t = Geom::Transformation.new) = Sketchup::Group.new(Sketchup::Defin
 def sample_model(persp: false)
   ox, oy = 180_000, 660_000
   mv = ->(x, y, z = 0) { Geom::Transformation.move(x * M, y * M, z * M) }
-  hidden = group(box(-5, 5, -5, 5, 90), mv.(ox, oy)); hidden.layer = Sketchup::Layer.new(false, nil)
+  hidden = group(box(-5, 5, -5, 5, 90), mv.(ox, oy)); hidden.layer = Sketchup::Layer.new(false, nil, 'כבוי')
   red = Sketchup::Material.new(Sketchup::Color.new(200, 40, 30))
   # One building: a group holding a shaft and a nested, uniformly scaled unit box.
   tower = group([group(box(-8, 8, -7, 7, 30)), group(box(-3, 3, -3, 3, 2), mv.(0, 0, 30) * Geom::Transformation.uniform(2))], mv.(ox - 22, oy + 15)); tower.material = red
@@ -155,10 +156,13 @@ def sample_model(persp: false)
   loose = box(ox - 80, ox - 55, oy - 20, oy + 20, 8) + box(ox + 55, ox + 80, oy - 20, oy + 20, 10)
   loose.grep(Sketchup::Edge).last.soft = true
   site = group([Sketchup::Face.new([pt(-42, -34, 0), pt(42, -34, 0), pt(42, 34, 0), pt(-42, 34, 0)])], mv.(ox, oy))
+  # Layers: on a group, on a nested group inside it, and on a loose edge; one entity on the default layer.
+  tag = ->(n) { Sketchup::Layer.new(true, nil, n) }
+  tower.layer = tag.('מגדל'); tower.definition.entities.last.layer = tag.('גג'); site.layer = tag.('מגרש'); loose.grep(Sketchup::Edge).first.layer = tag.('קווי עזר')
   tree = Sketchup::Definition.new([Sketchup::Face.new([pt(-2, 0, 0), pt(2, 0, 0), pt(2, 0, 6), pt(-2, 0, 6)])], true)
   tree_i = Sketchup::ComponentInstance.new(tree, mv.(ox + 6, oy + 2))
   m = Sketchup::Model.new
-  m.title = 'בדיקה'; m.entities = [tower, *parts, *loose, site, hidden, tree_i]
+  m.title = 'בדיקה'; parts[0].layer = m.layers[0]; m.entities = [tower, *parts, *loose, site, hidden, tree_i]
   m.bounds = Sketchup::Bounds.new(pt(ox, oy, 19))
   t = pt(ox, oy, 8); e = pt(ox + 150, oy - 150, 150)
   up = Geom::Vector3d.new(0, 0, 1)
