@@ -161,32 +161,29 @@ const isOpen = k => !parts.gone[k] && !parts.shut[k];
 function reveal(k) { if (isOpen(k)) return; if (parts.gone[k]) note(`"${PARTS[k]}" הוחזר לפאנל`); delete parts.gone[k]; delete parts.shut[k]; keepParts(); }
 function fold(k) { if (k === 'paint') lent = false; if (parts.shut[k]) delete parts.shut[k]; else parts.shut[k] = true; keepParts(); panel(); }
 const moved = order => { parts.order = order; keepParts(); panel(); };
-// Dragging folds everything to its title, so the whole order is in view; the titles change places under the pointer.
+// The order is set in the filter list: rows change places under the pointer, the panel follows on release.
 function dragPart(e, k) {
-  if (e.button) return; e.preventDefault(); const y0 = e.clientY, box = $('#panel'); let order = [...parts.order], on = false, step = 1, from = 0, list;
+  if (e.button) return; e.preventDefault(); const y0 = e.clientY, box = $('.choices'), rows = v => box.querySelector(`[data-row="${v}"]`), from = parts.order.indexOf(k), step = rows(parts.order[1]).offsetTop - rows(parts.order[0]).offsetTop; let order = parts.order, on = false;
   const go = q => {
-    if (!on) { if (Math.abs(q.clientY - y0) < 4) return; on = true; box.classList.add('sorting'); list = [...box.querySelectorAll('section')].map(s => s.dataset.part); from = list.indexOf(k); box.querySelector(`[data-part="${k}"]`).classList.add('held'); step = box.querySelector('section').offsetHeight; }
-    const to = Math.max(0, Math.min(list.length - 1, from + Math.round((q.clientY - y0) / step))), now = list.filter(v => v !== k); now.splice(to, 0, k);
-    now.forEach((v, i) => { box.querySelector(`[data-part="${v}"]`).style.order = i + 1; });
-    // Hidden parts keep their place in the full order.
-    let i = 0; order = parts.order.map(v => (list.includes(v) ? now[i++] : v));
+    if (!on) { if (Math.abs(q.clientY - y0) < 4) return; on = true; box.classList.add('sorting'); rows(k).classList.add('held'); }
+    const now = parts.order.filter(v => v !== k); now.splice(Math.max(0, Math.min(now.length, from + Math.round((q.clientY - y0) / step))), 0, k); order = now; order.forEach((v, i) => { rows(v).style.order = i + 1; });
   };
-  const end = q => { removeEventListener('pointermove', go); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc, true); box.classList.remove('sorting'); if (!on) return; if (q.type === 'pointerup') moved(order); else panel(); };
+  const end = q => { removeEventListener('pointermove', go); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc, true); if (!on) return; if (q.type === 'pointerup') moved(order); else panel(); };
   const esc = q => { if (q.key === 'Escape') { q.preventDefault(); q.stopPropagation(); end(q); } };
   addEventListener('pointermove', go); addEventListener('pointerup', end); addEventListener('pointercancel', end); addEventListener('keydown', esc, true);
 }
-function shiftPart(k, d) { const shown = parts.order.filter(v => !parts.gone[v]), other = shown[shown.indexOf(k) + d]; if (!other) return; moved(parts.order.map(v => (v === k ? other : v === other ? k : v))); $(`[data-part="${k}"] .grab`).focus(); }
+function shiftPart(k, d) { const order = [...parts.order], i = order.indexOf(k), to = i + d; if (to < 0 || to >= order.length) return; order.splice(i, 1); order.splice(to, 0, k); moved(order); $(`[data-row="${k}"] .grab`).focus(); }
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>', GRAB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>', FUNNEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.200 7.500V19l-3.600-2v-4.500z"/></svg>';
 function partView(key, { t, k }) {
   const on = isOpen(key);
-  return el('section', { 'data-part': key }, el('div', { className: 'head', onclick: e => { if (!e.target.closest('.grab')) fold(key); } },
-    el('button', { className: 'fold', innerHTML: CHEVRON, title: on ? 'סגירה' : 'פתיחה', 'aria-label': PARTS[key], 'aria-expanded': String(on), onclick: e => { e.stopPropagation(); fold(key); $(`[data-part="${key}"] .fold`).focus(); } }), el('h2', { textContent: t }),
-    el('button', { className: 'grab', innerHTML: GRAB, title: 'גרירה לשינוי הסדר', 'aria-label': `שינוי המיקום של ${PARTS[key]}, חצים למעלה ולמטה`, onpointerdown: e => dragPart(e, key), onkeydown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); shiftPart(key, e.key === 'ArrowUp' ? -1 : 1); } } })), ...(on ? [el('div', { className: 'body' }, ...k)] : []));
+  return el('section', { 'data-part': key }, el('div', { className: 'head', onclick: () => fold(key) },
+    el('button', { className: 'fold', innerHTML: CHEVRON, title: on ? 'סגירה' : 'פתיחה', 'aria-label': PARTS[key], 'aria-expanded': String(on), onclick: e => { e.stopPropagation(); fold(key); $(`[data-part="${key}"] .fold`).focus(); } }), el('h2', { textContent: t })), ...(on ? [el('div', { className: 'body' }, ...k)] : []));
 }
 function filterBar() {
   const n = ALL_PARTS.filter(k => !parts.gone[k]).length;
-  return el('div', { className: 'filter' }, el('button', { id: 'filter', innerHTML: FUNNEL + `<span>סינון${n < ALL_PARTS.length ? ` (${n} מתוך ${ALL_PARTS.length})` : ''}</span>`, title: 'אילו חלקים יופיעו בפאנל', 'aria-expanded': String(filterOn), onclick: () => { filterOn = !filterOn; panel(); $('#filter').focus(); } }),
-    ...(filterOn ? [el('div', { className: 'choices', role: 'group', 'aria-label': 'מה להציג בפאנל' }, ...parts.order.map(k => check(PARTS[k], !parts.gone[k], v => { if (v) { delete parts.gone[k]; delete parts.shut[k]; } else parts.gone[k] = true; keepParts(); panel(); })))] : []));
+  return el('div', { className: 'filter' }, el('button', { id: 'filter', innerHTML: FUNNEL + `<span>סינון${n < ALL_PARTS.length ? ` (${n} מתוך ${ALL_PARTS.length})` : ''}</span>`, title: 'אילו חלקים יופיעו בפאנל, ובאיזה סדר', 'aria-expanded': String(filterOn), onclick: () => { filterOn = !filterOn; panel(); $('#filter').focus(); } }),
+    ...(filterOn ? [el('div', { className: 'choices', role: 'group', 'aria-label': 'מה להציג בפאנל' }, ...parts.order.map(k => el('div', { className: 'choice', 'data-row': k }, check(PARTS[k], !parts.gone[k], v => { if (v) { delete parts.gone[k]; delete parts.shut[k]; } else parts.gone[k] = true; keepParts(); panel(); }),
+      el('button', { className: 'grab', innerHTML: GRAB, title: 'גרירה לשינוי הסדר', 'aria-label': `שינוי המיקום של ${PARTS[k]}, חצים למעלה ולמטה`, onpointerdown: e => dragPart(e, k), onkeydown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); shiftPart(k, e.key === 'ArrowUp' ? -1 : 1); } } }))))] : []));
 }
 function panel() {
   document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];

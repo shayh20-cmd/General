@@ -12,14 +12,15 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.click('#filter'); await p.screenshot({ path: out + '/panel-filter.png' }); const box = n => p.locator('.choices label', { hasText: n }).locator('input'); await box('סגנון').uncheck(); await box('אלמנט').uncheck(); assert.equal(await order(), 'views,paint'); assert(/2 מתוך 4/.test(await p.textContent('#filter')));
   // A tool brings its part back; touching the paint part takes up the brush.
   await tool('טקסט'); assert.equal(await order(), 'views,item,paint'); assert.equal(await head('item').textContent(), 'טקסט'); await head('paint').click(); await p.click('[data-part=paint] button:text-is("משטח")'); assert.equal(await p.getAttribute('#tools [data-t=paint]', 'aria-pressed'), 'true'); assert.equal(await p.getAttribute('[data-part=paint] button:text-is("משטח")', 'aria-pressed'), 'true'); await box('סגנון').check(); await p.click('#filter');
-  // Dragging: nothing on a plain click, a new order on release, no change on Escape.
-  const drag = async (k, dy, end) => { await p.evaluate(() => { document.querySelector('#panel').scrollTop = 0; }); await p.locator(`[data-part=${k}] .grab`).scrollIntoViewIfNeeded(); const q = await p.locator(`[data-part=${k}] .grab`).boundingBox(), x = q.x + 14, y = q.y + 14; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + dy / 2); await p.mouse.move(x, y + dy); if (end) await end(); await p.mouse.up(); };
-  const was = await open(); await drag('views', 2); assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), was);
-  await drag('views', 86, async () => { assert.equal(await p.locator('.body:visible').count(), 0); await p.screenshot({ path: out + '/panel-drag.png' }); }); assert.equal(await order(), 'item,paint,views,style'); assert.equal(await open(), was);
-  await drag('style', -500, () => p.keyboard.press('Escape')); assert.equal(await order(), 'item,paint,views,style'); await drag('style', -500); assert.equal(await order(), 'style,item,paint,views');
-  await p.focus('[data-part=style] .grab'); await p.keyboard.press('ArrowDown'); assert.equal(await order(), 'item,style,paint,views'); await p.keyboard.press('ArrowUp'); assert.equal(await order(), 'style,item,paint,views');
-  // A part that is filtered out keeps its place while others move.
-  await p.click('#filter'); await box('אלמנט').uncheck(); await drag('style', 43); assert.equal(await order(), 'paint,style,views'); await box('אלמנט').check(); assert.equal(await order(), 'paint,item,style,views');
+  // The order is dragged inside the filter list only: nothing on a plain click, a new order on release, no change on Escape.
+  assert.equal(await p.locator('.grab').count(), 0, 'clean panel'); await p.click('#filter');
+  const drag = async (k, rows, end) => { const g = p.locator(`[data-row=${k}] .grab`); await g.scrollIntoViewIfNeeded(); const q = await g.boundingBox(), x = q.x + 14, y = q.y + 13, dy = rows * 30; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + dy / 2); await p.mouse.move(x, y + dy); if (end) await end(); await p.mouse.up(); };
+  const was = await open(); await drag('views', .06); assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), was);
+  await drag('views', 2, () => p.screenshot({ path: out + '/panel-drag.png' })); assert.equal(await order(), 'item,paint,views,style');
+  await drag('style', -9, () => p.keyboard.press('Escape')); assert.equal(await order(), 'item,paint,views,style'); await drag('style', -9); assert.equal(await order(), 'style,item,paint,views');
+  await p.focus('[data-row=style] .grab'); await p.keyboard.press('ArrowDown'); assert.equal(await order(), 'item,style,paint,views'); await p.keyboard.press('ArrowUp'); assert.equal(await order(), 'style,item,paint,views');
+  // A part that is filtered out can be placed too, and shows there when it returns.
+  await box('אלמנט').uncheck(); await drag('item', 2); assert.equal(await order(), 'style,paint,views'); await box('אלמנט').check(); assert.equal(await order(), 'style,paint,views,item');
   const kept = [await order(), await open()]; await p.reload(); await ready(); assert.deepEqual([await order(), await open()], kept);
   // Taking the brush opens the paint part, putting it down folds it; one opened by hand stays.
   const paintOpen = () => p.locator('[data-part=paint] .body').count(); if (await paintOpen()) await head('paint').click(); await p.click('#tools [data-t=paint]'); assert.equal(await paintOpen(), 1); await tool('בחירה'); assert.equal(await paintOpen(), 0); await head('paint').click(); await p.click('#tools [data-t=paint]'); await tool('בחירה'); assert.equal(await paintOpen(), 1);
