@@ -47,6 +47,7 @@ export function restore(json, office) {
   }
   if (s && s.cam && Array.isArray(s.cam.eye)) d.cam = s.cam; // the shared angle, once it was set
   if (s && s.cut && typeof s.cut === 'object') d.cut = s.cut; // lines removed by the clean-up tool, by group
+  if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
   if (s && Array.isArray(s.schemes) && s.schemes.length) { d.schemes = s.schemes; d.cur = Math.min(s.cur || 0, s.schemes.length - 1); }
   return d;

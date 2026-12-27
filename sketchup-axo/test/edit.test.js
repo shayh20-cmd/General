@@ -31,7 +31,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   a = (await items('arrow'))[0]; const q = [a.at[0][0] * .8 + a.at[1][0] * .2, a.at[0][1] * .8 + a.at[1][1] * .2]; await drag(q, [30, -25]); c = (await items('arrow'))[0]; assert(near(c.at[0], [a.at[0][0] + 30, a.at[0][1] - 25]) && near(c.at[1], [a.at[1][0] + 30, a.at[1][1] - 25]), 'whole arrow moves');
   await p.keyboard.press('Delete'); assert.equal((await items('arrow')).length, 2);
   // Files from earlier versions, where one switch made the whole arrow straight.
-  await p.evaluate(() => { const { S, R } = AXO.debug; S.schemes[2].items.find(i => i.kind === 'arrow').straight = true; R.buildMarks ? R.buildMarks(S, 2) : 0; });
+  await p.evaluate(() => { const { S, R } = AXO.debug; S.schemes[2].items.find(i => i.kind === 'arrow').straight = true; R.buildMarks(S); });
   // Icon colours: fill and outline apart, either one transparent; the sign never disappears.
   const pin = () => p.evaluate(() => AXO.debug.S.schemes[2].items.find(i => i.kind === 'pin')), tex = () => p.evaluate(() => { const c = AXO.debug.R.marks.children.find(o => o.isSprite).material.map.image, x = c.getContext('2d'), at = (a, b) => [...x.getImageData(a, b, 1, 1).data]; return { fill: at(128, 30), ring: at(128, 15), sign: at(128, 125) }; });
   { const at = await p.evaluate(() => { const { S, R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(), it = S.schemes[2].items.find(i => i.kind === 'pin'), e = R.extent(it); return [(e[0] + e[2]) / 2 + o.x, e[1] + 14 + o.y]; }); await p.mouse.click(...at); }

@@ -61,7 +61,7 @@ const seeded = id => { let h = 2166136261; for (const c of id) h = Math.imul(h ^
 
 // Trees stand on the line at even steps; people are spread loosely around it.
 export function scatter(it, pts) {
-  const r = seeded(it.id), tree = it.what === 'tree', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
+  const r = seeded(it.seed || it.id), tree = it.what === 'tree', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
   const len = path ? path.getLength() : 0, n = len ? Math.min(1500, Math.max(1, Math.round(len / it.gap))) : 0;
   for (let i = 0; i <= n; i++) {
     const p = n ? path.getPointAt(i / n) : pts[0].clone(), k = n ? it.gap : 0;

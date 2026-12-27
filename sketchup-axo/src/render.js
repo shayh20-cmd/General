@@ -8,6 +8,7 @@ import { stack } from './order.js';
 import { paintOf } from './state.js';
 import { PATTERN, TEXTURES, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { lineTable, cutSets, owner } from './lines.js';
+import { heightKey, heights, deform } from './heights.js';
 import { layerTest, isHidden } from './layers.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, plane, lettering, scatter } from './shapes.js';
 
@@ -103,25 +104,29 @@ export class Renderer {
   }
 
   setModel(m) {
-    this.m = m;
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3));
+    this.m0 = this.m = m; this.posed = ''; this.setPick(); this.diag0 = this.diag;
+  }
+  setPick() {
+    const m = this.m, g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3));
     this.pick = null;
     if (m.tris) { g.boundsTree = new MeshBVH(g); this.pick = new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide })); this.pick.raycast = acceleratedRaycast; }
     this.diag = m.tris ? Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) : 100;
   }
+  // The model with the heights of a view. The camera keeps going by the model as built.
+  pose(paint) { const k = heightKey(paint); if (k === this.posed) return; this.posed = k; this.m = k ? deform(this.m0, heights(this.m0, paint)) : this.m0; this.setPick(); }
   setCamera(c) {
     this.camData = c;
     const I = .0254, o = this.m.origin, w = p => V(p[0] * I - o[0], p[2] * I - o[2], -(p[1] * I - o[1]));
     const eye = w(c.eye), tg = w(c.target), up = V(c.up[0], c.up[2], -c.up[1]), asp = c.w / c.h, dir = tg.clone().sub(eye).normalize();
-    const mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
+    const mid = this.m0.tris ? V(...[0, 1, 2].map(k => (this.m0.min[k] + this.m0.max[k]) / 2)) : V(0, 0, 0);
     if (c.persp) {
-      const far = eye.distanceTo(mid) + this.diag * 2 + 10;
+      const far = eye.distanceTo(mid) + this.diag0 * 2 + 10;
       this.cam = new T.PerspectiveCamera(c.fov, asp, Math.max(.1, far / 20000), far);
       this.cam.position.copy(eye);
       const dist = this.m.tris ? Math.max(1, mid.clone().sub(eye).dot(dir)) : eye.distanceTo(tg);
       this.unit = 2 * Math.tan(c.fov * Math.PI / 360) * dist / 100; this.focus = eye.clone().addScaledVector(dir, dist);
     } else {
-      const h = c.height * I / 2, back = this.diag * 1.5 + 10;
+      const h = c.height * I / 2, back = this.diag0 * 1.5 + 10;
       // Parallel views show everything along the line of sight, so step back past the model.
       const start = eye.clone().addScaledVector(dir, mid.clone().sub(eye).dot(dir) - back);
       this.cam = new T.OrthographicCamera(-h * asp, h * asp, h, -h, .01, back * 2);
@@ -152,14 +157,20 @@ export class Renderer {
     if (face !== null) add(faceKey(P, this.m.faces[face]));
     return r;
   }
-  buildBase(state) {
-    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
-    this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; if (this.cutScene) this.dispose(this.cutScene); this.cutScene = null; const table = lineTable(m), cuts = cutSets(state.cut), gone = []; this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
-    const base = C(st.base), info = m.faces.map((f, i) => {
-      const L = this.look(f.part, i, paint), t = paintOf(L.t, types);
-      const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) this.used.add(L.t);
+  // What each face looks like in a view. `used` collects the types that show, for the legend.
+  faceInfo(state, sc, used = this.used) {
+    const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide), base = C(st.base);
+    return m.faces.map((f, i) => {
+      const L = this.look(f.part, i, sc.paint), t = paintOf(L.t, types);
+      const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) used.add(L.t);
       return { mode, top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
     });
+  }
+  buildBase(state) {
+    this.pose(state.schemes[state.cur].paint);
+    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
+    this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; if (this.cutScene) this.dispose(this.cutScene); this.cutScene = null; const table = lineTable(m), cuts = cutSets(state.cut), gone = []; this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
+    const base = C(st.base), info = this.faceInfo(state, state.schemes[state.cur]);
     this.info = info;
     const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
     const tex = info.some(q => q.tex && q.mode !== 'h'), frames = tex && surfaceFrames(m), uv = [0, 0], fgs = new Map(), ink = c => { let v = fgs.get(c); if (!v) fgs.set(c, v = C(c)); return v; };
@@ -192,6 +203,12 @@ export class Renderer {
       if (st.edgeW > 0) { if (a.length) this.shift.push([this.line(this.base, a, st.edge, st.edgeW), near]); if (b.length) this.shift.push([this.line(this.base, b, C(st.edge).lerp(WHITE, .3), Math.max(.4, st.edgeW * .6)), near]); }
     } else if (st.edgeW > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.edgeW), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
     if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
+    this.outlineOf(st, table, gone); this.groundOf(st);
+    this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
+    this.style = st; this.reset();
+  }
+  outlineOf(st, table, gone) {
+    const m = this.m; this.goneOf = [];
     this.edgeU = null;
     if (st.sil > 0 && m.tris) {
       this.edgeU = { dep: this.solidU.solidMap, nor: { value: null }, P: { value: null }, Pi: { value: null }, res: this.aoU.aoRes, cut: { value: null }, cuts: { value: 0 }, r: { value: 1 }, seed: { value: 0 }, wob: { value: 0 }, cell: { value: 1 }, color: { value: C(st.edge) } };
@@ -200,11 +217,14 @@ export class Renderer {
         const at = i => `${Math.round(table.pos[i] * 1000)},${Math.round(table.pos[i + 1] * 1000)},${Math.round(table.pos[i + 2] * 1000)}`, wants = new Set(this.seenCut.flatMap(i => [at(i * 6), at(i * 6 + 3)])), kept = new Set();
         for (const i of this.seen) for (const k of [at(i * 6), at(i * 6 + 3)]) if (wants.has(k)) kept.add(k);
         const w = st.sil + 1.5, r = w / 2 * this.unit * 100 / this.H; for (const i of this.seenCut) {
-          const a = V().fromArray(table.pos, i * 6), b = V().fromArray(table.pos, i * 6 + 3), d = b.clone().sub(a), l = d.length(), ka = kept.has(at(i * 6)) ? r : 0, kb = kept.has(at(i * 6 + 3)) ? r : 0; if (l <= ka + kb) continue; d.divideScalar(l); a.addScaledVector(d, ka); b.addScaledVector(d, -kb); gone.push(a.x, a.y, a.z, b.x, b.y, b.z);
+          const a = V().fromArray(table.pos, i * 6), b = V().fromArray(table.pos, i * 6 + 3), d = b.clone().sub(a), l = d.length(), ka = kept.has(at(i * 6)) ? r : 0, kb = kept.has(at(i * 6 + 3)) ? r : 0; if (l <= ka + kb) continue; d.divideScalar(l); a.addScaledVector(d, ka); b.addScaledVector(d, -kb); gone.push(a.x, a.y, a.z, b.x, b.y, b.z); this.goneOf.push(table.part[i]);
         }
         if (gone.length) { this.cutScene = new T.Scene(); const l = this.line(this.cutScene, gone, '#ffffff', w); l.material.depthWrite = false; this.shift.push([l, 0, w]); }
       }
     }
+  }
+  groundOf(st) {
+    const m = this.m;
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
       const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }); // always behind the model's own ground faces
@@ -216,8 +236,6 @@ export class Renderer {
       });
       const p = new T.Mesh(g, gm); p.receiveShadow = true; this.base.add(p); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ transparent: true, opacity: .7, blending: T.NoBlending, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })));
     }
-    this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
-    this.style = st; this.reset();
   }
   // Bends straight edges in the plane of the picture. Repeatable, so the strokes hold still between updates.
   sketch(E, k, past = 1) {
@@ -245,14 +263,15 @@ export class Renderer {
   toLocal(p) { const o = this.m.origin; return V(p[0] - o[0], p[2] - o[2], -(p[1] - o[1])); }
   toWorld(v) { const o = this.m.origin; return [v.x + o[0], -v.z + o[1], v.y + o[2]]; }
 
-  buildMarks(state) {
+  // `list`: the elements to build instead of those of the view; each then gets a group of its own, ready to move.
+  buildMarks(state, list) {
     this.dispose(this.marks); this.front = [];
     const st = state.style, u = this.unit, lift = u * .06, hide = state.schemes[state.cur].hide;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
-    const pile = stack(state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
+    const pile = stack(list || state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
     pile.forEach((it, n) => {
-      if (isHidden(it, hide)) return;
-      const z = 10 + n * .1;
+      if (!list && isHidden(it, hide)) return;
+      const z = 10 + n * .1, had = this.marks.children.length, own = {};
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
         const t = at[it.type]; if (!t || pts.length < 2) return;
@@ -260,6 +279,10 @@ export class Renderer {
         const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash); return m; };
         const g = arrowGeometry(o); if (!g) return;
         if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), this.flat(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }))); h.renderOrder = z - .03; this.marks.add(h); }
+        own.grow = p => { // only the first part of the way
+          const all = o.pts, L = []; let d = 0; for (let i = 1; i < all.length; i++) d += all[i].distanceTo(all[i - 1]); d *= p; for (let i = 0; i < all.length; i++) { const s = i ? all[i].distanceTo(all[i - 1]) : 0; if (i && s >= d) { L.push(all[i - 1].clone().lerp(all[i], s ? d / s : 1)); break; } L.push(all[i]); d -= s; }
+          return x => arrowGeometry({ ...o, ...x, pts: p < 1 ? L : all });
+        }; own.halo = { grow: u * .3, from: WHITE, to: WHITE };
         const mesh = new T.Mesh(g, this.flat(mat({}))); mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
         // Hidden stretch: same dash pattern, just paler, so a dash always means the type.
         const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 10 + Math.max(n, trees) * .1 + .03; this.marks.add(h); this.front.push([h, .8]);
@@ -309,6 +332,7 @@ export class Renderer {
         const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
         const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h - (it.noFill ? ps * 3.4 : 0), p.z], k.stem, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
       }
+      if (list) { const g = new T.Group(); g.userData = { it, ...own }; g.add(...this.marks.children.slice(had)); this.marks.add(g); }
     });
     this.reset();
   }
@@ -318,7 +342,13 @@ export class Renderer {
 
   areaLine(it) { return outline(it.pts.map(p => this.toLocal(p)), it.pts.map((_, i) => isSharp(it, i)), it.round ?? .7, true); }
 
-  step() {
+  // Everything that belongs to one picture, so a prepared one can be put in place of another.
+  bag() { const { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, style } = this; return { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, style }; }
+  mount(bag) { this.scene.remove(this.base, this.marks); Object.assign(this, bag); this.scene.add(this.base, this.marks); this.reset(); }
+  emptyBag() { return { base: new T.Group(), marks: new T.Group(), solid: new T.Scene(), shift: [], front: [], edgeU: null, cutScene: null, info: null, m: this.m, used: new Set(), seen: [], seenCut: [], before: null, style: this.style }; }
+  drop(bag) { this.dispose(bag.base); this.dispose(bag.marks); bag.solid.children.forEach(o => o.material.dispose()); if (bag.cutScene) this.dispose(bag.cutScene); }
+
+  step(quiet) {
     if (this.n >= this.max || !this.cam || !this.rt) return false;
     const st = this.style, i = this.n + 1;
     // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
@@ -356,10 +386,11 @@ export class Renderer {
       q.cuts.value = this.cutScene ? 1 : 0; q.cut.value = this.cutRT.texture; if (this.cutScene) { const g = this.gl; g.autoClear = false; g.setRenderTarget(this.cutRT); g.setClearColor(0, 1); g.clear(true, false, false); g.render(this.cutScene, this.cam); g.autoClear = true; }
       q.r.value = Math.max(1, st.sil * .25 * k); q.seed.value = hal(i, 2); q.wob.value = (st.sketch || 0) * this.H * .009 * k; q.cell.value = this.H * .08 * k;
     }
+    if (this.before) this.before();
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
-    this.n = i; this.present(); return true;
+    this.n = i; if (!quiet) this.present(); return true;
   }
   present() { // the finished picture, with the edges fading into the page
     this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = +this.style.vignette; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);

@@ -6,6 +6,8 @@ import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, iconColors, isSharp, SHAPES, loadIcons, readIcon } from './shapes.js';
 import { unitAt, looseBody, group, paintUnit } from './units.js';
 import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
+import { unitHeight, setHeight } from './heights.js';
+import { createVideo } from './video.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -26,6 +28,7 @@ window.AXO = {
   exportReady(ok) { exportGo && exportGo(ok); },
 };
 function setScene(d) {
+  if (film && film.on) setMode(false);
   const first = !S;
   try { model = loadModel(d); } catch (e) { return AXO.error(e.message); }
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
@@ -80,15 +83,19 @@ function orphans() {
 // ---------- state
 const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
 function change(fn, what = 'all') { snap(); fn(); after(what); }
-function after(what) { if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
-function undo() { if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
+function after(what, live) { if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
+function keep() { clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
+// ---------- the film screen
+let film = null;
+function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'גוררים פס כדי להקדים או לאחר, ואת הקצוות שלו כדי לקצר או להאריך · רווח: ניגון ועצירה'; }
+function undo() { if (film.on) { if (!past.length) return; film.pause(); S = JSON.parse(past.pop()); film.refresh(); return keep(); } if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
 // ---------- layout
 function fit() {
   if (!R.camData || exporting) return; const b = $('#stage').getBoundingClientRect(), a = R.camData.w / R.camData.h, w = Math.min(b.width - 32, (b.height - 32) * a), h = w / a;
   const f = $('#frame'); f.style.width = Math.round(w) + 'px'; f.style.height = Math.round(h) + 'px';
-  R.resize(w, h, Math.min(devicePixelRatio || 1, 2)); $('#over').setAttribute('viewBox', `0 0 ${R.W} ${R.H}`); overlay(); legend();
+  R.resize(w, h, Math.min(devicePixelRatio || 1, 2)); $('#over').setAttribute('viewBox', `0 0 ${R.W} ${R.H}`); overlay(); film && film.on ? film.legend() : legend();
 }
 const note = (t, bad) => { const n = $('#note'); n.textContent = t; n.className = bad ? 'bad' : ''; };
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
@@ -255,10 +262,17 @@ function unitLook() {
 function paintUnits(how, v, live) {
   const go = () => { for (const u of units) paintUnit(model, scheme().paint, u, how, v, (...a) => R.look(...a)); }; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); }
 }
+// The height of the picked volumes in this view only; the floors and openings stretch with it.
+function heightOpt() {
+  const l = units.filter(u => u.kind !== 'face' && unitHeight(model, scheme().paint, u).built > .3); if (!l.length) return []; const all = l.map(u => unitHeight(model, scheme().paint, u)), top = Math.max(...all.map(q => q.built)), now = all[0].now, say = v => `גובה ${Math.round(v * 10) / 10} מ'`;
+  const bar = row(say(now), range(now, Math.max(.5, Math.round(top * .05)), Math.max(30, Math.ceil(top * 3)), .5, v => { for (const u of l) setHeight(model, scheme().paint, u, v); bar.firstChild.textContent = say(v); after('all'); })); bar.querySelector('input').setAttribute('aria-label', 'גובה הנפח במבט הזה'); bar.querySelector('input').addEventListener('change', () => panel()); bar.title = 'רק במבט הזה. המודל בסקצ\'אפ לא משתנה';
+  return [bar, ...(all.some(q => Math.abs(q.now - q.built) > .01) ? [el('button', { className: 'ghost', textContent: 'חזרה לגובה המקורי', onclick: () => { change(() => { for (const u of l) setHeight(model, scheme().paint, u, unitHeight(model, scheme().paint, u).built); }); panel(); } })] : [])];
+}
 function unitPanel() {
   const { t, m } = unitLook(), way = unitPlain ?? wayOf(t || plain || fill);
   return sec('צביעה', el('p', { textContent: unitCount() }), lookBar(['solid', 'x', 'h', 'none'], m === undefined ? '' : m || 'solid', v => paintUnits(v)),
     ...paintPick('base', t || (way === 'plain' ? lastPlain : fill), (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { way, set: v => { unitPlain = v; panel(); }, now: t }),
+    ...heightOpt(),
     el('button', { className: 'ghost', textContent: 'ביטול הבחירה', title: 'Esc', onclick: () => { dropUnits(); panel(); overlay(); } }));
 }
 const takePaint = (v, live) => { if (isPlain(v) || isTexture(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
@@ -318,7 +332,7 @@ function panel() {
   }
   const painting = () => {
     if (units.length) return unitPanel();
-    return sec('צביעה', el('p', { className: 'dim', textContent: 'בוחרים גוף או משטח בתמונה, והאפשרויות יופיעו כאן. את צבע הקרקע משנים תחת סגנון ← רקע.' }), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', disabled: !Object.values(sc.paint).some(q => q.m), onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') }));
+    return sec('צביעה', el('p', { className: 'dim', textContent: 'בוחרים גוף או משטח בתמונה, והאפשרויות יופיעו כאן. את צבע הקרקע משנים תחת סגנון ← רקע.' }), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', disabled: !Object.values(sc.paint).some(q => q.m), onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }, 'base') }));
   };
   if (isOpen('paint')) have.paint = painting();
   if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'area') have.item = (sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
@@ -605,8 +619,8 @@ function overlay() {
 }
 
 // ---------- legend (same data on screen and in the exported picture)
-function legendRows() {
-  const sc = scheme(), used = new Set([...sc.items.filter(i => !isHidden(i, sc.hide)).map(i => i.type), ...(R.used || [])]);
+function legendRows(film) { // `film`: what shows at that moment
+  const sc = scheme(), used = new Set(film ? [...film.items.map(i => i.type), ...film.used] : [...sc.items.filter(i => !isHidden(i, sc.hide)).map(i => i.type), ...(R.used || [])]);
   return S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t, line: true }))] : [];
 }
 function drawLegend(c, W, H, rows) {
@@ -620,7 +634,7 @@ function drawLegend(c, W, H, rows) {
     c.fillStyle = '#23292e'; c.fillText(t.name, x - 40 * k, y); y += 25 * k;
   }
 }
-function legend() { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, legendRows()); }
+function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, rows); }
 
 // ---------- export
 let exportGo = null;
@@ -654,6 +668,7 @@ function start() {
   o.addEventListener('dblclick', e => { if (tool === 'clean') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
+    if (film.on) return film.key(e);
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^Key[CXV]$/.test(e.code)) { if (e.code === 'KeyV' ? clip : !String(getSelection()) && (e.code === 'KeyX' ? cut() : copy())) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
@@ -664,10 +679,12 @@ function start() {
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true);
+  film = createVideo({ el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
+  $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
-  (function loop() { if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+  (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; }, units: () => units, marked: () => [...marked] };
+window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; }, units: () => units, marked: () => [...marked], get film() { return film; } };
 start();
