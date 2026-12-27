@@ -1,8 +1,9 @@
 // What each diagram shows. `scheme.hide` maps layer keys to true: 'm:<name>' a layer (tag) of the model, 'd:<kind>' drawn elements.
+// One drawn element can also be off by itself: `item.off`.
 export const DRAWN = { arrow: 'חצים', area: 'פוליגונים', shape: 'צורות', tree: 'עצים', man: 'אנשים', pin: 'אייקונים', text: 'טקסטים' };
 export const NONE = 'm:'; // whatever carries no layer
 export const drawnKey = it => 'd:' + (it.kind === 'scatter' ? it.what : it.kind);
-export const isHidden = (it, hide) => !!(hide && hide[drawnKey(it)]);
+export const isHidden = (it, hide) => !!(it.off || (hide && hide[drawnKey(it)]));
 // Every layer on the way down to a face or an edge must be on, as in SketchUp.
 export function layerTest(model, hide = {}) {
   const off = model.layers.map(n => !!hide['m:' + n]), none = !!hide[NONE];

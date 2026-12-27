@@ -146,7 +146,7 @@ function panel() {
     if (it.kind === 'text') k.push(...textOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
+    k.unshift(orderBar(it)); k.push(...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
     out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
       ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
@@ -222,18 +222,46 @@ function shapeOpts(o, set, live) {
     ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), ...fillLine(o, o, set, live), ...(o.noLine ? [] : [bar('עובי המתאר', 'lw', .5, 6, .1)])];
 }
 // A new element shows even when its layer was off.
-function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת בסכימה הזו והוצגה מחדש`); if (layersOn) panel(); }
+function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); if (layersOn) panel(); }
 // ---------- layers: what this diagram shows
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="s" cx="12" cy="12" r="2.800"/><path class="off" d="M4 20 20 4"/></svg>';
-function layers() {
-  const sc = scheme(), hide = sc.hide || {}, put = fn => { change(() => { sc.hide = { ...sc.hide }; fn(sc.hide); if (sel && item(sel) && isHidden(item(sel), sc.hide)) { sel = null; point = null; } }); const at = document.activeElement && document.activeElement.dataset.layer; panel(); const b = at && document.querySelector(`[data-layer="${CSS.escape(at)}"]`); if (b) b.focus(); };
-  const line = ([key, name]) => el('button', { className: 'layer', innerHTML: EYE, 'data-layer': key, 'aria-pressed': !hide[key], 'aria-label': name, title: hide[key] ? 'הצגה' : 'הסתרה', onclick: () => put(h => { if (h[key]) delete h[key]; else h[key] = true; }) });
-  const list = (title, rows) => rows.length ? [el('h3', { textContent: title }), ...rows.map(([key, name, n]) => { const b = line([key, name]); b.append(el('span', { textContent: name }), ...(n ? [el('small', { textContent: n })] : [])); return b; })] : [];
-  const drawn = Object.entries(DRAWN).map(([k, name]) => ['d:' + k, name, sc.items.filter(i => drawnKey(i) === 'd:' + k).length]).filter(q => q[2]);
-  return sec(`שכבות בסכימה: ${sc.name}`, ...list('מהמודל', layerList), ...list('מה שסימנת', drawn), el('div', { className: 'pair' },
-    el('button', { textContent: 'הצגת הכול', disabled: !Object.keys(hide).length, onclick: () => put(h => { for (const k in h) delete h[k]; }) }),
-    el('button', { textContent: 'החלה על כל הסכימות', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} הסכימות`); panel(); } })));
+// A tree: every view is a folder, with the layers of the model and what was drawn on it; drawn kinds open to single elements.
+const treeOpen = new Set(); let treeAuto = null, treeTop = 0;
+function itemName(it) {
+  const type = l => (l.find(t => t.id === it.type) || { name: 'צבע חופשי' }).name;
+  return { pin: () => it.icon === 'letter' ? `אות ${it.letter || 'א'}` : ICONS[it.icon] ? ICONS[it.icon][0] : (S.icons.find(q => q.id === it.icon) || { name: 'אייקון' }).name, text: () => it.text, arrow: () => type(S.arrowTypes), area: () => type(S.fillTypes), shape: () => SHAPES[it.shape][0], scatter: () => it.pts.length > 1 ? 'שורה' : 'בודד' }[it.kind]();
 }
+function goTo(i, id = null) { S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }
+function layers() {
+  if (treeAuto !== scheme().id) { treeOpen.delete(treeAuto); treeAuto = scheme().id; treeOpen.add(treeAuto); }
+  const again = k => { panel(); const b = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (b) b.focus({ preventScroll: true }); };
+  const put = (k, what, fn) => { change(() => { fn(); const it = sel && item(sel); if (it && isHidden(it, scheme().hide)) { sel = null; point = null; } }, what); again(k); };
+  const eye = (k, on, name, fn, text, cls = 'layer') => el('button', { className: cls, innerHTML: EYE, 'data-k': k, 'aria-pressed': on, 'aria-label': name, title: on ? 'הסתרה' : 'הצגה', onclick: fn }, ...(text ? [el('span', { textContent: text })] : []));
+  const caret = (k, name) => el('button', { className: 'caret', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>', 'data-k': '>' + k, 'aria-expanded': treeOpen.has(k), 'aria-label': 'פתיחת ' + name, onclick: () => { treeOpen.has(k) ? treeOpen.delete(k) : treeOpen.add(k); again('>' + k); } });
+  const views = S.schemes.map((s, i) => {
+    const hide = s.hide || {}, k = s.id, flip = (key, what) => put(`${k}|${key}`, what, () => { s.hide = { ...s.hide }; if (s.hide[key]) delete s.hide[key]; else s.hide[key] = true; }), out = [];
+    if (treeOpen.has(k)) {
+      for (const [key, name] of layerList) out.push(el('div', { className: 'leaf' }, eye(`${k}|${key}`, !hide[key], name, () => flip(key, 'all'), name)));
+      for (const [kind, name] of Object.entries(DRAWN)) {
+        const key = 'd:' + kind, own = s.items.filter(q => drawnKey(q) === key), g = `${k}|${key}`, seen = {}, off = own.filter(q => q.off).length; if (!own.length) continue;
+        const b = eye(g, !hide[key], name, () => flip(key, 'marks'), name); b.append(el('small', { textContent: off && !hide[key] ? `${own.length - off} מתוך ${own.length}` : own.length })); out.push(el('div', { className: 'leaf' }, caret(g, name), b));
+        if (treeOpen.has(g)) for (const it of own) {
+          const n = itemName(it), many = own.filter(q => itemName(q) === n).length > 1, label = many ? `${n} ${seen[n] = (seen[n] || 0) + 1}` : n, ik = k + '|' + it.id;
+          out.push(el('div', { className: 'one' + (hide[key] ? ' dim' : '') }, eye(ik, !it.off, 'הצגת ' + label, () => put(ik, 'marks', () => { if (it.off) delete it.off; else it.off = true; }), '', 'eye'), el('button', { className: 'pick', textContent: label, 'aria-pressed': it.id === sel, title: 'בחירה בתמונה', onclick: () => goTo(i, it.id) })));
+        }
+      }
+    }
+    return el('div', { className: 'view' + (i === S.cur ? ' on' : '') }, el('div', { className: 'folder' }, caret(k, s.name), el('button', { className: 'name', textContent: s.name || 'ללא שם', title: 'מעבר למבט', 'aria-pressed': i === S.cur, onclick: () => goTo(i) })), ...out);
+  });
+  const sc = scheme(), any = Object.keys(sc.hide || {}).length || sc.items.some(q => q.off), tree = el('div', { className: 'tree', onscroll: e => { treeTop = e.target.scrollTop; } }, ...views); requestAnimationFrame(() => { tree.scrollTop = treeTop; });
+  return sec('מבטים ושכבות', tree, el('div', { className: 'pair' },
+    el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; sc.items.forEach(q => { delete q.off; }); }) }),
+    el('button', { textContent: 'החלה על כל המבטים', title: 'מעתיק את מצב השכבות של המבט הנוכחי', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...sc.hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} המבטים`); panel(); } })));
+}
+// A copy of the selected element in another view, at the same place.
+const copyTo = it => S.schemes.length < 2 ? [] : [row('העתקה למבט', pickOne({ '': 'בחירת מבט…', ...Object.fromEntries(S.schemes.map((s, i) => [i, s.name || 'ללא שם']).filter(([i]) => i !== S.cur).map(([i, n]) => ['v' + i, n])) }, '', v => {
+  if (!v) return; const to = S.schemes[+v.slice(1)]; change(() => { const c = JSON.parse(JSON.stringify(it)); c.id = uid(); delete c.z; to.items.push(c); }, 'marks'); note(`הועתק למבט "${to.name}"${isHidden(it, to.hide) ? ', אבל השכבה שלו מוסתרת שם' : ''}`); panel();
+}, 'העתקה למבט'))];
 const letterOpt = (kind, o, saved) => {
   if (kind === 'letter') return [row('אות', el('input', { type: 'text', maxLength: 3, value: o.letter || 'א', onchange: e => { if (saved) snap(); o.letter = e.target.value.trim() || 'א'; after('marks'); } }))];
   const own = S.icons.find(q => q.id === kind); if (!own) return [];
