@@ -41,7 +41,7 @@ export class Renderer {
     this.ray = new T.Raycaster(); this.n = 0; this.samples = this.max = +new URLSearchParams(location.search).get('n') || SAMPLES;
     const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
     this.blend = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, b: { value: null }, k: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a,b;uniform float k;void main(){gl_FragColor=mix(texture2D(a,v),texture2D(b,v),k);}' });
-    this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
+    this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float s=1.42-1.12*fade,f=fade>0.?smoothstep(s,s+.18+.24*fade,length((v-.5)*2.)):0.;gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
     this.solid = new T.Scene(); this.aoU = { aoMap: { value: null }, aoRes: { value: new T.Vector2(1, 1) }, aoK: { value: 0 } }; this.solidU = { solidMap: { value: null }, solidRes: this.aoU.aoRes };
     this.aoMat = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, fragmentShader: AO_SHADER, uniforms: { dep: { value: null }, nor: { value: null }, P: { value: null }, Pi: { value: null }, radius: { value: 1 }, seed: { value: 0 }, rows: { value: 1 } } });
     this.quad = new FullScreenQuad(this.blend); this.acc = [];
@@ -277,8 +277,10 @@ export class Renderer {
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
-    this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = st.vignette ? 1 : 0; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
-    this.n = i; return true;
+    this.n = i; this.present(); return true;
+  }
+  present() { // the finished picture, with the edges fading into the page
+    this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = +this.style.vignette; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
   }
 
   aim(x, y) { this.ray.setFromCamera(new T.Vector2(x / this.W * 2 - 1, 1 - y / this.H * 2), this.cam); return this.ray; }

@@ -47,7 +47,7 @@ function orphans() {
 // ---------- state
 const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
 function change(fn, what = 'all') { snap(); fn(); after(what); }
-function after(what) { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); overlay(); legend(); clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
+function after(what) { if (what === 'view') { if (R.n) R.present(); } else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
 function undo() { if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; after('all'); panel(); tabs(); }
 function all() { R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
@@ -148,14 +148,15 @@ function panel() {
   out.push(sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
     s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
-      ...[['צבע הקו', 'edge'], ['צבע הנפחים', 'base'], ['צבע הרקע', 'ground']].map(([name, k]) => {
-        if (k === 'ground') return swatch(k, name, st[k], v => { st[k] = v; after('base'); });
-        const tip = k === 'edge' ? 'קווים' : 'נפחים', b = el('button', { className: 'swatch', 'data-tip': tip, 'aria-label': tip, id: k === 'edge' ? 'lines' : 'solids', 'aria-expanded': String(open === k), innerHTML: SWATCH[k], onclick: () => { open = open === k ? null : k; panel(); $('#' + b.id).focus(); } }); b.style.setProperty('--c', st[k]); return b;
+      ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {
+        const b = el('button', { className: 'swatch', 'data-tip': tip, 'aria-label': tip, id, 'aria-expanded': String(open === k), innerHTML: SWATCH[k], onclick: () => { open = open === k ? null : k; panel(); $('#' + b.id).focus(); } }); b.style.setProperty('--c', st[k]); return b;
       }))), ...(open === 'edge' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, el('div', { className: 'paint' }, swatch('edge', 'צבע הקו', st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
       s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
     ...(open === 'base' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'נפחים' }, el('div', { className: 'paint' }, swatch('base', 'צבע הנפחים', st.base, v => { st.base = v; $('#solids').style.setProperty('--c', v); after('base'); })),
       check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')))] : []),
-    check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
+    ...(open === 'ground' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'רקע' }, el('div', { className: 'paint' }, swatch('ground', 'צבע הרקע', st.ground, v => { st.ground = v; $('#ground').style.setProperty('--c', v); after('base'); })),
+      check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'))] : []),
+    check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
   $('#panel').replaceChildren(...out);
 }
 const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; done(); }))];

@@ -1,9 +1,9 @@
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
-  model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: false, el: 42 },
-  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, sketch: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, face: .5, reach: 9, blur: .6, warm: .3, vignette: true, fade: .6, halo: false, pin: 'solid' },
-  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: true, fade: 0, halo: true, pin: 'line' },
-  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: true, fade: .25, halo: true, pin: 'solid' },
+  model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sil: 0, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: 0, el: 42 },
+  soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sil: 0, sketch: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, face: .5, reach: 9, blur: .6, warm: .3, vignette: .5, fade: .6, halo: false, pin: 'solid' },
+  line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: .5, fade: 0, halo: true, pin: 'line' },
+  vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: .5, fade: .25, halo: true, pin: 'solid' },
 };
 const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
 export const defaults = () => ({
@@ -34,6 +34,7 @@ export function restore(json, office) {
   if (src && src.style) {
     Object.assign(d.style, src.style);
     const p = STYLES[d.style.preset] || {}; for (const k in p) if (src.style[k] === undefined) d.style[k] = p[k]; // settings added since
+    d.style.vignette = d.style.vignette === true ? .5 : +d.style.vignette || 0; // was on / off
     if (src.v !== 2) { // 0.1 used a weaker light model: keep the user's colours and lines, take the new light
       const n = STYLES[d.style.preset] || STYLES.soft; for (const k of ['shadow', 'ao', 'blur', 'warm']) d.style[k] = n[k];
       if (!d.fillTypes.some(t => t.id === 'road')) d.fillTypes.push(ROAD);
