@@ -5,7 +5,7 @@ export const STYLES = {
   line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, blur: 0, warm: 0, vignette: true, fade: 0, halo: true, pin: 'line' },
   vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, blur: .25, warm: 0, vignette: true, fade: .25, halo: true, pin: 'solid' },
 };
-const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false };
+const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
 export const defaults = () => ({
   v: 2,
   arrowTypes: [

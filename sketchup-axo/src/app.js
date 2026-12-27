@@ -16,7 +16,7 @@ const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.i
 let inbox, kind;
 window.AXO = {
   begin(k) { kind = k; inbox = []; }, chunk(s) { inbox.push(s); },
-  end() { const d = JSON.parse(inbox.join('')); inbox = null; kind === 'scene' ? setScene(d) : (R.setCamera(d), R.buildMarks(S), fit(), note('המבט עודכן')); },
+  end() { const d = JSON.parse(inbox.join('')); inbox = null; kind === 'scene' ? setScene(d) : setView(d); },
   error(m) { exporting = false; busy(''); note('שגיאה: ' + m, true); },
   exportReady(ok) { exportGo && exportGo(ok); },
 };
@@ -30,6 +30,10 @@ function setScene(d) {
   if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
+}
+function setView(c) {
+  const o = R.camData; R.setCamera(c); R.buildMarks(S); draft = null;
+  Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('המבט עודכן');
 }
 function orphans() {
   const ok = new Set(); model.parts.forEach(p => { if (p.alias) p.alias.forEach(a => ok.add(a)); else p.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; ok.add(k); return k; }, ''); });
@@ -85,7 +89,7 @@ function arrowTypes(cur, pick) {
     el('button', { className: 'ghost', textContent: '+ סוג חץ', onclick: () => { const id = uid(); change(() => S.arrowTypes.push({ id, name: 'סוג חדש', color: '#7a5bb5', width: 1.7, dash: 'solid', heads: 1 }), 'marks'); pick(id); } })];
 }
 function fillTypes(cur, pick) {
-  return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })))])),
+  return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })), check('במקרא', !t.hide, v => change(() => { t.hide = !v; }, 'marks')))])),
     el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); } })];
 }
 const sec = (t, ...k) => el('section', {}, el('h2', { textContent: t }), ...k);
@@ -186,10 +190,12 @@ function overlay() {
 // ---------- legend (same data on screen and in the exported picture)
 function legendRows() {
   const sc = scheme(), used = new Set([...sc.items.map(i => i.type), ...Object.values(sc.paint).map(p => p.t)]);
-  return S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id)).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id)).map(t => ({ t, line: true }))] : [];
+  return S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t, line: true }))] : [];
 }
 function drawLegend(c, W, H, rows) {
   const k = H / 700, x = W - 22 * k; let y = H - (rows.length * 25 + 8) * k; c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.font = `${15 * k}px "Segoe UI",Arial,sans-serif`;
+  // A pale card keeps the names readable over a busy city.
+  if (rows.length) { const w = Math.max(...rows.map(r => c.measureText(r.t.name).width)) + 62 * k; c.fillStyle = '#ffffffe0'; c.fillRect(x - w + 11 * k, y - 19 * k, w, (rows.length * 25 + 13) * k); }
   for (const { t, line } of rows) {
     c.fillStyle = c.strokeStyle = t.color;
     if (!line) c.fillRect(x - 30 * k, y - 7 * k, 30 * k, 14 * k);
@@ -238,7 +244,8 @@ function start() {
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true);
   new ResizeObserver(fit).observe($('#stage'));
-  (function loop() { if (S && !exporting) for (let i = 0; i < 2; i++) R.step(); requestAnimationFrame(loop); })();
+  (function loop() { if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+    requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
 window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; } };

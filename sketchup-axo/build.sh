@@ -3,8 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 npx esbuild src/app.js --bundle --minify --format=iife --target=chrome88 --legal-comments=eof --outfile=plugin/axo_diagrams/ui/app.js --log-level=warning
+mkdir -p dist
 cp src/index.html plugin/axo_diagrams/ui/index.html
-mkdir -p dist; rm -f dist/axo_diagrams.rbz
+# The browser demo: the same page and app, with src/demo.js in place of SketchUp.
+npx esbuild src/demo.js --bundle --minify --format=iife --target=chrome88 --outfile=dist/demo.tmp.js --log-level=warning
+python3 - <<'P'
+js = lambda p: '<script>' + open(p, encoding='utf-8').read().replace('</script', '<\\/script') + '</script>'
+h = open('src/index.html', encoding='utf-8').read()
+h = h.replace('<title>סכימות אקסונומטריות</title>', '<title>סכימות אקסונומטריות</title><meta name="claude:search" content="Interactive axonometric architecture diagram tool in Hebrew. A person colours volumes, draws arrows and areas, places street names, trees and people on a sample city model, and tunes shadows and line styles. White maquette look, like a SketchUp presentation view."><meta name="viewport" content="width=device-width,initial-scale=1">')
+h = h.replace('<script src="app.js"></script>', '''<dialog id="preview"><form method="dialog"><b>תצוגת ייצוא</b><span>קליק ימני על תמונה שומר אותה</span><button>סגירה</button></form><div id="shots"></div></dialog>
+<dialog id="styledlg"><form method="dialog"><b>העתיקו את הטקסט והדביקו בצ'אט</b><button>סגירה</button></form><textarea id="styletext" readonly aria-label="הגדרות הסגנון"></textarea></dialog>''' + js('dist/demo.tmp.js') + js('plugin/axo_diagrams/ui/app.js'))
+open('dist/demo.html', 'w', encoding='utf-8').write(h)
+P
+rm dist/demo.tmp.js
+rm -f dist/axo_diagrams.rbz
 python3 - <<'P'
 import os, zipfile
 with zipfile.ZipFile('dist/axo_diagrams.rbz', 'w', zipfile.ZIP_DEFLATED) as z:

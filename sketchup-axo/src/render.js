@@ -110,7 +110,7 @@ export class Renderer {
     if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.sil), 1]);
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
-      const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground });
+      const near = Math.max(this.diag * .9, 1), gm = new T.MeshLambertMaterial({ color: st.ground, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }); // always behind the model's own ground faces
       // The lit ground melts into the flat background, so a perspective view shows no horizon line.
       gm.onBeforeCompile = s => {
         s.uniforms.bg = { value: C(st.ground) }; s.uniforms.fadeR = { value: new T.Vector2(near, near * 3) };
@@ -194,7 +194,7 @@ export class Renderer {
     L.target.position.copy(center); L.position.copy(center).addScaledVector(d, D);
     c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix();
     // Turning the shadow map a little every time averages its pixels away.
-    c.up.set(Math.cos(i * 2.4), .01, Math.sin(i * 2.4)); L.shadow.normalBias = texel * 1.3; L.shadow.bias = -texel * .6 / (D * 2);
+    c.up.set(Math.cos(i * 2.4), .01, Math.sin(i * 2.4)); L.shadow.normalBias = texel * 2.6; L.shadow.bias = -texel * .6 / (D * 2);
     const warm = st.warm || 0;
     L.color.setRGB(1, 1 - .05 * warm, 1 - .12 * warm); if (!isSun) L.color.setRGB(1 - .06 * warm, 1 - .06 * warm, 1);
     L.intensity = Math.PI * (isSun ? sunE / Math.sin(el) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);

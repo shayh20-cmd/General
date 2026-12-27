@@ -1,4 +1,4 @@
-# סכימות אקסונומטריות לסקצ'אפ (גרסת ניסיון 0.3.1)
+# סכימות אקסונומטריות לסקצ'אפ (גרסת ניסיון 0.4)
 
 פלאגין שפותח את המבט הנוכחי בסקצ'אפ בגרפיקה עדינה, ומאפשר לצייר עליו שכבות ניתוח ולייצא PNG.
 הגיאומטריה של המודל לא משתנה. הסכימות נשמרות בתוך קובץ ה־SKP.
@@ -27,4 +27,4 @@
 `npm install`, then `npm run build` and `npm test`. The tests need Ruby and Playwright, and run the real
 plugin code against a stand-in for the SketchUp API (`test/fake_sketchup.rb`), not against SketchUp itself.
 
-`node test/city.js` renders a dense made-up city, for judging light and shadow by eye.
+`dist/demo.html` is the same tool in a browser, on a made-up city (`src/demo.js`). `node test/city.js look 144` saves pictures of it.

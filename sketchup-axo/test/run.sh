@@ -4,4 +4,6 @@ cd "$(dirname "$0")/.."
 rm -rf test/out
 node test/ui.test.js & a=$!
 node test/ui.test.js persp & b=$!
-wait $a; wait $b
+node test/city.js use & c=$!
+node test/city.js size & d=$!
+wait $a; wait $b; wait $c; wait $d
