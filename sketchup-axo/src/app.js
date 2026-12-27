@@ -7,7 +7,7 @@ import { ICONS, drawIcon, iconColors, isSharp } from './shapes.js';
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
-let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, lines = false, exporting = false, past = [], timer;
+let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
 let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
@@ -149,11 +149,13 @@ function panel() {
     s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['צבע הקו', 'edge'], ['צבע הנפחים', 'base'], ['צבע הרקע', 'ground']].map(([name, k]) => {
-        if (k === 'edge') { const b = el('button', { className: 'swatch', 'data-tip': 'קווים', 'aria-label': 'קווים', id: 'lines', 'aria-expanded': String(lines), innerHTML: SWATCH.edge, onclick: () => { lines = !lines; panel(); $('#lines').focus(); } }); b.style.setProperty('--c', st.edge); return b; }
-        return swatch(k, name, st[k], v => { st[k] = v; after('base'); });
-      }))), ...(lines ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, el('div', { className: 'paint' }, swatch('edge', 'צבע הקו', st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
+        if (k === 'ground') return swatch(k, name, st[k], v => { st[k] = v; after('base'); });
+        const tip = k === 'edge' ? 'קווים' : 'נפחים', b = el('button', { className: 'swatch', 'data-tip': tip, 'aria-label': tip, id: k === 'edge' ? 'lines' : 'solids', 'aria-expanded': String(open === k), innerHTML: SWATCH[k], onclick: () => { open = open === k ? null : k; panel(); $('#' + b.id).focus(); } }); b.style.setProperty('--c', st[k]); return b;
+      }))), ...(open === 'edge' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, el('div', { className: 'paint' }, swatch('edge', 'צבע הקו', st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
       s('עובי קווים', 'edgeW', 0, 3, .1), s('קו מתאר חיצוני', 'sil', 0, 9, .1), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
-    check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')), check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
+    ...(open === 'base' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'נפחים' }, el('div', { className: 'paint' }, swatch('base', 'צבע הנפחים', st.base, v => { st.base = v; $('#solids').style.setProperty('--c', v); after('base'); })),
+      check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')))] : []),
+    check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), check('דהייה בשוליים', st.vignette, v => change(() => { st.vignette = v; }, 'base')), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
   $('#panel').replaceChildren(...out);
 }
 const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; done(); }))];
