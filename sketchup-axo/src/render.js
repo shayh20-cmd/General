@@ -6,6 +6,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
 import { paintOf } from './state.js';
+import { lineTable, cutSets, owner } from './lines.js';
 import { layerTest, isHidden } from './layers.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, plane, lettering, scatter } from './shapes.js';
 
@@ -29,7 +30,7 @@ void main(){
 // Outline of the volumes, read from the depth and direction of the surfaces: a line wherever one surface stands in front
 // of another, and in every inward fold - a wall meeting the ground or a lower roof. Outward corners of a volume and
 // surfaces that continue each other get none. The alpha of `nor` tells ground plane (.7) from model (1) and nothing (0).
-const LINE_SHADER = `uniform sampler2D dep,nor;uniform mat4 P,Pi;uniform vec2 res;uniform float r,seed,wob,cell;uniform vec3 color;
+const LINE_SHADER = `uniform sampler2D dep,nor,cut;uniform mat4 P,Pi;uniform vec2 res;uniform float r,seed,wob,cell,cuts;uniform vec3 color;
 vec3 un(vec3 c){vec4 q=Pi*vec4(c*2.-1.,1.);return q.xyz/q.w;}
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y)-.5;}
@@ -39,7 +40,7 @@ vec3 at(vec2 u,vec3 n,float id){vec3 p=un(vec3(u,texture2D(dep,u).r));bool persp
   return persp?p*(1.-min(.5,d/-p.z)):p+vec3(0.,0.,d);}
 void main(){
   vec2 px=gl_FragCoord.xy;if(wob>0.)px+=wob*(vec2(soft(px/cell),soft(px/cell+37.))+.22*vec2(soft(px/cell*2.7+11.),soft(px/cell*2.7+71.)));
-  vec2 u=(floor(px)+.5)/res;vec4 N=texture2D(nor,u);vec3 n=normalize(N.rgb*2.-1.),p=at(u,n,N.a);bool persp=P[2][3]<-.5;float hit=0.;
+  vec2 u=(floor(px)+.5)/res;if(cuts>.5&&texture2D(cut,u).r>.5)discard;vec4 N=texture2D(nor,u);vec3 n=normalize(N.rgb*2.-1.),p=at(u,n,N.a);bool persp=P[2][3]<-.5;float hit=0.;
   for(int i=0;i<24;i++){
     float a=(float(i)+seed)*(i<16?.3927:.7854),q=i<16?r:r*.5;vec2 v=(floor(u*res+vec2(cos(a),sin(a))*q)+.5)/res;if(v.x<0.||v.y<0.||v.x>1.||v.y>1.)continue;
     vec4 M=texture2D(nor,v);if(N.a+M.a<1.45&&abs(N.a-M.a)<.8)continue; // nothing and ground plane only
@@ -121,8 +122,9 @@ export class Renderer {
     this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h));
     this.gl.setPixelRatio(ratio); this.gl.setSize(this.W, this.H, false);
     const s = this.gl.getDrawingBufferSize(new T.Vector2()), o = { type: T.HalfFloatType };
-    [this.rt, this.pre, this.ao, ...this.acc].forEach(x => x && x.dispose());
+    [this.rt, this.pre, this.cutRT, this.ao, ...this.acc].forEach(x => x && x.dispose());
     this.pre = new T.WebGLRenderTarget(s.x, s.y, { ...o, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: new T.DepthTexture(s.x, s.y, T.UnsignedIntType) }); this.solidU.solidMap.value = this.pre.depthTexture;
+    this.cutRT = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: this.pre.depthTexture }); // where a removed line was: no outline there
     this.ao = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }); this.aoU.aoMap.value = this.ao.texture; this.aoU.aoRes.value.copy(s);
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
     this.reset();
@@ -139,7 +141,7 @@ export class Renderer {
   }
   buildBase(state) {
     const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
-    this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = [];
+    this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; if (this.cutScene) this.dispose(this.cutScene); this.cutScene = null; const table = lineTable(m), cuts = cutSets(state.cut), gone = []; this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
     const base = C(st.base), info = m.faces.map((f, i) => {
       const L = this.look(f.part, i, paint), t = paintOf(L.t, types);
       const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) this.used.add(L.t);
@@ -167,7 +169,7 @@ export class Renderer {
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
       if (!x) { this.shaded(mesh.material); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
-    const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); });
+    const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; const cut = cuts[owner(P)]; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) { if (cut && cut.has(P.edgeIds[e / 6])) { this.seenCut.push(P.e0 + e / 6); continue; } this.seen.push(P.e0 + e / 6); for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); } });
     if (st.sketch > 0) {
       // By hand: a loose main stroke that runs past the corners, and a lighter one drawn over it.
       const [a, b] = this.sketch(E[0], st.sketch), near = -.35 * st.sketch; E[0] = a; E[1] = this.sketch(E[1], st.sketch)[0];
@@ -176,8 +178,16 @@ export class Renderer {
     if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
     this.edgeU = null;
     if (st.sil > 0 && m.tris) {
-      this.edgeU = { dep: this.solidU.solidMap, nor: { value: null }, P: { value: null }, Pi: { value: null }, res: this.aoU.aoRes, r: { value: 1 }, seed: { value: 0 }, wob: { value: 0 }, cell: { value: 1 }, color: { value: C(st.edge) } };
+      this.edgeU = { dep: this.solidU.solidMap, nor: { value: null }, P: { value: null }, Pi: { value: null }, res: this.aoU.aoRes, cut: { value: null }, cuts: { value: 0 }, r: { value: 1 }, seed: { value: 0 }, wob: { value: 0 }, cell: { value: 1 }, color: { value: C(st.edge) } };
       const q = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: LINE_SHADER, uniforms: this.edgeU, transparent: true, depthTest: false, depthWrite: false })); q.frustumCulled = false; q.renderOrder = 5; q.name = 'outline'; this.base.add(q);
+      if (this.seenCut.length) { // a removed line takes its outline along; it stops short of the lines that stay, so they keep theirs
+        const at = i => `${Math.round(table.pos[i] * 1000)},${Math.round(table.pos[i + 1] * 1000)},${Math.round(table.pos[i + 2] * 1000)}`, wants = new Set(this.seenCut.flatMap(i => [at(i * 6), at(i * 6 + 3)])), kept = new Set();
+        for (const i of this.seen) for (const k of [at(i * 6), at(i * 6 + 3)]) if (wants.has(k)) kept.add(k);
+        const w = st.sil + 1.5, r = w / 2 * this.unit * 100 / this.H; for (const i of this.seenCut) {
+          const a = V().fromArray(table.pos, i * 6), b = V().fromArray(table.pos, i * 6 + 3), d = b.clone().sub(a), l = d.length(), ka = kept.has(at(i * 6)) ? r : 0, kb = kept.has(at(i * 6 + 3)) ? r : 0; if (l <= ka + kb) continue; d.divideScalar(l); a.addScaledVector(d, ka); b.addScaledVector(d, -kb); gone.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        }
+        if (gone.length) { this.cutScene = new T.Scene(); const l = this.line(this.cutScene, gone, '#ffffff', w); l.material.depthWrite = false; this.shift.push([l, 0, w]); }
+      }
     }
     if (st.groundOn && m.tris) {
       const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
@@ -322,6 +332,7 @@ export class Renderer {
     }
     if (this.edgeU) {
       const q = this.edgeU, k = this.pre.height / this.H; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse;
+      q.cuts.value = this.cutScene ? 1 : 0; q.cut.value = this.cutRT.texture; if (this.cutScene) { const g = this.gl; g.autoClear = false; g.setRenderTarget(this.cutRT); g.setClearColor(0, 1); g.clear(true, false, false); g.render(this.cutScene, this.cam); g.autoClear = true; }
       q.r.value = Math.max(1, st.sil * .25 * k); q.seed.value = hal(i, 2); q.wob.value = (st.sketch || 0) * this.H * .009 * k; q.cell.value = this.H * .08 * k;
     }
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
@@ -342,6 +353,31 @@ export class Renderer {
       return { point: h.point, face, part: this.m.faces[face].part, tri };
     }
     return null;
+  }
+  // ---------- lines, by their number in the line table
+  ends2(i) { // both ends on the screen, or null when an end is behind the viewer
+    const p = lineTable(this.m).pos, o = i * 6, k = this.flatM || (this.flatM = new T.Matrix4()), e = k.elements, out = [];
+    if (this.flatN !== this.cam) { k.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse); this.flatN = this.cam; }
+    for (const j of [o, o + 3]) { const x = p[j], y = p[j + 1], z = p[j + 2], w = e[3] * x + e[7] * y + e[11] * z + e[15]; if (w <= 1e-6) return null; out.push(((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) / 2 * this.W, (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) / 2 * this.H); }
+    return out;
+  }
+  // Is a point of the line in view, and not behind a volume?
+  lineSeen(i, ts = [.5, .15, .85]) {
+    const p = lineTable(this.m).pos, o = i * 6, a = V();
+    return ts.some(t => { a.set(p[o] + (p[o + 3] - p[o]) * t, p[o + 1] + (p[o + 4] - p[o + 1]) * t, p[o + 2] + (p[o + 5] - p[o + 2]) * t); const [x, y] = this.project(a); if (x < 0 || y < 0 || x > this.W || y > this.H) return false; const h = this.hit(x, y, true); return !h || a.sub(h.point).dot(this.dir) < .05 + this.unit * .3; });
+  }
+  lineAt(x, y, list, far = 9) {
+    const near = []; for (const i of list) { const q = this.ends2(i); if (!q) continue; const [a, b, c, d] = q; if (Math.max(a, c) < x - far || Math.min(a, c) > x + far || Math.max(b, d) < y - far || Math.min(b, d) > y + far) continue; const u = c - a, v = d - b, t = Math.min(1, Math.max(0, ((x - a) * u + (y - b) * v) / (u * u + v * v || 1))), r = Math.hypot(a + u * t - x, b + v * t - y); if (r < far) near.push([r, i, t]); }
+    near.sort((a, b) => a[0] - b[0]); const f = near.find(([, i, t]) => this.lineSeen(i, [t, Math.min(.98, t + .02), Math.max(.02, t - .02)])); return f ? f[1] : null;
+  }
+  // Lines in a box: all of a line inside it, or with `touch` any part of it.
+  linesIn(x0, y0, x1, y1, list, touch) {
+    const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    return list.filter(i => {
+      const q = this.ends2(i); if (!q) return false; const [a, b, c, d] = q; if (inside(a, b) && inside(c, d)) return this.lineSeen(i); if (!touch) return false;
+      let t0 = 0, t1 = 1; for (const [p, v] of [[a - c, a - x0], [c - a, x1 - a], [b - d, b - y0], [d - b, y1 - b]]) { if (!p) { if (v < 0) return false; } else if (p < 0) t0 = Math.max(t0, v / p); else t1 = Math.min(t1, v / p); }
+      return t0 <= t1 && this.lineSeen(i, [(t0 + t1) / 2, t0, t1]);
+    });
   }
   // The silhouette of picked triangles on the screen, as one path. For very large ones, their hull.
   unitPath({ tris }) {

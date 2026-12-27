@@ -4,6 +4,7 @@ import { Renderer, faceKey } from './render.js';
 import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, iconColors, isSharp, SHAPES, loadIcons, readIcon } from './shapes.js';
 import { unitAt, looseBody, group, paintUnit } from './units.js';
+import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -29,7 +30,7 @@ function setScene(d) {
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
   layerList = modelLayers(model); if (fresh) free = d.cam; else if (scheme().cam || S.cam) look(seen); // a new model does not turn a view that has a saved angle
-  draft = sel = null; units = []; ctx = ''; busy(''); aim(); fit(); all();
+  draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
   const lost = orphans();
   if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
@@ -79,7 +80,7 @@ function orphans() {
 const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
 function change(fn, what = 'all') { snap(); fn(); after(what); }
 function after(what) { if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
-function undo() { if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; after('all'); panel(); tabs(); }
+function undo() { if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
 // ---------- layout
@@ -106,10 +107,11 @@ const TOOL_ICONS = {
   vert: '<path d="M12 17V4M7.500 8.500 12 4l4.500 4.500M5 20.500h14"/>',
   pin: '<path d="M12 21.500s7-6.300 7-11.500a7 7 0 0 0-14 0c0 5.200 7 11.500 7 11.500z"/><circle class="s" cx="12" cy="10" r="2.300"/>',
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
+  clean: '<path d="M3 5.500h6M3 9.500h3" stroke-dasharray="2 2"/><path d="m14.500 5 6 6-8 8h-4l-3.500-3.500a1.200 1.200 0 0 1 0-1.700zM10 9.500l6 6M12.500 19h8"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף גופים · לחיצה כפולה: כניסה לתוך קבוצה, או עריכת טקסט · קליק ימני פותח תפריט'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
-function setTool(t) { tool = t; if (t !== 'select') { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; reveal('item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף גופים · לחיצה כפולה: כניסה לתוך קבוצה, או עריכת טקסט · קליק ימני פותח תפריט'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+function setTool(t) { if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; reveal('item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
 const row = (label, ...c) => el('label', { className: 'row' }, el('span', { textContent: label }), ...c);
@@ -165,6 +167,49 @@ function paintPick(icon, cur, pick, tab) {
   return [seg({ plain: 'צבע חופשי', type: 'לפי ייעוד' }, on ? 'plain' : 'type', v => { if ((v === 'plain') === on) return; if (tab) tab.set(v === 'plain'); else pick(v === 'plain' ? lastPlain : fill); }),
     ...(on ? [el('div', { className: 'paint wrap' }, swatch(icon, 'בחירת צבע', cur, v => { lastPlain = v; pick(v, true); }), ...list.map(c => { const b = el('button', { className: 'chip', title: 'צבע שכבר בשימוש', 'aria-label': 'צבע שכבר בשימוש ' + c, 'aria-pressed': c === act, onclick: () => { lastPlain = c; pick(c); } }); b.style.background = c; return b; }))] : fillTypes(act, pick))];
 }
+// ---------- clean-up: lines of the model that are not drawn, in any view. The volumes do not change.
+let marked = new Set(), box = null, nearLine = null, restoring = false, shortCm = 40, inSight = { key: '', on: new Map(), t: 0 };
+const lines = () => (restoring ? R.seenCut : R.seen), many = n => n.toLocaleString(), cutCount = () => Object.values(S.cut || {}).reduce((n, l) => n + l.length, 0);
+function look4() { if (model.lines && model.lines.kind) return; busy('מזהה קווים…'); setTimeout(() => { const t = performance.now(); survey(model); busy(''); if (tool === 'clean') panel(); model.lines.ms = Math.round(performance.now() - t); }, 30); }
+function mark(list) { marked = new Set(list); panel(); overlay(); }
+const KINDS = {
+  free: ['קווים תלושים', 'קווים שלא תוחמים שום משטח', (L, i) => L.kind[i] === 1],
+  flat: ['קווים שחוצים משטח', 'קווים בין שני חלקים של אותו מישור, באותו צבע. כולל חלוקות מכוונות, למשל קווי קומות על חזית', (L, i) => L.kind[i] === 2],
+  short: ['קווים קצרים', 'קווים שכל האורך הרציף שלהם קצר מהמידה שנבחרה', (L, i) => L.len[i] < shortCm / 100],
+};
+function cleanPanel() {
+  const L = model.lines && model.lines.kind ? model.lines : null, all = lines(), n = marked.size, act = restoring ? 'החזרת' : 'מחיקת', found = Object.entries(KINDS).map(([k, [name, tip, is]]) => [k, name, tip, L && !restoring ? all.filter(i => is(L, i)) : []]);
+  return sec('ניקוי קווים', seg({ cut: 'מחיקה', back: `שחזור${cutCount() ? ` (${many(cutCount())})` : ''}` }, restoring ? 'back' : 'cut', v => { restoring = v === 'back'; nearLine = null; mark([]); }),
+    ...(S.style.edgeW > 0 ? [] : [el('p', { className: 'warn', textContent: 'עובי הקווים בסגנון הוא 0, ולכן קווי המודל לא מוצגים.' })]),
+    el('p', { className: 'dim', textContent: restoring ? 'הקווים שנמחקו מופיעים בכחול. מסמנים את מה שרוצים להחזיר.' : 'לחיצה מסמנת קו, לחיצה כפולה את כל ההמשך שלו. מסגרת לצד ימין מסמנת קווים שלמים שבתוכה, ולצד שמאל גם כל קו שהיא נוגעת בו. Shift ומסגרת מורידים מהסימון.' }),
+    ...(restoring ? [] : [el('h3', { textContent: 'זיהוי אוטומטי' }), ...found.flatMap(([k, name, tip, l]) => { const on = l.length > 0 && l.every(i => marked.has(i)); return [el('button', { className: 'find', 'data-find': k, title: tip, disabled: !l.length, 'aria-pressed': on, onclick: () => { const s = new Set(marked); for (const i of l) on ? s.delete(i) : s.add(i); mark(s); $(`[data-find=${k}]`).focus({ preventScroll: true }); } }, el('span', { textContent: name }), el('b', { textContent: L ? many(l.length) : '…' })),
+      ...(k === 'short' ? [row(`עד ${shortCm} ס"מ`, el('input', { type: 'range', min: 5, max: 300, step: 5, value: shortCm, 'aria-label': 'אורך מרבי של קו קצר', oninput: e => { shortCm = +e.target.value; e.target.previousElementSibling.textContent = `עד ${shortCm} ס"מ`; $('[data-find=short] b').textContent = L ? many(lines().filter(i => KINDS.short[2](L, i)).length) : '…'; }, onchange: () => panel() }))] : [])]; })]),
+    el('div', { className: 'pair' }, el('button', { className: 'main', id: 'wipe', textContent: n ? `${act} ${n === 1 ? 'קו אחד' : many(n) + ' קווים'}` : `${act} המסומנים`, title: 'Delete', disabled: !n, onclick: wipe }), el('button', { textContent: 'ביטול הסימון', title: 'Esc', disabled: !n, onclick: () => mark([]) })),
+    ...(restoring ? [el('button', { className: 'ghost', textContent: 'החזרת כל מה שנמחק', disabled: !cutCount(), onclick: () => { change(() => { delete S.cut; }, 'base'); mark([]); note('כל הקווים הוחזרו'); } })] : []),
+    el('p', { className: 'dim', textContent: 'המחיקה חלה על כל המבטים ועל הייצוא. התלת־ממד והקובץ בסקצ\'אפ לא משתנים.' }));
+}
+function wipe() {
+  const n = marked.size; if (!n) return; const L = lineTable(model), list = twins(L, [...marked], lines()), on = !restoring; change(() => { S.cut = setCut(model, S.cut, list, on); if (!Object.keys(S.cut).length) delete S.cut; }, 'base');
+  nearLine = null; mark([]); const w = n === 1 ? 'קו אחד' : many(n) + ' קווים'; note(on ? `${n === 1 ? 'נמחק' : 'נמחקו'} ${w}. אפשר להחזיר עם "ביטול פעולה" או בלשונית השחזור` : `${n === 1 ? 'הוחזר' : 'הוחזרו'} ${w}`);
+}
+function endBox() {
+  if (!box) return; const b = box, L = lineTable(model), all = lines(), s = new Set(marked); box = null;
+  if (b.moved) { const l = R.linesIn(Math.min(b.x, b.x1), Math.min(b.y, b.y1), Math.max(b.x, b.x1), Math.max(b.y, b.y1), all, b.x1 < b.x); for (const i of l) b.off ? s.delete(i) : s.add(i); return mark(s); }
+  const i = R.lineAt(b.x, b.y, all); if (i === null) return overlay();
+  // The second click of a double click carries on what the first one did to its line.
+  if (b.twice) { const ok = new Set(all), on = s.has(i); for (const j of under(L, chain(L, i, q => ok.has(q)), all)) on ? s.add(j) : s.delete(j); }
+  else { const on = !s.has(i) && !b.off; for (const j of under(L, [i], all)) on ? s.add(j) : s.delete(j); }
+  mark(s);
+}
+// Lines behind a volume are not shown as marked. That takes a look at each, so it waits until the picture stands still.
+function drawLines(s) {
+  const key = R.cam.matrixWorld.elements.join() + R.cam.projectionMatrix.elements.join() + R.W, still = key === inSight.key, d = l => { let p = ''; for (const i of l) { const q = R.ends2(i); if (q) p += `M${q[0].toFixed(1)} ${q[1].toFixed(1)}L${q[2].toFixed(1)} ${q[3].toFixed(1)}`; } return p; };
+  if (!still) { clearTimeout(inSight.t); inSight.t = setTimeout(() => { inSight = { key, on: new Map(), t: 0 }; if (tool === 'clean') overlay(); }, inSight.key ? 140 : 0); }
+  else { const see = i => { let v = inSight.on.get(i); if (v === undefined) inSight.on.set(i, v = R.lineSeen(i)); return v; }, show = l => (l.length > 20000 ? l : l.filter(see)); if (restoring) s('path', { d: d(show(R.seenCut)), class: 'gone' }); if (marked.size) { const m = d(show([...marked])); s('path', { d: m, class: 'marked halo' }); s('path', { d: m, class: 'marked' }); } }
+  if (nearLine !== null && !box) s('path', { d: d([nearLine]), class: 'nearline' });
+  if (box && box.moved) s('rect', { x: Math.min(box.x, box.x1), y: Math.min(box.y, box.y1), width: Math.abs(box.x1 - box.x), height: Math.abs(box.y1 - box.y), class: 'box' + (box.x1 < box.x ? ' touch' : '') });
+}
+
 // ---------- picked units of the model
 let units = [], ctx = '', unitPlain = null;
 const unitCount = () => (units.length > 1 ? `נבחרו ${units.length} פריטים מהמודל` : units[0].kind === 'face' ? 'נבחר משטח אחד' : units[0].kind === 'body' ? 'נבחר גוף אחד' : 'נבחרה קבוצה או קומפוננט');
@@ -262,7 +307,7 @@ function panel() {
     return sec('צביעה', el('p', { className: 'dim', textContent: 'בוחרים גוף או משטח בתמונה, והאפשרויות יופיעו כאן. את צבע הקרקע משנים תחת סגנון ← רקע.' }), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', disabled: !Object.values(sc.paint).some(q => q.m), onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') }));
   };
   if (isOpen('paint')) have.paint = painting();
-  if (it) { /* its own options, above */ } else if (tool === 'area') have.item = (sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
+  if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'area') have.item = (sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') have.item = (sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
   else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
@@ -398,6 +443,7 @@ function cut() { if (!copy()) return false; const name = itemName(clip.it); remo
 // The menu of the right button. On an element: its actions. Elsewhere: paste, when there is something to paste.
 function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
 function openMenu(e) {
+  if (tool === 'clean') return;
   closeMenu(); if (!S || exporting) return; if (draft) return finish();
   const [x, y] = at(e), was = sel && item(sel), g = was && grip(was, x, y), id = g ? sel : R.markAt(x, y, scheme().items.filter(i => !isHidden(i, scheme().hide)));
   if (id) { if (tool !== 'select') setTool('select'); point = g && !g.add ? g.i : null; sel = id; panel(); overlay(); }
@@ -484,9 +530,10 @@ function grips(it) {
   return out;
 }
 const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x, g.at[1] - y) })).filter(g => g.d < 11).sort((a, b) => a.d - b.d)[0];
-function escape() { if ($('#note').classList.contains('bad')) note(''); if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else if (units.length) closeUnit(); else sel = null; panel(); overlay(); }
+function escape() { if ($('#note').classList.contains('bad')) note(''); if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; } if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else if (units.length) closeUnit(); else sel = null; panel(); overlay(); }
 function down(e) {
   if (!S || exporting || e.button) return; const [x, y] = at(e);
+  if (tool === 'clean') { const twice = e.timeStamp - tap.t < 400 && tap.at && Math.hypot(tap.at[0] - x, tap.at[1] - y) < 6; tap = { at: [x, y], t: twice ? 0 : e.timeStamp }; box = { x, y, x1: x, y1: y, off: e.shiftKey, twice }; $('#over').setPointerCapture(e.pointerId); return; }
   if (tool === 'select') {
     const it = sel && item(sel), g = it && grip(it, x, y), begin = d => { drag = { x, y, before: JSON.stringify(S), ...d }; $('#over').setPointerCapture(e.pointerId); };
     if (g && g.add) { change(() => it.pts.splice(g.i, 0, R.toWorld(g.p)), 'marks'); point = g.i; begin({ it, i: g.i, saved: true }); }
@@ -505,6 +552,7 @@ function down(e) {
 }
 function move(e) {
   if (!S || exporting) return; const [x, y] = at(e);
+  if (tool === 'clean') { if (box) { box.x1 = x; box.y1 = y; box.moved = box.moved || Math.hypot(x - box.x, y - box.y) > 4; nearLine = null; } else if (!e.buttons) nearLine = R.lineAt(x, y, lines()); return overlay(); }
   if (drag) {
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; drag.moved = true;
     if (!drag.saved) { past.push(drag.before); if (past.length > 60) past.shift(); drag.saved = true; }
@@ -525,6 +573,7 @@ function move(e) {
 function overlay() {
   const o = $('#over'); if (!S || !R.cam) return; o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
+  if (tool === 'clean') return drawLines(s);
   if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach(q => s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' })); }
   else if (hover && tool !== 'select') { const q = R.project(hover); s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' }); }
   if (units.length) { // only a line around each one, so its real colour stays in view
@@ -587,15 +636,15 @@ async function exportPng(multi) {
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
-  const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
-  o.addEventListener('dblclick', e => { if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o);
+  const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; endBox(); }); o.addEventListener('pointercancel', () => { box = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; nearLine = null; overlay(); });
+  o.addEventListener('dblclick', e => { if (tool === 'clean') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^Key[CXV]$/.test(e.code)) { if (e.code === 'KeyV' ? clip : !String(getSelection()) && (e.code === 'KeyX' ? cut() : copy())) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
     if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
-    if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') point !== null ? dropPoint(point) : remove();
+    if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') tool === 'clean' ? wipe() : point !== null ? dropPoint(point) : remove();
   });
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
@@ -606,5 +655,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; }, units: () => units };
+window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; }, units: () => units, marked: () => [...marked] };
 start();

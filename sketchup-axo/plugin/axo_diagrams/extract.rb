@@ -117,6 +117,7 @@ module AxoDiagrams
       edges = []
       face_layers = []
       edge_layers = []
+      edge_ids = []
       entities.each do |e|
         if e.is_a?(Sketchup::Face)
           next unless shown?(e)
@@ -138,6 +139,7 @@ module AxoDiagrams
 
           edges.concat(xyz(e.start.position)).concat(xyz(e.end.position))
           edge_layers << layer_of(e)
+          edge_ids << e.persistent_id
         end
       end
       return :empty if pos.empty? && edges.empty?
@@ -145,7 +147,7 @@ module AxoDiagrams
       # Points are stored relative to a local origin so that models drawn at
       # map coordinates keep their precision in 32-bit floats.
       o = (pos.empty? ? edges : pos)[0, 3]
-      @defs << { o: o, p: b64(shift(pos, o), 'e*'), f: b64(tri_face, 'V*'), fp: pids, fc: colors, fl: face_layers, el: edge_layers, e: b64(shift(edges, o), 'e*') }
+      @defs << { o: o, p: b64(shift(pos, o), 'e*'), f: b64(tri_face, 'V*'), fp: pids, fc: colors, fl: face_layers, el: edge_layers, ep: edge_ids, e: b64(shift(edges, o), 'e*') }
       @defs.length - 1
     end
 

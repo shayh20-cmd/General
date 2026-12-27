@@ -19,7 +19,7 @@ export function loadModel(d) {
     // Loose geometry at the root is split into connected volumes; groups stay whole.
     const comp = ins.k ? null : components(q);
     const p0 = parts.length;
-    const mk = k => parts.push({ key: k, y0: Infinity, y1: -Infinity, edges: [], alias: null, layers: ins.l || [], edgeLayers: q.el ? [] : null });
+    const mk = k => parts.push({ key: k, y0: Infinity, y1: -Infinity, edges: [], edgeIds: [], alias: null, layers: ins.l || [], edgeLayers: q.el ? [] : null });
     if (comp) for (let c = 0; c < comp.n; c++) { mk('r'); parts[p0 + c].alias = []; } else mk(ins.k);
     q.fp.forEach((pid, i) => {
       const part = p0 + (comp ? comp.face[i] : 0);
@@ -36,7 +36,7 @@ export function loadModel(d) {
     for (let i = 0; i < q.e.length; i += 6) {
       const s = [0, 0, 0, 0, 0, 0]; put(q.e, i, s, 0); put(q.e, i + 3, s, 3);
       const c = comp ? comp.at(q.e, i) : 0;
-      const P = parts[p0 + c]; P.edges.push(...s); if (P.edgeLayers) P.edgeLayers.push(q.el[i / 6]);
+      const P = parts[p0 + c]; P.edges.push(...s); P.edgeIds.push(q.ep ? q.ep[i / 6] : i / 6); if (P.edgeLayers) P.edgeLayers.push(q.el[i / 6]);
     }
   }
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

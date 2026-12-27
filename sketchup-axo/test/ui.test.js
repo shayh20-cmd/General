@@ -28,15 +28,16 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
       const inst = []; for (let i = 0; i < 1500; i++) inst.push({ d: 0, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (i % 40 - 20) * 300, (Math.floor(i / 40) - 19) * 300, 0, 1], k: String(i), c: -1 });
       const u = new Uint8Array(new Uint32Array(F).buffer); let fs = ''; for (const c of u) fs += String.fromCharCode(c);
       const d = { origin: [0, 0, 200], cam: { eye: [6000, -6000, 6000], target: [0, 0, 0], up: [0, 0, 1], persp: false, height: 9000, w: 1600, h: 900 }, defs: [{ o: [0, 0, 0], p: f32(P), f: btoa(fs), fp: F, fc: F.map(() => -1), e: f32(E) }], inst };
-      const t = performance.now(); AXO.begin('scene'); AXO.chunk(JSON.stringify(d)); AXO.end(); return { tris: AXO.debug.model.tris, load: Math.round(performance.now() - t) };
+      const t = performance.now(); AXO.begin('scene'); AXO.chunk(JSON.stringify(d)); AXO.end(); const load = Math.round(performance.now() - t), t1 = performance.now(); document.querySelector('#tools [data-t=clean]').click(); const b = document.querySelector('#busy'); return new Promise(ok => { const w = () => (b.hidden && AXO.debug.model.lines.ms ? ok({ tris: AXO.debug.model.tris, load, find: AXO.debug.model.lines.ms, withDrawing: Math.round(performance.now() - t1), lines: AXO.debug.model.lines.n }) : setTimeout(w, 5)); w(); });
     });
-    assert.equal(r.tris, 300000); console.log('large model', r); assert(r.load < 10000); assert.deepEqual(errs, []); return b.close();
+    assert.equal(r.tris, 300000); console.log('large model', r); assert(r.load < 10000 && r.find < 5000); assert.deepEqual(errs, []); return b.close();
   }
   for (const s of JSON.parse(ruby('send'))) await p.evaluate(s);
   const model = await p.evaluate(() => { const m = AXO.debug.model; return { min: [...m.min], max: [...m.max], tris: m.tris, parts: m.parts.length, edges: m.parts.reduce((s, q) => s + q.edges.length / 6, 0) }; });
   // Tower 30 m + 2 m box scaled x2 = 34 m, centre z = 19 m; hidden 90 m group is skipped.
   assert(Math.abs(model.max[1] - 15) < .01, 'uniform scale / hidden tag: ' + model.max); assert(Math.abs(model.min[0] + 80) < .02 && Math.abs(model.max[0] - 80) < .02, 'x range ' + model.min + model.max);
   assert.equal(model.tris, 9 * 12 + 2 + 2); assert.equal(model.parts, 7 + 2 + 1 + 1); assert.equal(model.edges, 9 * 12 - 1);
+  assert(await p.evaluate(() => AXO.debug.model.parts.every(q => q.edgeIds.length === q.edges.length / 6 && q.edgeIds.every(i => i > 100))), 'lines carry their SketchUp ids');
   // World metres -> page pixel, through the same camera.
   const px = (x, y, z) => p.evaluate(w => { const R = AXO.debug.R, q = R.project(R.toLocal([w[0] + 180000, w[1] + 660000, w[2]])), b = document.querySelector('#over').getBoundingClientRect(); return [q[0] + b.left, q[1] + b.top]; }, [x, y, z]);
   const click = async (...w) => p.mouse.click(...await px(...w)), btn = t => p.click(`button:text-is("${t}")`), tool = t => p.click(`#tools button[aria-label="${t}"]`);

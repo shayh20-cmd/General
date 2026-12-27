@@ -13,4 +13,5 @@ node test/views.test.js names & j=$!
 node test/panel.test.js & h=$!
 node test/menu.test.js & i=$!
 node test/units.test.js & l=$!
-wait $i; wait $j; wait $l; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
+node test/clean.test.js & m=$!
+wait $i; wait $j; wait $l; wait $m; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
