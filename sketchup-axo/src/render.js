@@ -1,0 +1,229 @@
+import * as T from 'three';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+import { arrowGeometry, drawIcon } from './shapes.js';
+
+const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
+const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+export const SAMPLES = 64;
+
+export class Renderer {
+  constructor(canvas) {
+    this.cv = canvas;
+    this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true });
+    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
+    this.scene = new T.Scene(); this.scene.background = WHITE.clone();
+    this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006;
+    this.amb = new T.AmbientLight(0xffffff, 1);
+    this.scene.add(this.sun, this.sun.target, this.amb);
+    this.base = new T.Group(); this.marks = new T.Group(); this.scene.add(this.base, this.marks);
+    this.ray = new T.Raycaster(); this.n = 0; this.max = SAMPLES;
+    const vs = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
+    this.blend = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, b: { value: null }, k: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a,b;uniform float k;void main(){gl_FragColor=mix(texture2D(a,v),texture2D(b,v),k);}' });
+    this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float f=fade*smoothstep(.86,1.16,length((v-.5)*2.));gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
+    this.quad = new FullScreenQuad(this.blend); this.acc = [];
+  }
+  dispose(g) { g.traverse(o => { if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
+
+  setModel(m) {
+    this.m = m;
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3));
+    this.pick = null;
+    if (m.tris) { g.boundsTree = new MeshBVH(g); this.pick = new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide })); this.pick.raycast = acceleratedRaycast; }
+    this.diag = m.tris ? Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) : 100;
+  }
+  setCamera(c) {
+    this.camData = c;
+    const I = .0254, o = this.m.origin, w = p => V(p[0] * I - o[0], p[2] * I - o[2], -(p[1] * I - o[1]));
+    const eye = w(c.eye), tg = w(c.target), up = V(c.up[0], c.up[2], -c.up[1]), asp = c.w / c.h, dir = tg.clone().sub(eye).normalize();
+    const mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
+    if (c.persp) {
+      const far = eye.distanceTo(mid) + this.diag * 2 + 10;
+      this.cam = new T.PerspectiveCamera(c.fov, asp, Math.max(.1, far / 20000), far);
+      this.cam.position.copy(eye);
+      const dist = this.m.tris ? Math.max(1, mid.clone().sub(eye).dot(dir)) : eye.distanceTo(tg);
+      this.unit = 2 * Math.tan(c.fov * Math.PI / 360) * dist / 100; this.focus = eye.clone().addScaledVector(dir, dist);
+    } else {
+      const h = c.height * I / 2, back = this.diag * 1.5 + 10;
+      // Parallel views show everything along the line of sight, so step back past the model.
+      const start = eye.clone().addScaledVector(dir, mid.clone().sub(eye).dot(dir) - back);
+      this.cam = new T.OrthographicCamera(-h * asp, h * asp, h, -h, .01, back * 2);
+      this.cam.position.copy(start); this.unit = 2 * h / 100; this.focus = start.clone().addScaledVector(dir, back);
+    }
+    this.cam.up.copy(up); this.cam.lookAt(this.cam.position.clone().add(dir)); this.cam.updateMatrixWorld(); this.cam.updateProjectionMatrix();
+    this.dir = dir; this.reset();
+  }
+  // unit = 1% of the picture height, in metres; widths and icons follow the page, not the site.
+  resize(w, h, ratio) {
+    this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h));
+    this.gl.setPixelRatio(ratio); this.gl.setSize(this.W, this.H, false);
+    const s = this.gl.getDrawingBufferSize(new T.Vector2()), o = { type: T.HalfFloatType };
+    [this.rt, ...this.acc].forEach(x => x && x.dispose());
+    this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
+    this.reset();
+  }
+  reset() { this.n = 0; }
+
+  look(part, face, paint) {
+    const P = this.m.parts[part]; let r = {};
+    const add = k => { const v = paint[k]; if (v) r = { ...r, ...v }; };
+    if (P.alias) P.alias.forEach(add);
+    else P.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; add(k); return k; }, '');
+    if (face !== null) add(faceKey(P, this.m.faces[face]));
+    return r;
+  }
+  buildBase(state) {
+    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
+    this.dispose(this.base); this.shift = [];
+    const base = C(st.base), info = m.faces.map((f, i) => {
+      const L = this.look(f.part, i, paint), t = types[L.t];
+      return { mode: L.m || '', top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
+    });
+    this.info = info;
+    const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
+    const buf = size.map(s => ({ p: new Float32Array(s * 9), c: new Float32Array(s * 9), n: new Float32Array(s * 9), i: 0 }));
+    const a = V(), b = V(), c = V(), low = base.clone().lerp(WHITE, .3), col = new T.Color();
+    for (let i = 0; i < m.tris; i++) {
+      const f = m.faces[m.triFace[i]], q = info[m.triFace[i]]; if (q.mode === 'h') continue;
+      const B = buf[q.mode === 'x' ? 1 : 0], P = m.parts[f.part], o = i * 9;
+      a.fromArray(m.pos, o); b.fromArray(m.pos, o + 3).sub(a); c.fromArray(m.pos, o + 6).sub(a); b.cross(c).normalize();
+      for (let v = 0; v < 3; v++) {
+        for (let k = 0; k < 3; k++) B.p[B.i + k] = m.pos[o + v * 3 + k];
+        b.toArray(B.n, B.i);
+        col.copy(q.top); if (q.grad && P.y1 - P.y0 > .3) col.lerpColors(low, q.top, (m.pos[o + v * 3 + 1] - P.y0) / (P.y1 - P.y0));
+        col.toArray(B.c, B.i); B.i += 3;
+      }
+    }
+    buf.forEach((B, x) => {
+      if (!B.i) return;
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3));
+      const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
+    });
+    const E = [[], []]; m.parts.forEach((P, i) => { const k = this.look(i, null, paint).m; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0]; for (const v of P.edges) t.push(v); });
+    if (st.edgeW > 0 && E[0].length) this.line(this.base, E[0], st.edge, st.edgeW);
+    if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
+    if (st.sil > 0 && E[0].length) this.shift.push([this.line(this.base, E[0], st.edge, st.sil), 1]);
+    if (st.groundOn && m.tris) {
+      const r = Math.max(this.diag * 3, 200), g = new T.PlaneGeometry(r * 2, r * 2); g.rotateX(-Math.PI / 2); g.translate(0, m.min[1] - Math.max(.03, this.diag * 2e-4), 0);
+      const p = new T.Mesh(g, new T.MeshLambertMaterial({ color: st.ground })); p.receiveShadow = true; this.base.add(p);
+    }
+    this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
+    this.style = st; this.reset();
+  }
+  line(g, p, color, w) {
+    const q = new LineSegmentsGeometry(); q.setPositions(p);
+    const l = new LineSegments2(q, new LineMaterial({ color, linewidth: w })); l.frustumCulled = false; g.add(l); return l;
+  }
+  toLocal(p) { const o = this.m.origin; return V(p[0] - o[0], p[2] - o[2], -(p[1] - o[1])); }
+  toWorld(v) { const o = this.m.origin; return [v.x + o[0], -v.z + o[1], v.y + o[2]]; }
+
+  buildMarks(state) {
+    this.dispose(this.marks); this.front = [];
+    const st = state.style, u = this.unit, lift = u * .06;
+    const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
+    state.schemes[state.cur].items.forEach((it, n) => {
+      const pts = it.pts.map(p => this.toLocal(p));
+      if (it.kind === 'arrow') {
+        const t = at[it.type]; if (!t || pts.length < 2) return;
+        const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts, w, heads: t.heads, from: a, to: C(t.color), curve: !it.straight, flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
+        const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash); return m; };
+        const g = arrowGeometry(o); if (!g) return;
+        if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); this.marks.add(h); this.front.push([h, -.25]); }
+        const mesh = new T.Mesh(g, mat({})); mesh.userData.id = it.id; this.marks.add(mesh);
+        // Hidden stretch: same dash pattern, just paler, so a dash always means the type.
+        const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 12; this.marks.add(h); this.front.push([h, .8]);
+      } else if (it.kind === 'area') {
+        const t = ft[it.type]; if (!t || pts.length < 3) return;
+        const tri = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p.x, -p.z)), []), mid = pts.reduce((s, p) => s.add(p), V(0, 0, 0)).multiplyScalar(1 / pts.length);
+        const g = new T.BufferGeometry(), P = [], K = [], r = Math.max(...pts.map(p => p.distanceTo(mid))), a = C(t.color), b = C(t.color).lerp(WHITE, .65), c = new T.Color();
+        pts.forEach(p => { P.push(p.x, p.y + lift, p.z); (t.grad ? c.lerpColors(a, b, p.distanceTo(mid) / r) : c.copy(a)).toArray(K, K.length); });
+        // Gradient areas get a centre vertex when the shape allows a clean fan.
+        let idx = tri.flat();
+        if (t.grad && star(pts, mid)) { P.push(mid.x, mid.y + lift, mid.z); K.push(a.r, a.g, a.b); idx = pts.flatMap((_, i) => [i, (i + 1) % pts.length, pts.length]); }
+        g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(K, 3));
+        g.setAttribute('normal', new T.Float32BufferAttribute(P.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
+        // Consistent winding (up): DoubleSide lighting flips normals on back faces.
+        for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
+        g.setIndex(idx);
+        const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.id = it.id; this.marks.add(mesh);
+      } else if (it.kind === 'pin') {
+        const col = it.color, h = u * 9, c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, col, st.pin === 'solid');
+        const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+        const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(u * 7.5); s.renderOrder = 21; this.marks.add(s);
+        const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h, p.z], col, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = 20;
+      }
+    });
+    this.reset();
+  }
+
+  // Sun from the viewer's left, so the two visible sides of a block get different tones.
+  sunBearing() { return Math.round((Math.atan2(this.dir.x, -this.dir.z) * 180 / Math.PI + 180 + 65) % 360); }
+
+  step() {
+    if (this.n >= this.max || !this.cam || !this.rt) return false;
+    const i = this.n + 1, u = hal(i, 2), w = 2 * Math.PI * hal(i, 3), st = this.style, S = st.shadow * 3.4, K = st.ao * 3.4, isSun = !K || i % 2 === 1, share = K ? .5 : 1;
+    const el = st.el * Math.PI / 180, az = st.az * Math.PI / 180, d = V(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    if (isSun) { const r = st.blur * .22 * Math.sqrt(u); d.add(V(r * Math.cos(w), 0, r * Math.sin(w))).normalize(); }
+    else { const r = Math.sqrt(u); d.set(r * Math.cos(w), Math.sqrt(1 - u) + .12, r * Math.sin(w)).normalize(); }
+    const L = this.sun, asp = this.camData.w / this.camData.h, R = Math.min(this.diag / 2 + 1, this.unit * 100 * Math.max(1, asp)), mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
+    const center = R < this.diag / 2 ? this.focus : mid, D = this.diag + R + 10, c = L.shadow.camera;
+    L.target.position.copy(center); L.position.copy(center).addScaledVector(d, D);
+    if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix(); L.shadow.normalBias = R / 900; }
+    L.intensity = isSun ? S : K; this.amb.intensity = Math.max(.2, Math.PI - share * S * Math.sin(el) - (K ? .5 * K * .67 : 0));
+    // Offsets along the line of sight keep the picture unchanged and only move depth.
+    const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
+    this.shift.forEach(([o, k]) => off(o, k)); this.front.forEach(([o, k]) => off(o, -k));
+    this.cam.setViewOffset(this.W, this.H, hal(i, 5) - .5, hal(i, 7) - .5, this.W, this.H);
+    this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
+    const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
+    this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
+    this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = st.vignette ? 1 : 0; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
+    this.n = i; return true;
+  }
+
+  aim(x, y) { this.ray.setFromCamera(new T.Vector2(x / this.W * 2 - 1, 1 - y / this.H * 2), this.cam); return this.ray; }
+  hit(x, y, through) {
+    if (!this.pick) return null;
+    for (const h of this.aim(x, y).intersectObject(this.pick)) {
+      const tri = Math.floor(this.pick.geometry.index.getX(h.faceIndex * 3) / 3), face = this.m.triFace[tri];
+      const mode = this.info[face].mode; if (mode === 'h' || (through && mode === 'x')) continue;
+      return { point: h.point, face, part: this.m.faces[face].part, tri };
+    }
+    return null;
+  }
+  markAt(x, y, items) {
+    for (const it of items) if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]).add(V(0, this.unit * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) return it.id; }
+    const hs = this.aim(x, y).intersectObjects(this.marks.children.filter(o => o.userData.id));
+    const rank = o => items.find(i => i.id === o.object.userData.id).kind === 'arrow' ? 0 : 1; hs.sort((a, b) => rank(a) - rank(b));
+    return hs.length ? hs[0].object.userData.id : null;
+  }
+  onPlane(x, y, height) { return this.aim(x, y).ray.intersectPlane(new T.Plane(V(0, 1, 0), -height), V()); }
+  onVertical(x, y, p) {
+    const n = this.dir.clone().setY(0); if (n.lengthSq() < 1e-6) return null;
+    const q = this.aim(x, y).ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(n.normalize(), p), V()); return q ? V(p.x, q.y, p.z) : null;
+  }
+  snap(h, x, y) {
+    let best = null, bd = 9;
+    for (let v = 0; v < 3; v++) { const p = V().fromArray(this.m.pos, h.tri * 9 + v * 3), s = this.project(p), d = Math.hypot(s[0] - x, s[1] - y); if (d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  project(p) { const v = p.clone().project(this.cam); return [(v.x + 1) / 2 * this.W, (1 - v.y) / 2 * this.H]; }
+}
+export const faceKey = (P, f) => `f:${P.alias ? '' : P.key}:${f.pid}`;
+
+const star = (pts, c) => { let s = 0; return pts.every((p, i) => { const q = pts[(i + 1) % pts.length], k = Math.sign((p.x - c.x) * (q.z - c.z) - (q.x - c.x) * (p.z - c.z)); if (!s) s = k; return k === s && k !== 0; }); };
+
+function dash(m, kind) {
+  if (kind === 'solid') return;
+  const test = kind === 'dashed' ? 'mod(vD.x,3.2)>2.' : 'length(vec2(mod(vD.x,1.8)-.9,vD.y))>.5';
+  m.onBeforeCompile = s => {
+    s.vertexShader = 'attribute vec3 ds;varying vec3 vD;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=ds;');
+    s.fragmentShader = 'varying vec3 vD;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\nif(vD.z<.5&&${test})discard;`);
+  };
+  m.customProgramCacheKey = () => kind;
+}
