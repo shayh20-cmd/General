@@ -6,8 +6,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=2'); const ready = () => p.waitForFunction(() => window.AXO && AXO.debug.S); await ready();
   const order = () => p.locator('#panel section').evaluateAll(q => q.map(s => s.dataset.part).join()), open = () => p.locator('#panel section:has(.body)').evaluateAll(q => q.map(s => s.dataset.part).join()), head = k => p.locator(`[data-part=${k}] h2`), tool = n => p.click(`#tools [aria-label="${n}"]`);
   assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), 'item,style');
-  // Folding by the title and by the arrow; the layers button of the icon bar is the same switch.
-  await head('style').click(); assert.equal(await open(), 'item'); await p.click('[data-part=style] .fold'); assert.equal(await open(), 'item,style'); await p.click('#layers'); assert.equal(await open(), 'views,item,style'); assert.equal(await p.getAttribute('#layers', 'aria-pressed'), 'true'); await head('views').click(); assert.equal(await p.getAttribute('#layers', 'aria-pressed'), 'false');
+  // Folding by the title and by the arrow.
+  await head('style').click(); assert.equal(await open(), 'item'); await p.click('[data-part=style] .fold'); assert.equal(await open(), 'item,style'); await p.click('[data-part=views] .fold'); assert.equal(await open(), 'views,item,style'); assert.equal(await p.locator('#layers').count(), 0); await head('views').click(); assert.equal(await open(), 'item,style');
   // Filter.
   await p.click('#filter'); await p.screenshot({ path: out + '/panel-filter.png' }); const box = n => p.locator('.choices label', { hasText: n }).locator('input'); await box('סגנון').uncheck(); await box('אלמנט').uncheck(); assert.equal(await order(), 'views,paint'); assert(/2 מתוך 4/.test(await p.textContent('#filter')));
   // A tool brings its part back; touching the paint part takes up the brush.

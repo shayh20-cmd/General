@@ -10,7 +10,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   // Walls end in a line on the pavement.
   assert(await S(() => { const P = AXO.debug.model.parts.find(q => q.key === 'b0'), y = P.y0; let n = 0; for (let i = 0; i < P.edges.length; i += 6) if (Math.abs(P.edges[i + 1] - y) < 1e-3 && Math.abs(P.edges[i + 4] - y) < 1e-3) n++; return n >= 4; }), 'bottom edges');
   // Hiding a layer of the model touches this diagram only, and comes back after a reload.
-  await tab(3); await p.click('#layers'); assert.equal(await p.locator('.layer[aria-pressed]').count(), 5 + 5); assert.equal(await shown(), 'b,park,pave,proj,roads');
+  await tab(3); await p.click('[data-part=views] .fold'); assert.equal(await p.locator('.layer[aria-pressed]').count(), 5 + 5); assert.equal(await shown(), 'b,park,pave,proj,roads');
   await layer('בניינים קיימים').click(); assert.equal(await shown(), 'park,pave,proj,roads'); const e = await S(() => AXO.debug.R.base.children.filter(o => o.isLineSegments2)[0].geometry.attributes.instanceStart.count); assert(e < 1000, 'its edges go too ' + e);
   assert(!await S(() => { const { R } = AXO.debug, h = R.hit(...R.project(R.toLocal([-200 * .94, -200 * .34, 5]))); return h && /^b/.test(AXO.debug.model.parts[h.part].key); }), 'cannot be clicked');
   await tab(1); assert.equal(await shown(), 'b,park,pave,proj,roads'); await tab(3); assert.equal(await shown(), 'park,pave,proj,roads');
@@ -29,7 +29,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.click('.view [aria-label="פתיחת פרוגרמה"]'); assert.equal(await p.locator('.view .layer[aria-label="אייקונים"]').count(), 2, 'two views side by side'); await p.locator('.view').nth(1).locator('.layer[aria-label="כבישים"]').click(); assert(await S(() => AXO.debug.S.cur === 2 && AXO.debug.S.schemes[1].hide['m:כבישים']), 'changed without moving there');
   await p.waitForFunction(() => AXO.debug.R.n >= 6); await p.screenshot({ path: out + '/tree.png' });
   await p.click('.view .name:text-is("פרוגרמה")'); assert.equal(await S(() => AXO.debug.S.cur), 1); assert.equal(await shown(), 'park,pave,proj'); assert.equal(await sprites(), 1); await tab(3); await p.click('button:text-is("הצגת הכול")'); assert.equal(await sprites(), 2);
-  await p.click('#layers'); assert.equal(await p.locator('.layer').count(), 0);
+  await p.click('[data-part=views] .fold'); assert.equal(await p.locator('.layer').count(), 0);
   // Icons: each one draws something of its own; a letter; a file, tinted when it has one colour, kept after a reload.
   await p.click('#tools [aria-label="אייקון"]'); const pics = () => p.$$eval('.icons canvas', l => l.map(c => c.toDataURL())); let l = await pics(); assert.equal(l.length, 15); assert.equal(new Set(l).size, 15);
   let i = 0; for (const n of ['אוטובוס', 'רכבת', 'אופניים', 'עלה', 'בניין', 'אופנוע', 'כוכב', 'כסף', 'אות']) { await p.click(`.icons [aria-label="${n}"]`); if (n === 'אות') { await p.fill('.row input[type=text]', 'B2'); await p.locator('.row input[type=text]').blur(); } await p.mouse.click(...await at(-74 + i % 5 * 17, 22 - Math.floor(i / 5) * 32)); i++; }

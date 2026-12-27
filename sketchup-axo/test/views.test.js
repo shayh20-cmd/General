@@ -7,7 +7,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   const S = (f, a) => p.evaluate(f, a), tab = i => p.click(`#tabs button:nth-child(${i})`), cam = () => S(() => { const c = AXO.debug.R.camData; return [...c.eye, ...c.target, c.persp ? -c.fov : c.height].map(v => Math.round(v)); }), box = await p.locator('#over').boundingBox();
   const turn = async (dx, dy) => { await p.mouse.move(box.x + 300, box.y + 300); await p.mouse.down({ button: 'right' }); await p.mouse.move(box.x + 300 + dx, box.y + 300 + dy, { steps: 4 }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(150); };
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3), state = () => p.locator('.view.on .layer[aria-label="זווית"] small').textContent(), drift = () => p.locator('#drift').isVisible(), btn = t => p.click(`.angle button:text-is("${t}")`);
-  const home = await cam(); await p.click('#layers'); assert.equal(await state(), 'משותפת'); await p.click('.view.on .layer[aria-label="זווית"]');
+  const home = await cam(); await p.click('[data-part=views] .fold'); assert.equal(await state(), 'משותפת'); await p.click('.view.on .layer[aria-label="זווית"]');
   // The shared angle moves with all the views that have none of their own.
   await turn(60, 0); const shared = await cam(); assert(!near(shared, home)); await tab(2); assert(near(await cam(), shared)); assert.equal(await drift(), false);
   // Keep one for this view, turn away, come back, update.

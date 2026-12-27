@@ -188,7 +188,7 @@ function filterBar() {
 function panel() {
   document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];
   const st = S.style, have = {}, it = sel && item(sel), sc = scheme();
-  $('#layers').setAttribute('aria-pressed', isOpen('views')); if (isOpen('views')) have.views = layers();
+  if (isOpen('views')) have.views = layers();
   if (it) {
     const set = (k, v, w = 'marks') => { change(() => { it[k] = v; }, w); panel(); };
     const k = [];
@@ -531,7 +531,6 @@ async function exportPng(multi) {
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
-  $('#tools').append(el('button', { id: 'layers', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="m12 3 9 4.700-9 4.700-9-4.700z"/><path d="m3 12.200 9 4.700 9-4.700M3 16.600l9 4.700 9-4.700"/></svg>', 'data-tip': 'שכבות', 'aria-label': 'שכבות', 'aria-pressed': 'false', onclick: () => { if (isOpen('views')) fold('views'); else { reveal('views'); panel(); $('[data-part=views]').scrollIntoView({ block: 'nearest' }); } } }));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
   o.addEventListener('dblclick', () => finish()); rightButton(o);
   addEventListener('keydown', e => {
