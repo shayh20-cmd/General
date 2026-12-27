@@ -5,6 +5,9 @@ export const STYLES = {
   line: { name: 'קווי', edge: '#141414', edgeW: 1.4, sil: 4.5, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: .5, fade: 0, halo: true, pin: 'line' },
   vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sil: 2.6, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: .5, fade: .25, halo: true, pin: 'solid' },
 };
+// What something is painted with: a type from the list, or a plain colour written as '#rrggbb', which has no name and no legend row.
+export const isPlain = t => typeof t === 'string' && t[0] === '#';
+export const paintOf = (t, types) => isPlain(t) ? { id: t, color: t, grad: false } : types[t];
 const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
 export const defaults = () => ({
   v: 2,

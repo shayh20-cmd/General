@@ -5,6 +5,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
+import { paintOf } from './state.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
@@ -116,7 +117,7 @@ export class Renderer {
     const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = [];
     const base = C(st.base), info = m.faces.map((f, i) => {
-      const L = this.look(f.part, i, paint), t = types[L.t];
+      const L = this.look(f.part, i, paint), t = paintOf(L.t, types);
       return { mode: L.m || '', top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad };
     });
     this.info = info;
@@ -208,7 +209,7 @@ export class Renderer {
         // Hidden stretch: same dash pattern, just paler, so a dash always means the type.
         const h = new T.Mesh(g, mat({ transparent: true, opacity: .3, depthFunc: T.GreaterDepth, depthWrite: false })); h.renderOrder = 10 + Math.max(n, trees) * .1 + .03; this.marks.add(h); this.front.push([h, .8]);
       } else if (it.kind === 'area') {
-        const t = ft[it.type]; if (!t || pts.length < 3) return; pts = this.areaLine(it);
+        const t = paintOf(it.type, ft); if (!t || pts.length < 3) return; pts = this.areaLine(it);
         const tri = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p.x, -p.z)), []), mid = pts.reduce((s, p) => s.add(p), V(0, 0, 0)).multiplyScalar(1 / pts.length);
         const g = new T.BufferGeometry(), P = [], K = [], r = Math.max(...pts.map(p => p.distanceTo(mid))), a = C(t.color), b = C(t.color).lerp(WHITE, .65), c = new T.Color();
         pts.forEach(p => { P.push(p.x, p.y + lift, p.z); (t.grad ? c.lerpColors(a, b, p.distanceTo(mid) / r) : c.copy(a)).toArray(K, K.length); });

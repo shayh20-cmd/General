@@ -50,7 +50,7 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   const [a, c] = [await px(0, 0, 8), await px(0, 0, 18)], H = await p.evaluate(() => AXO.debug.R.H), cos = Math.hypot(150, 150) / Math.hypot(150, 150, 142);
   assert(Math.abs((a[1] - c[1]) - 10 * cos * H / 110) < .5, 'scale'); 
   // Paint: volume, whole group, single face, loose volume, transparent.
-  await tool('צביעת גוף/משטח'); await p.click('[aria-label="בחירת מסחר"]'); await click(20, 16, 24); await btn('קבוצה שלמה'); await p.click('[aria-label="בחירת מגורים"]'); await click(-16, 9, 29);
+  await tool('צביעת גוף/משטח'); await btn('לפי ייעוד'); await p.click('[aria-label="בחירת מסחר"]'); await click(20, 16, 24); await btn('קבוצה שלמה'); await p.click('[aria-label="בחירת מגורים"]'); await click(-16, 9, 29);
   await btn('משטח'); await p.click('[aria-label="בחירת שטח ירוק"]'); await click(-8, -16, 9); await btn('גוף'); await p.click('[aria-label="בחירת ציבורי"]'); await click(68, 0, 10);
   await btn('שקוף'); await click(22, -16, 12);
   let s = await S(), keys = Object.keys(s.schemes[0].paint); assert.equal(keys.length, 5, JSON.stringify(s.schemes[0].paint)); assert(keys.some(k => k.startsWith('f:')) && keys.some(k => k.startsWith('r')));

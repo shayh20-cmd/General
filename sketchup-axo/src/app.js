@@ -1,5 +1,5 @@
 import { loadModel } from './model.js';
-import { restore, uid, STYLES } from './state.js';
+import { restore, uid, STYLES, isPlain } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, iconColors, isSharp } from './shapes.js';
@@ -8,7 +8,7 @@ const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
-let level = 'part', brush = 'type', fill = null, arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, surface = false;
+let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
@@ -76,7 +76,7 @@ const TOOL_ICONS = {
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בייעוד שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 function setTool(t) { tool = t; draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
@@ -118,6 +118,13 @@ function arrowTypes(cur, pick) {
     row('עובי', range(t.width, .4, 5, .1, v => { t.width = v; after('marks'); })))])),
     el('button', { className: 'ghost', textContent: '+ סוג חץ', onclick: () => { const id = uid(); change(() => S.arrowTypes.push({ id, name: 'סוג חדש', color: '#7a5bb5', width: 1.7, dash: 'solid', heads: 1 }), 'marks'); pick(id); } })];
 }
+// Plain colour or a type from the list. `pick(value, live)`: live while a colour is being dragged.
+function paintPick(icon, cur, pick) {
+  const on = isPlain(cur), used = [...new Set(S.schemes.flatMap(s => [...Object.values(s.paint).map(p => p.t), ...s.items.map(i => i.type)]).filter(isPlain))].slice(-8);
+  return [seg({ plain: 'צבע חופשי', type: 'לפי ייעוד' }, on ? 'plain' : 'type', v => { if ((v === 'plain') !== on) pick(v === 'plain' ? lastPlain : fill); }),
+    ...(on ? [el('div', { className: 'paint wrap' }, swatch(icon, 'בחירת צבע', cur, v => { lastPlain = v; pick(v, true); }), ...used.map(c => { const b = el('button', { className: 'chip', title: 'צבע שכבר בשימוש', 'aria-label': 'צבע שכבר בשימוש ' + c, 'aria-pressed': c === cur, onclick: () => { lastPlain = c; pick(c); } }); b.style.background = c; return b; }))] : fillTypes(cur, pick))];
+}
+const takePaint = (v, live) => { if (isPlain(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
 function fillTypes(cur, pick) {
   return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })), check('במקרא', !t.hide, v => change(() => { t.hide = !v; }, 'marks')))])),
     el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); } })];
@@ -130,15 +137,15 @@ function panel() {
     const set = (k, v, w = 'marks') => { change(() => { it[k] = v; }, w); panel(); };
     const k = [];
     if (it.kind === 'arrow') k.push(...arrowTypes(it.type, v => set('type', v)), ...corners(it), el('button', { textContent: 'היפוך כיוון', onclick: () => set('pts', [...it.pts].reverse()) }));
-    if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), ...fillTypes(it.type, v => set('type', v)), ...corners(it));
+    if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), ...paintPick('area', it.type, (v, live) => { if (live) { it.type = v; after('marks'); } else set('type', v); }), ...corners(it));
     if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
     k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
-    out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'ייעוד', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
-      ...(brush === 'type' ? fillTypes(fill, v => { fill = v; panel(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
-  } else if (tool === 'area') out.push(sec('ייעוד', surf(), ...fillTypes(fill, v => { fill = v; panel(); })));
+    out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
+      ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
+  } else if (tool === 'area') out.push(sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') out.push(sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
   else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'text') out.push(sec('טקסט על הקרקע', ...textOpts(txt, () => {})));
@@ -215,13 +222,13 @@ function paintAt(x, y) {
       const above = brush === 'none' && !P.alias && P.key.startsWith(q + '/');
       if (inside || above || (brush === 'none' && q === P.key)) { if (brush === 'x' || brush === 'h') delete own[q].m; else if (brush === 'type') delete own[q].t; else delete own[q]; if (own[q] && !own[q].m && !own[q].t) delete own[q]; }
     }
-    if (brush !== 'none') own[k] = { ...own[k], ...(brush === 'type' ? { t: fill } : { m: brush }) };
+    if (brush !== 'none') own[k] = { ...own[k], ...(brush === 'type' ? { t: plain || fill } : { m: brush }) };
   }, 'base');
 }
 function finish() {
   if (!draft) return; const need = { area: 3, scatter: 1 }[tool] || 2, p = draft.pts; draft = null;
   if (p.length < need) return overlay();
-  const it = { id: uid(), kind: tool === 'area' ? 'area' : 'arrow', type: tool === 'area' ? fill : arrow, pts: p.map(v => R.toWorld(v)) }; if (tool === 'vert') it.vertical = true;
+  const it = { id: uid(), kind: tool === 'area' ? 'area' : 'arrow', type: tool === 'area' ? plain || fill : arrow, pts: p.map(v => R.toWorld(v)) }; if (tool === 'vert') it.vertical = true;
   if (tool === 'text' || tool === 'scatter') { delete it.type; Object.assign(it, { kind: tool }, tool === 'text' ? txt : sca); }
   change(() => scheme().items.push(it), 'marks');
 }
