@@ -6,7 +6,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { stack } from './order.js';
 import { paintOf } from './state.js';
-import { arrowGeometry, isSharp, outline, drawIcon, iconColors, groundText, scatter } from './shapes.js';
+import { arrowGeometry, isSharp, outline, drawIcon, iconColors, shapeGeometry, groundText, scatter } from './shapes.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 // Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
@@ -195,7 +195,7 @@ export class Renderer {
     this.dispose(this.marks); this.front = [];
     const st = state.style, u = this.unit, lift = u * .06;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
-    const pile = stack(state.schemes[state.cur].items), trees = pile.findLastIndex ? pile.findLastIndex(i => i.kind === 'scatter') : pile.map(i => i.kind).lastIndexOf('scatter');
+    const pile = stack(state.schemes[state.cur].items), trees = pile.map(i => i.kind === 'scatter' || !!i.solid).lastIndexOf(true);
     pile.forEach((it, n) => {
       const z = 10 + n * .1;
       let pts = it.pts.map(p => this.toLocal(p));
@@ -222,6 +222,11 @@ export class Renderer {
         for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(k => idx[i + k] * 3); if ((P[z] - P[x]) * (P[y + 2] - P[x + 2]) - (P[y] - P[x]) * (P[z + 2] - P[x + 2]) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
         g.setIndex(idx);
         const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .85, depthWrite: false })); this.flat(this.shaded(mesh.material)); mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
+      } else if (it.kind === 'shape') {
+        const eye = p => this.cam.isPerspectiveCamera ? p.clone().sub(this.cam.position) : this.dir, { body, lines } = shapeGeometry(it, pts[0], lift, eye);
+        let m = new T.MeshLambertMaterial({ color: it.fill, side: T.DoubleSide, transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); if (!it.solid) { m.opacity = .9; m = this.flat(this.shaded(m)); } m.visible = !it.noFill;
+        const mesh = new T.Mesh(body, m); mesh.castShadow = !!it.solid; mesh.receiveShadow = true; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
+        if (!it.noLine) { const l = this.line(this.marks, lines, it.line, it.lw); if (it.solid) { l.material.transparent = true; l.material.depthWrite = false; } else this.flat(l.material); l.renderOrder = z + .02; }
       } else if (it.kind === 'scatter') {
         for (const m of scatter(it, pts)) { m.userData.id = it.id; m.material.transparent = true; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'text') {
@@ -293,6 +298,12 @@ export class Renderer {
       return { point: h.point, face, part: this.m.faces[face].part, tri };
     }
     return null;
+  }
+  // Direction of the surface under the pointer (degrees, 0-90), so a new shape lines up with what it stands on.
+  bearing(x, y) {
+    const h = this.hit(x, y); if (!h) return 0;
+    const q = [0, 1, 2].map(v => V().fromArray(this.m.pos, h.tri * 9 + v * 3)), e = q.map((p, i) => q[(i + 1) % 3].clone().sub(p)).sort((a, b) => a.length() - b.length())[1]; // the longer leg; the longest is the diagonal
+    return Math.hypot(e.x, e.z) < 1e-3 ? 0 : Math.round((Math.atan2(-e.z, e.x) * 180 / Math.PI + 360) % 90 * 10) / 10;
   }
   markAt(x, y, items) { // a near miss still counts: thin arrows and the gaps of dashed ones
     for (const r of [0, 4, 8]) for (let k = 0; k < (r ? 8 : 1); k++) { const id = this.markHit(x + r * Math.cos(k * .785), y + r * Math.sin(k * .785), r ? items.filter(i => i.kind === 'arrow') : items); if (id) return id; }

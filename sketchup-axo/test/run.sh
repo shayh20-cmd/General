@@ -5,6 +5,6 @@ rm -rf test/out
 node test/ui.test.js & a=$!
 node test/ui.test.js persp & b=$!
 node test/city.js use & c=$!
-node test/city.js size & d=$!
+(node test/city.js size && node test/shapes.test.js) & d=$!
 node test/edit.test.js & e=$!
 wait $a; wait $b; wait $c; wait $d; wait $e

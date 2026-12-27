@@ -2,13 +2,13 @@ import { loadModel } from './model.js';
 import { restore, uid, STYLES, isPlain } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { target, move as moveTo } from './order.js';
-import { ICONS, drawIcon, iconColors, isSharp } from './shapes.js';
+import { ICONS, drawIcon, iconColors, isSharp, SHAPES, TOPS } from './shapes.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
-let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, surface = false;
+let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', pinNew = { color: '#2f7f9e' }, shapeNew = { shape: 'rect', solid: false, w: 0, d: 0, h: 0, rot: null, top: 'flat', fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44' }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
@@ -70,13 +70,14 @@ const TOOL_ICONS = {
   select: '<path class="s" d="M6 3.5v15l4-3.6 2.6 5.6 2.4-1.1-2.6-5.5H18z"/>',
   paint: '<path d="m11 3 8 8-7.5 7.5a1.5 1.5 0 0 1-2.1 0L3.9 13a1.5 1.5 0 0 1 0-2.1z"/><path class="s" d="M3.6 12h14.4l-6.8 6.6a1.4 1.4 0 0 1-1.6 0z"/><path class="s" d="M20.5 14.5s1.7 2.6 1.7 3.8a1.7 1.7 0 0 1-3.4 0c0-1.200 1.700-3.800 1.700-3.800z"/>',
   area: '<path d="M11 18.500 6 20 3.500 7.500 15 3.500l3 5" stroke-dasharray="2.800 2.300"/><g class="s"><circle cx="6" cy="20" r="1.600"/><circle cx="3.500" cy="7.500" r="1.600"/><circle cx="15" cy="3.500" r="1.600"/></g><g transform="translate(9.200 8.800) scale(.64)" stroke-width="2.400"><path d="m11 3 8 8-7.500 7.500a1.500 1.500 0 0 1-2.100 0L3.900 13a1.500 1.500 0 0 1 0-2.100z"/><path class="s" d="M3.600 12h14.400l-6.800 6.600a1.400 1.400 0 0 1-1.600 0z"/><path class="s" d="M20.500 14.500s1.700 2.600 1.700 3.800a1.700 1.700 0 0 1-3.400 0c0-1.200 1.700-3.800 1.700-3.800z"/></g>',
+  shape: '<path d="M3.500 12.500h9v8h-9z"/><circle cx="16.500" cy="15.500" r="4.700"/><path d="M11 3l4.500 7h-9z"/>',
   arrow: '<path d="M4 19C5 11 10 8 18 7.500"/><path d="m14 3.500 5 4-4.500 4.500"/>',
   vert: '<path d="M12 17V4M7.500 8.500 12 4l4.500 4.500M5 20.500h14"/>',
   pin: '<path d="M12 21.500s7-6.300 7-11.500a7 7 0 0 0-14 0c0 5.200 7 11.500 7 11.500z"/><circle class="s" cx="12" cy="10" r="2.300"/>',
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המקום שבו היא תעמוד.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד, ואז לוחצים שתי נקודות לאורך הרחוב.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 function setTool(t) { tool = t; draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
@@ -140,14 +141,16 @@ function panel() {
     if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), ...paintPick('area', it.type, (v, live) => { if (live) { it.type = v; after('marks'); } else set('type', v); }), ...corners(it));
     if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...pinColors(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'text') k.push(...textOpts(it, () => after('marks'), true));
+    if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת' }[it.kind], ...k));
+    k.unshift(orderBar(it)); k.push(el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
   } else if (tool === 'paint') {
     out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
       ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
   } else if (tool === 'area') out.push(sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') out.push(sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
   else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
+  else if (tool === 'shape') { sized(); out.push(sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
   else if (tool === 'text') out.push(sec('טקסט על הקרקע', ...textOpts(txt, () => {})));
   else if (tool === 'scatter') out.push(sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
   else out.push(sec('סכימה', row('שם', el('input', { type: 'text', value: sc.name, onchange: e => { change(() => { sc.name = e.target.value; }, 'marks'); tabs(); } })), el('button', { className: 'ghost', textContent: 'מחיקת הסכימה', disabled: S.schemes.length < 2, onclick: () => { change(() => { S.schemes.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); }); tabs(); panel(); } })));
@@ -188,14 +191,26 @@ function corners(it) {
 function setCorner(it, list, sharp) { if (it.straight) { it.pts.forEach(p => { p[3] = 1; }); delete it.straight; } list.forEach(i => { it.pts[i][3] = sharp ? 1 : 2; }); }
 const least = it => ({ area: 3, scatter: 1, pin: 1 })[it.kind] || 2, canAdd = it => ['arrow', 'area', 'scatter'].includes(it.kind) && !it.vertical;
 function dropPoint(i) {
-  const it = item(sel); if (!it) return; if (!canAdd(it) || it.pts.length <= least(it)) return note(`צריך לפחות ${least(it)} נקודות. למחיקת הכול: בחירה מחדש ו־Delete`, true);
+  const it = item(sel); if (!it) return; if (it.pts.length === 1) return remove(); if (!canAdd(it) || it.pts.length <= least(it)) return note(`צריך לפחות ${least(it)} נקודות. למחיקת הכול: בחירה מחדש ו־Delete`, true);
   change(() => it.pts.splice(i, 1), 'marks'); point = Math.min(i, it.pts.length - 1); panel(); overlay();
 }
 const surf = () => check('כל נקודה נצמדת למשטח שמתחתיה', surface, v => { surface = v; });
 function pinColors(o, set, live) {
-  const c = iconColors(o, S.style.pin === 'solid'), one = (name, k, no, off) => [swatch(k, name, c[k], v => { o[k] = v; if (o[no]) { delete o[no]; $(`[data-none=${k}]`).setAttribute('aria-pressed', 'false'); } live(); }),
+  return fillLine(iconColors(o, S.style.pin === 'solid'), o, set, live);
+}
+function fillLine(c, o, set, live) {
+  const one = (name, k, no, off) => [swatch(k, name, c[k], v => { o[k] = v; if (o[no]) { delete o[no]; $(`[data-none=${k}]`).setAttribute('aria-pressed', 'false'); } live(); }),
     el('button', { className: 'swatch', innerHTML: SWATCH[no], 'data-tip': off, 'aria-label': off, 'data-none': k, 'aria-pressed': !!o[no], onclick: () => { set(() => { if (o[no]) delete o[no]; else o[no] = true; }); $(`[data-none=${k}]`).focus(); } })];
   return [el('div', { className: 'paint' }, ...one('צבע המילוי', 'fill', 'noFill', 'מילוי שקוף'), el('i'), ...one('צבע קו המתאר', 'line', 'noLine', 'קו מתאר שקוף'))];
+}
+// New shapes start at a size that suits the view.
+const sized = () => { if (!shapeNew.w) { const u = Math.max(1, Math.round(R.unit * 10)); Object.assign(shapeNew, { w: u, d: u, h: Math.max(1, Math.round(u * .7)) }); } };
+function shapeOpts(o, set, live) {
+  const big = Math.max(o.w, o.d, o.h, Math.ceil(R.unit * 60)), bar = (name, k, a = .5, b = big, d = .5) => row(name, range(o[k] || 0, a, b, d, v => { o[k] = v; live(); }));
+  const pic = p => `<svg viewBox="-.62 -.62 1.24 1.24" aria-hidden="true"><path d="M${p.map(([x, y]) => x.toFixed(3) + ' ' + (-y).toFixed(3)).join('L')}Z"/></svg>`;
+  return [el('div', { className: 'icons shapes' }, ...Object.entries(SHAPES).map(([k, [name, p]]) => el('button', { innerHTML: pic(p), 'data-tip': name, 'aria-label': name, 'aria-pressed': k === o.shape, onclick: () => set(() => { o.shape = k; }) }))),
+    seg({ flat: 'דו־ממד', solid: 'תלת־ממד' }, o.solid ? 'solid' : 'flat', v => set(() => { o.solid = v === 'solid'; delete o.z; })), ...(o.solid ? [row('חלק עליון', seg(TOPS, o.top, v => set(() => { o.top = v; })))] : []),
+    bar('רוחב', 'w'), bar('אורך', 'd'), ...(o.solid ? [bar('גובה', 'h')] : []), bar('סיבוב', 'rot', 0, 360, 1), ...fillLine(o, o, set, live), ...(o.noLine ? [] : [bar('עובי המתאר', 'lw', .5, 6, .1)])];
 }
 const icons = (cur, fn) => el('div', { className: 'icons' }, ...Object.keys(ICONS).map(k => { const c = el('canvas', { width: 80, height: 80 }); drawIcon(c.getContext('2d'), k, { fill: '#ffffff', line: '#1f2a33', sign: '#1f2a33' }); return el('button', { title: ICONS[k][0], 'aria-label': ICONS[k][0], 'aria-pressed': k === cur, onclick: () => fn(k) }, c); }));
 const areaOf = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z; }, 0)) / 2;
@@ -211,7 +226,7 @@ function locate(x, y) {
   return R.onPlane(x, y, draft ? draft.pts[draft.pts.length - 1].y : model.min[1]);
 }
 function paintAt(x, y) {
-  const h = R.hit(x, y); if (!h) return;
+  const h = R.hit(x, y); if (!h) return S.style.groundOn ? note('כאן אין גוף מהמודל, רק משטח הקרקע. את הצבע שלו משנים תחת סגנון ← רקע', true) : undefined;
   const P = model.parts[h.part], own = scheme().paint; let k = P.key;
   if (P.alias) k = P.alias.find(a => own[a]) || P.key;
   if (level === 'top' && !P.alias) k = P.key.split('/')[0];
@@ -255,6 +270,7 @@ function down(e) {
   if (tool === 'paint') return paintAt(x, y);
   const p = locate(x, y); if (!p) return;
   if (tool === 'pin') return change(() => scheme().items.push({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] }), 'marks');
+  if (tool === 'shape') { sized(); return change(() => scheme().items.push({ id: uid(), kind: 'shape', ...shapeNew, rot: shapeNew.rot ?? R.bearing(x, y), pts: [R.toWorld(p)] }), 'marks'); }
   if (!draft) draft = { pts: [p] }; else if (p.distanceTo(draft.pts[draft.pts.length - 1]) > R.unit * .15) draft.pts.push(p);
   if ((tool === 'vert' || tool === 'text') && draft.pts.length === 2) return finish();
   overlay();

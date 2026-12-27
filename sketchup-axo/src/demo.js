@@ -21,9 +21,10 @@ function city(changed) {
   solid('roads', [[86, 104, -340, 340, .05], [-340, 340, -57, -44, .06], [-104, -90, -340, 340, .05]]);
   for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Y.length - 1; j++) {
     const x0 = X[i] + (X[i] === 84 ? 24 : 5), x1 = X[i + 1] - (X[i + 1] === -88 ? 18 : 4), y0 = Y[j] + (Y[j] === -45 ? 5 : 4), y1 = Y[j + 1] - (Y[j + 1] === -45 ? 16 : 4);
+    if (!(i === 3 && j === 4)) solid(`pave${i}-${j}`, [[x0 - 1, x1 + 1, y0 - 1, y1 + 1, .1]]); // every block has its pavement, as a group
     if (i === 4 && j === 4) {
       solid('proj/plinth', [[8, 56, -38, -14, 6]], true); solid('proj/tower', [[10, 32, -36, -17, changed ? 60 : 45, 6]], true); solid('proj/mid', [[34, 54, -36, -17, changed ? 21 : 30, 6]], true);
-      solid('proj/side', [[62, 80, -38, 4, 15]], true); solid('proj/public', [[8, 40, 8, 24, 10]], true); solid('proj/yard', [[8, 60, -12, 6, .04]]); continue;
+      solid('proj/side', [[62, 80, -38, 4, 15]], true); solid('proj/public', [[8, 40, 8, 24, 10]], true); solid('proj/yard', [[8, 60, -12, 6, .19]]); continue;
     }
     if (i === 3 && j === 4) { solid('park', [[x0, x1, y0, y1, .04]]); continue; }
     const base = 9 + r() * 10, dep = 11 + r() * 4;

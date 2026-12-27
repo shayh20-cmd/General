@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 const V = (x, y, z) => new T.Vector3(x, y, z);
 
 // Straight segments, addressed by arc length like a three.js curve.
@@ -107,4 +108,34 @@ export function drawIcon(c, kind, { fill, line, sign }) {
   c.save(); c.translate(c.canvas.width / 2, c.canvas.height / 2); c.scale(c.canvas.width / 128, c.canvas.width / 128);
   c.beginPath(); c.arc(0, 0, 57, 0, 7); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.lineWidth = 4; c.strokeStyle = line; c.stroke(); }
   c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; ICONS[kind][1](c); c.restore();
+}
+
+// Simple shapes: outlines one unit wide, counter-clockwise, star-shaped around the middle.
+const ngon = (n, a = 0) => Array.from({ length: n }, (_, i) => [Math.cos(a + i * 2 * Math.PI / n) / 2, Math.sin(a + i * 2 * Math.PI / n) / 2]);
+export const SHAPES = {
+  rect: ['מלבן', [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]],
+  circle: ['עיגול', ngon(72)],
+  tri: ['משולש', [[-.5, -.433], [.5, -.433], [0, .433]]],
+  hex: ['משושה', ngon(6)],
+  half: ['חצי עיגול', Array.from({ length: 37 }, (_, i) => [Math.cos(i * Math.PI / 36) / 2, Math.sin(i * Math.PI / 36) / 2 - .2])],
+  cross: ['פלוס', [[-.17, -.5], [.17, -.5], [.17, -.17], [.5, -.17], [.5, .17], [.17, .17], [.17, .5], [-.17, .5], [-.17, .17], [-.5, .17], [-.5, -.17], [-.17, -.17]]],
+};
+export const TOPS = { flat: 'ישר', point: 'מחודד', dome: 'כיפה' };
+// Faces and outline of a shape standing at `c`. `eye(p)`: direction from the viewer to p, for the contour of round bodies.
+export function shapeGeometry(it, c, lift, eye) {
+  const a = (it.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), O = SHAPES[it.shape][1].map(([x, y]) => { x *= it.w; y *= it.d; return [x * cos - y * sin, x * sin + y * cos]; }), n = O.length;
+  const at = (i, k, h) => V(c.x + O[i % n][0] * k, c.y + h, c.z - O[i % n][1] * k), tri = T.ShapeUtils.triangulateShape(O.map(p => new T.Vector2(...p)), []), P = [], L = [], put = (A, ...q) => q.forEach(p => A.push(p.x, p.y, p.z));
+  const levels = !it.solid ? [[1, lift]] : it.top === 'point' ? [[1, 0], [0, it.h]] : it.top === 'dome' ? Array.from({ length: 13 }, (_, i) => [Math.cos(i * Math.PI / 24), Math.sin(i * Math.PI / 24) * it.h]) : [[1, 0], [1, it.h]];
+  const [topK, topH] = levels[levels.length - 1];
+  if (topK > .01) for (const t of tri) put(P, ...t.map(i => at(i, topK, topH)));
+  for (let i = 0; i < n; i++) { put(L, at(i, 1, levels[0][1]), at(i + 1, 1, levels[0][1])); if (it.solid && topK > .01) put(L, at(i, topK, topH), at(i + 1, topK, topH)); }
+  if (it.solid) {
+    const seen = []; // which wall panels face the viewer
+    for (let l = 0; l < levels.length - 1; l++) { const [k0, h0] = levels[l], [k1, h1] = levels[l + 1]; seen.push(O.map((_, i) => { const A = at(i, k0, h0), B = at(i + 1, k0, h0), C1 = at(i + 1, k1, h1), D = at(i, k1, h1); put(P, A, B, D); if (k1 > .01) put(P, B, C1, D); const m = B.clone().sub(A).cross(D.clone().sub(A)); return m.dot(eye(A)) < 0; })); }
+    for (let i = 0; i < n; i++) {
+      const p = O[(i + n - 1) % n], q = O[i], r = O[(i + 1) % n], u = [q[0] - p[0], q[1] - p[1]], v = [r[0] - q[0], r[1] - q[1]], corner = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) > .4;
+      seen.forEach((s, l) => { if (corner || s[i] !== s[(i + n - 1) % n]) put(L, at(i, ...levels[l]), at(i, ...levels[l + 1])); if (l && s[i] !== seen[l - 1][i]) put(L, at(i, ...levels[l]), at(i + 1, ...levels[l])); });
+    }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); return { body: toCreasedNormals(g, .5), lines: L };
 }
