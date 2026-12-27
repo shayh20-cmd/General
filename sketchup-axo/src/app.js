@@ -25,9 +25,9 @@ window.AXO = {
 function setScene(d) {
   const first = !S;
   try { model = loadModel(d); } catch (e) { return AXO.error(e.message); }
-  R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; aimed = null;
+  const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
-  layerList = modelLayers(model); if (first || 'state' in d || !scheme().cam) free = d.cam;
+  layerList = modelLayers(model); if (fresh) free = d.cam; else if (scheme().cam || S.cam) look(seen); // a new model does not turn a view that has a saved angle
   draft = sel = null; busy(''); aim(); fit(); all();
   const lost = orphans();
   if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
@@ -37,24 +37,35 @@ function setScene(d) {
 let redraw = 0;
 function setView(c) {
   if (S.style.sketch) { clearTimeout(redraw); redraw = setTimeout(() => R.buildBase(S), 200); } // strokes lie in the plane of the picture
-  const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null; if (!scheme().cam) free = c;
+  const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null;
   if (waiting) { const s = S.schemes.find(q => q.id === waiting); waiting = null; if (s) keepAngle(s, c); }
   drift();
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('הזווית עודכנה');
 }
-// ---------- angles: a view either has its own (scheme.cam) or takes the shared one, the last seen outside such views
+// ---------- angles: a view either has its own (scheme.cam) or takes the shared one: S.cam once it was set, till then the angle the model opened in.
+// Turning the picture changes neither; it is kept only by saving.
 let free, page, aimed = null, waiting = null;
 const angle = c => ({ eye: c.eye, target: c.target, up: c.up, persp: !!c.persp, ...(c.persp ? { fov: c.fov } : { height: c.height }) });
 const sameAngle = (a, b) => { const f = c => [...c.eye, ...c.target, ...c.up, c.persp ? -c.fov : c.height]; const p = f(a), q = f(b); return !!a.persp === !!b.persp && p.every((v, i) => Math.abs(v - q[i]) < 1e-3 * Math.max(1, Math.abs(v) * 1e-3)); };
-const angleOf = s => s.cam || free, drifted = () => !!scheme().cam && !sameAngle(scheme().cam, R.camData);
+const angleOf = s => s.cam || S.cam || free, drifted = () => !!R.camData && !sameAngle(angleOf(scheme()), R.camData);
 const look = c => R.setCamera({ ...angle(c), ...page }); // every view keeps the proportions of the page
 // Turns to the angle of the view when the view or its saved angle changed; otherwise the picture stays as the user turned it.
 function aim() {
-  const s = scheme(), key = s.id + JSON.stringify(s.cam || 0); if (key === aimed) return false; aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
+  const s = scheme(), key = s.id + JSON.stringify(s.cam || S.cam || 0); if (key === aimed) return false; aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
 let wasDrift = '';
-function drift() { const on = drifted(); $('#drift').hidden = !on; const now = scheme().id + on; if (now !== wasDrift) { wasDrift = now; if (isOpen('views')) panel(); } }
+function drift() { const on = drifted(); camBar(on); const now = scheme().id + on; if (now !== wasDrift) { wasDrift = now; if (isOpen('views')) panel(); } }
+function camBar(on) {
+  const s = scheme(), n = s.name || 'ללא שם', b = $('#cam-view'); b.lastElementChild.textContent = n; b.title = on ? 'חזרה לזווית השמורה' : 'זו הזווית השמורה'; b.setAttribute('aria-label', `${n}, חזרה לזווית השמורה`); $('#cam-save').hidden = !on;
+}
+// Another angle to look from. Choosing only turns the picture; saving keeps it in this view.
+function cameraMenu() {
+  if ($('#menu')) return closeMenu(); const s = scheme(), go = (c, n) => { look(c); call('follow_view', JSON.stringify(R.camData)); R.buildBase(S); R.buildMarks(S); draft = null; drift(); overlay(); note(drifted() ? `מוצגת ${n}. "שמירת הזווית" תקבע אותה במבט "${s.name}"` : 'זו הזווית השמורה של המבט הזה'); };
+  const acts = [['הזווית המשותפת', s.cam ? '' : 'שמורה כאן', () => go(S.cam || free, 'הזווית המשותפת')], ...S.schemes.filter(q => q.cam).map(q => [q.name || 'ללא שם', q === s ? 'שמורה כאן' : '', () => go(q.cam, `הזווית של "${q.name}"`)])];
+  if (drifted()) acts.push(['שמירה כזווית המשותפת', '', () => { const c = angle(R.camData); change(() => { S.cam = c; delete s.cam; }); drift(); panel(); note('הזווית נשמרה לכל המבטים שאין להם זווית משלהם'); }]);
+  const b = $('#cam').getBoundingClientRect(); showMenu('בחירת זווית', acts, b.left, b.bottom + 4);
+}
 function keepAngle(s, c) { change(() => { s.cam = angle(c); }); drift(); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }
 // In SketchUp the angle comes from the model window; in the browser it is what the picture shows.
 function updateAngle(s) { if (su && su.follow_view) keepAngle(s, R.camData); else { waiting = s.id; call('refresh_view'); } }
@@ -82,6 +93,7 @@ const note = (t, bad) => { const n = $('#note'); n.textContent = t; n.className 
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 
 function tabs() {
+  camBar(drifted());
   const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, onclick: () => { S.cur = i; sel = draft = null; all(); } })),
     el('button', { textContent: '+ מבט', className: 'ghost', onclick: () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [] }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); } }),
     el('button', { textContent: 'שכפול', className: 'ghost', onclick: () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => i.id = uid()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); } }));
@@ -308,7 +320,7 @@ function layers() {
   const views = S.schemes.map((s, i) => {
     const hide = s.hide || {}, k = s.id, flip = (key, what) => put(`${k}|${key}`, what, () => { s.hide = { ...s.hide }; if (s.hide[key]) delete s.hide[key]; else s.hide[key] = true; }), out = [];
     if (treeOpen.has(k)) {
-      const ak = k + '|angle', state = !s.cam ? 'משותפת' : i === S.cur && drifted() ? 'שונתה' : 'שמורה', others = S.schemes.filter(q => q !== s);
+      const ak = k + '|angle', state = i === S.cur && drifted() ? 'שונתה' : s.cam ? 'שמורה' : 'משותפת', others = S.schemes.filter(q => q !== s);
       out.push(el('div', { className: 'leaf' }, caret(ak, 'זווית'), el('button', { className: 'layer', innerHTML: CAM, 'data-k': ak, 'aria-label': 'זווית', onclick: () => { treeOpen.has(ak) ? treeOpen.delete(ak) : treeOpen.add(ak); again(ak); } }, el('span', { textContent: 'זווית' }), el('small', { textContent: state }))));
       if (treeOpen.has(ak)) out.push(el('div', { className: 'angle' },
         el('button', { textContent: su && !su.follow_view ? 'עדכון לזווית מסקצ\'אפ' : 'עדכון לזווית שעל המסך', onclick: () => updateAngle(s) }),
@@ -356,12 +368,14 @@ function openMenu(e) {
   if (clip) acts.push(['הדבקה', 'Ctrl+V', paste]);
   if (it && point !== null && it.pts.length > least(it) && canAdd(it)) { const i = point; acts.push(['מחיקת הנקודה', '', () => dropPoint(i)]); }
   if (it) acts.push(['מחיקה', point === null ? 'Delete' : '', () => { remove(); overlay(); }]);
-  if (!acts.length) return;
-  const m = el('div', { id: 'menu', role: 'menu', 'aria-label': it ? itemName(it) : 'הדבקה', onkeydown: q => {
+  if (acts.length) showMenu(it ? itemName(it) : 'הדבקה', acts, e.clientX, e.clientY);
+}
+function showMenu(label, acts, x, y) {
+  const m = el('div', { id: 'menu', role: 'menu', 'aria-label': label, onkeydown: q => {
     const all = [...m.children], k = all.indexOf(document.activeElement), to = { ArrowDown: (k + 1) % all.length, ArrowUp: (k - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[q.key];
     if (to !== undefined) { q.preventDefault(); q.stopPropagation(); all[to].focus(); } else if (q.key === 'Escape' || q.key === 'Tab') { q.preventDefault(); q.stopPropagation(); closeMenu(); } else if (!/^(Enter| |Control|Meta|Shift|Alt)$/.test(q.key)) closeMenu();
   }, oncontextmenu: q => q.preventDefault() }, ...acts.map(([t, key, fn]) => el('button', { role: 'menuitem', className: t === 'מחיקה' ? 'danger' : '', onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }), el('kbd', { textContent: key }))));
-  document.body.append(m); m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - m.offsetHeight - 4)) + 'px'; m.firstChild.focus({ preventScroll: true });
+  document.body.append(m); m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 4)) + 'px'; m.firstChild.focus({ preventScroll: true });
 }
 // A right drag turns the view, so the menu opens only for a click that stayed in place. Some systems ask for the menu on press, others on release.
 let press = null;
@@ -371,7 +385,7 @@ function rightButton(o) {
   o.addEventListener('pointerup', e => { if (!press || e.button !== 2) return; press.down = false; if (press.asked && !press.moved) openMenu(e); });
   o.addEventListener('pointercancel', () => { press = null; });
   o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
-  addEventListener('pointerdown', e => { if (!e.target.closest('#menu')) closeMenu(); }, true); addEventListener('wheel', closeMenu, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
+  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more')) closeMenu(); }, true); addEventListener('wheel', closeMenu, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
 }
 const clipBar = () => el('div', { className: 'pair' }, el('button', { textContent: 'העתקה', title: 'Ctrl+C', onclick: () => { copy(); panel(); } }), el('button', { textContent: 'הדבקה', title: 'Ctrl+V', disabled: !clip, onclick: paste }));
 // A copy of the selected element in another view, at the same place.
@@ -541,7 +555,7 @@ function start() {
     if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
     if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') point !== null ? dropPoint(point) : remove();
   });
-  $('#drift-save').onclick = () => updateAngle(scheme()); $('#drift-back').onclick = backToAngle;
+  $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true);
