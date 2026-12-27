@@ -9,7 +9,7 @@ const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
-let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layersOn = false, layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', stand: false, stem: true, w: 0, d: 0, fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
+let level = 'part', brush = 'type', fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', stand: false, stem: true, w: 0, d: 0, fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44', bg: '#ffffff', plate: false, stand: false, stem: true }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
@@ -54,7 +54,7 @@ function aim() {
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
 let wasDrift = '';
-function drift() { const on = drifted(); $('#drift').hidden = !on; const now = scheme().id + on; if (now !== wasDrift) { wasDrift = now; if (layersOn) panel(); } }
+function drift() { const on = drifted(); $('#drift').hidden = !on; const now = scheme().id + on; if (now !== wasDrift) { wasDrift = now; if (isOpen('views')) panel(); } }
 function keepAngle(s, c) { change(() => { s.cam = angle(c); }); drift(); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }
 // In SketchUp the angle comes from the model window; in the browser it is what the picture shows.
 function updateAngle(s) { if (su && su.follow_view) keepAngle(s, R.camData); else { waiting = s.id; call('refresh_view'); } }
@@ -99,7 +99,7 @@ const TOOL_ICONS = {
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
 const TOOLS = { select: ['בחירה', 'לחיצה בוחרת, גרירה מזיזה · בנקודה: לחיצה כפולה חד/מעוגל, קליק ימני מוחק'], paint: ['צביעת גוף/משטח', 'לחיצה על גוף או משטח צובעת אותו בצבע שנבחר.'], area: ['צביעת פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
-function setTool(t) { tool = t; draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
+function setTool(t) { tool = t; if (t === 'paint') { lent = lent || !isOpen('paint'); reveal('paint'); } else { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; if (t !== 'select') reveal('item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; panel(); overlay(); }
 
 // ---------- side panel
 const row = (label, ...c) => el('label', { className: 'row' }, el('span', { textContent: label }), ...c);
@@ -151,11 +151,47 @@ function fillTypes(cur, pick) {
   return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })), check('במקרא', !t.hide, v => change(() => { t.hide = !v; }, 'marks')))])),
     el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); } })];
 }
-const sec = (t, ...k) => el('section', {}, el('h2', { textContent: t }), ...k);
+const sec = (t, ...k) => ({ t, k });
+// ---------- the parts of the panel: which are shown, which are folded, and in what order. Kept on this computer, for every model.
+const PARTS = { views: 'מבטים ושכבות', item: 'אלמנט', paint: 'צביעה', style: 'סגנון' }, ALL_PARTS = Object.keys(PARTS), PARTS_KEY = 'axo-panel-v1';
+let parts = { order: ALL_PARTS, gone: {}, shut: { views: true, paint: true } }, filterOn = false, lent = false; // `lent`: the brush opened the paint part, so it folds again with it
+try { const q = JSON.parse(localStorage.getItem(PARTS_KEY)); if (q) parts = { order: [...q.order.filter(k => PARTS[k]), ...ALL_PARTS.filter(k => !q.order.includes(k))], gone: q.gone || {}, shut: q.shut || {} }; } catch (e) { /* first run, or no storage */ }
+const keepParts = () => { try { localStorage.setItem(PARTS_KEY, JSON.stringify(parts)); } catch (e) { /* no storage */ } };
+const isOpen = k => !parts.gone[k] && !parts.shut[k];
+function reveal(k) { if (isOpen(k)) return; if (parts.gone[k]) note(`"${PARTS[k]}" הוחזר לפאנל`); delete parts.gone[k]; delete parts.shut[k]; keepParts(); }
+function fold(k) { if (k === 'paint') lent = false; if (parts.shut[k]) delete parts.shut[k]; else parts.shut[k] = true; keepParts(); panel(); }
+const moved = order => { parts.order = order; keepParts(); panel(); };
+// Dragging folds everything to its title, so the whole order is in view; the titles change places under the pointer.
+function dragPart(e, k) {
+  if (e.button) return; e.preventDefault(); const y0 = e.clientY, box = $('#panel'); let order = [...parts.order], on = false, step = 1, from = 0, list;
+  const go = q => {
+    if (!on) { if (Math.abs(q.clientY - y0) < 4) return; on = true; box.classList.add('sorting'); list = [...box.querySelectorAll('section')].map(s => s.dataset.part); from = list.indexOf(k); box.querySelector(`[data-part="${k}"]`).classList.add('held'); step = box.querySelector('section').offsetHeight; }
+    const to = Math.max(0, Math.min(list.length - 1, from + Math.round((q.clientY - y0) / step))), now = list.filter(v => v !== k); now.splice(to, 0, k);
+    now.forEach((v, i) => { box.querySelector(`[data-part="${v}"]`).style.order = i + 1; });
+    // Hidden parts keep their place in the full order.
+    let i = 0; order = parts.order.map(v => (list.includes(v) ? now[i++] : v));
+  };
+  const end = q => { removeEventListener('pointermove', go); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc, true); box.classList.remove('sorting'); if (!on) return; if (q.type === 'pointerup') moved(order); else panel(); };
+  const esc = q => { if (q.key === 'Escape') { q.preventDefault(); q.stopPropagation(); end(q); } };
+  addEventListener('pointermove', go); addEventListener('pointerup', end); addEventListener('pointercancel', end); addEventListener('keydown', esc, true);
+}
+function shiftPart(k, d) { const shown = parts.order.filter(v => !parts.gone[v]), other = shown[shown.indexOf(k) + d]; if (!other) return; moved(parts.order.map(v => (v === k ? other : v === other ? k : v))); $(`[data-part="${k}"] .grab`).focus(); }
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>', GRAB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>', FUNNEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.200 7.500V19l-3.600-2v-4.500z"/></svg>';
+function partView(key, { t, k }) {
+  const on = isOpen(key);
+  return el('section', { 'data-part': key }, el('div', { className: 'head', onclick: e => { if (!e.target.closest('.grab')) fold(key); } },
+    el('button', { className: 'fold', innerHTML: CHEVRON, title: on ? 'סגירה' : 'פתיחה', 'aria-label': PARTS[key], 'aria-expanded': String(on), onclick: e => { e.stopPropagation(); fold(key); $(`[data-part="${key}"] .fold`).focus(); } }), el('h2', { textContent: t }),
+    el('button', { className: 'grab', innerHTML: GRAB, title: 'גרירה לשינוי הסדר', 'aria-label': `שינוי המיקום של ${PARTS[key]}, חצים למעלה ולמטה`, onpointerdown: e => dragPart(e, key), onkeydown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); shiftPart(key, e.key === 'ArrowUp' ? -1 : 1); } } })), ...(on ? [el('div', { className: 'body' }, ...k)] : []));
+}
+function filterBar() {
+  const n = ALL_PARTS.filter(k => !parts.gone[k]).length;
+  return el('div', { className: 'filter' }, el('button', { id: 'filter', innerHTML: FUNNEL + `<span>סינון${n < ALL_PARTS.length ? ` (${n} מתוך ${ALL_PARTS.length})` : ''}</span>`, title: 'אילו חלקים יופיעו בפאנל', 'aria-expanded': String(filterOn), onclick: () => { filterOn = !filterOn; panel(); $('#filter').focus(); } }),
+    ...(filterOn ? [el('div', { className: 'choices', role: 'group', 'aria-label': 'מה להציג בפאנל' }, ...parts.order.map(k => check(PARTS[k], !parts.gone[k], v => { if (v) { delete parts.gone[k]; delete parts.shut[k]; } else parts.gone[k] = true; keepParts(); panel(); })))] : []));
+}
 function panel() {
   document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];
-  const st = S.style, out = [], it = sel && item(sel), sc = scheme();
-  if (layersOn) out.push(layers());
+  const st = S.style, have = {}, it = sel && item(sel), sc = scheme();
+  $('#layers').setAttribute('aria-pressed', isOpen('views')); if (isOpen('views')) have.views = layers();
   if (it) {
     const set = (k, v, w = 'marks') => { change(() => { it[k] = v; }, w); panel(); };
     const k = [];
@@ -165,19 +201,23 @@ function panel() {
     if (it.kind === 'text') k.push(...textOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'shape') k.push(...shapeOpts(it, fn => { change(fn, 'marks'); panel(); }, () => after('marks')));
     if (it.kind === 'scatter') k.push(...plantOpts(it, () => after('marks')));
-    k.unshift(orderBar(it)); k.push(clipBar(), ...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); out.push(sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
-  } else if (tool === 'paint') {
-    out.push(sec('מה צובעים', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, v => { level = v; panel(); }), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, v => { brush = v; panel(); }),
-      ...(brush === 'type' ? paintPick('base', plain || fill, takePaint) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') })));
-  } else if (tool === 'area') out.push(sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
-  else if (tool === 'arrow' || tool === 'vert') out.push(sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
-  else if (tool === 'pin') out.push(sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
-  else if (tool === 'shape') { sized(); out.push(sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
-  else if (tool === 'text') out.push(sec('טקסט', ...textOpts(txt, fn => { fn(); draft = null; panel(); overlay(); }, () => {})));
-  else if (tool === 'scatter') out.push(sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
-  if (!it && clip && tool === 'select') out.push(sec('הדבקה', el('button', { textContent: `הדבקת "${itemName(clip.it)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })));
+    k.unshift(orderBar(it)); k.push(clipBar(), ...copyTo(it), el('button', { className: 'danger', textContent: 'מחיקה', onclick: remove })); have.item = (sec({ arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
+  }
+  const painting = () => {
+    const go = fn => v => { fn(v); if (tool === 'paint') panel(); else setTool('paint'); }; // touching it takes up the brush
+    return sec('צביעה', seg({ top: 'קבוצה שלמה', part: 'גוף', face: 'משטח' }, level, go(v => { level = v; })), seg({ type: 'צבע', x: 'שקוף', h: 'הסתרה', none: 'ניקוי' }, brush, go(v => { brush = v; })),
+      ...(brush === 'type' ? paintPick('base', plain || fill, (v, live) => { takePaint(v, true); if (!live) go(() => {})(); }) : []), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; if (!sc.paint[k].t) delete sc.paint[k]; } }, 'base') }));
+  };
+  if (isOpen('paint')) have.paint = painting();
+  if (it) { /* its own options, above */ } else if (tool === 'area') have.item = (sec('צבע הפוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
+  else if (tool === 'arrow' || tool === 'vert') have.item = (sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
+  else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
+  else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
+  else if (tool === 'text') have.item = (sec('טקסט', ...textOpts(txt, fn => { fn(); draft = null; panel(); overlay(); }, () => {})));
+  else if (tool === 'scatter') have.item = (sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
+  else have.item = sec('אלמנט', el('p', { className: 'dim', textContent: 'לוחצים על אלמנט בתמונה, או בוחרים כלי מהסרגל.' }), ...(clip && tool === 'select' ? [el('button', { textContent: `הדבקת "${itemName(clip.it)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
-  out.push(sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
+  if (isOpen('style')) have.style = (sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
     s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {
@@ -189,7 +229,7 @@ function panel() {
     ...(open === 'ground' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'רקע' }, el('div', { className: 'paint' }, swatch('ground', 'צבע הרקע', st.ground, v => { st.ground = v; $('#ground').style.setProperty('--c', v); after('base'); })),
       check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks')))] : []),
   ));
-  $('#panel').replaceChildren(...out);
+  const top = $('#panel').scrollTop; $('#panel').replaceChildren(filterBar(), ...parts.order.filter(k => !parts.gone[k]).map(k => partView(k, have[k] || sec(PARTS[k])))); $('#panel').scrollTop = top;
 }
 const standOpts = (o, set, turn) => [seg({ lie: 'על המשטח', stand: 'מול הצופה' }, o.stand ? 'stand' : 'lie', v => { if ((v === 'stand') !== !!o.stand) set(() => { o.stand = v === 'stand'; if (o.id) turn(); delete o.z; }); }), ...(o.stand ? [check('קו שמחבר לקרקע', o.stem !== false, v => set(() => { o.stem = v; }))] : [])];
 function textOpts(o, set, live) {
@@ -241,7 +281,7 @@ function shapeOpts(o, set, live) {
     ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), ...fillLine(o, o, set, live), ...(o.noLine ? [] : [bar('עובי המתאר', 'lw', .5, 6, .1)])];
 }
 // A new element shows even when its layer was off.
-function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); if (layersOn) panel(); }
+function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); if (isOpen('views')) panel(); }
 // ---------- layers: what this diagram shows
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="s" cx="12" cy="12" r="2.800"/><path class="off" d="M4 20 20 4"/></svg>';
 // A tree: every view is a folder, with the layers of the model and what was drawn on it; drawn kinds open to single elements.
@@ -465,7 +505,7 @@ async function exportPng(multi) {
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
-  $('#tools').append(el('button', { id: 'layers', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="m12 3 9 4.700-9 4.700-9-4.700z"/><path d="m3 12.200 9 4.700 9-4.700M3 16.600l9 4.700 9-4.700"/></svg>', 'data-tip': 'שכבות', 'aria-label': 'שכבות', 'aria-pressed': 'false', onclick: () => { layersOn = !layersOn; $('#layers').setAttribute('aria-pressed', layersOn); panel(); $('#panel').scrollTop = 0; } }));
+  $('#tools').append(el('button', { id: 'layers', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="m12 3 9 4.700-9 4.700-9-4.700z"/><path d="m3 12.200 9 4.700 9-4.700M3 16.600l9 4.700 9-4.700"/></svg>', 'data-tip': 'שכבות', 'aria-label': 'שכבות', 'aria-pressed': 'false', onclick: () => { if (isOpen('views')) fold('views'); else { reveal('views'); panel(); $('[data-part=views]').scrollIntoView({ block: 'nearest' }); } } }));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; }); o.addEventListener('pointerleave', () => { hover = null; overlay(); });
   o.addEventListener('dblclick', () => finish()); o.addEventListener('contextmenu', e => { e.preventDefault(); if (draft) return finish(); const it = sel && item(sel), g = it && grip(it, ...at(e)); if (g && !g.add) dropPoint(g.i); });
   addEventListener('keydown', e => {

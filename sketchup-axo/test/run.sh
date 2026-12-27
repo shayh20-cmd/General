@@ -9,4 +9,5 @@ node test/city.js use & c=$!
 node test/layers.test.js & f=$!
 node test/edit.test.js & e=$!
 node test/views.test.js & g=$!
-wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
+node test/panel.test.js & h=$!
+wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
