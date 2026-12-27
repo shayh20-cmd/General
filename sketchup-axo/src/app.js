@@ -165,8 +165,8 @@ function panel() {
     ...(open === 'base' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'נפחים' }, el('div', { className: 'paint' }, swatch('base', 'צבע הנפחים', st.base, v => { st.base = v; $('#solids').style.setProperty('--c', v); after('base'); })),
       check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')))] : []),
     ...(open === 'ground' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'רקע' }, el('div', { className: 'paint' }, swatch('ground', 'צבע הרקע', st.ground, v => { st.ground = v; $('#ground').style.setProperty('--c', v); after('base'); })),
-      check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'))] : []),
-    check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks'))));
+      check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks')))] : []),
+  ));
   $('#panel').replaceChildren(...out);
 }
 const textOpts = (o, done, saved) => [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (saved) snap(); o.text = e.target.value; done(); } })), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; done(); })), el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; done(); }))];
