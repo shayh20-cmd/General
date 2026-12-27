@@ -90,11 +90,13 @@ function fit() {
 const note = (t, bad) => { const n = $('#note'); n.textContent = t; n.className = bad ? 'bad' : ''; };
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 
+const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [] }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
+const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => i.id = uid()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 function tabs() {
   camBar(drifted());
   const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, onclick: () => { S.cur = i; sel = draft = null; all(); } })),
-    el('button', { textContent: '+ מבט', className: 'ghost', onclick: () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [] }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); } }),
-    el('button', { textContent: 'שכפול', className: 'ghost', onclick: () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => i.id = uid()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); } }));
+    el('button', { textContent: '+ מבט', className: 'ghost', onclick: newView }),
+    el('button', { textContent: 'שכפול', className: 'ghost', onclick: copyView }));
 }
 
 const TOOL_ICONS = {
@@ -335,7 +337,9 @@ function layers() {
         el('button', { className: 'act', innerHTML: BIN, 'aria-label': 'מחיקת ' + s.name, title: S.schemes.length < 2 ? 'חייב להישאר מבט אחד' : 'מחיקה', disabled: S.schemes.length < 2, onclick: () => dropView(k) })])), ...out);
   });
   const sc = scheme(), any = Object.keys(sc.hide || {}).length || sc.items.some(q => q.off), tree = el('div', { className: 'tree', onscroll: e => { treeTop = e.target.scrollTop; } }, ...views); requestAnimationFrame(() => { tree.scrollTop = treeTop; });
-  return sec('מבטים ושכבות', tree, el('div', { className: 'pair' },
+  return sec('מבטים ושכבות', el('div', { className: 'pair views' },
+    el('button', { innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>מבט חדש</span>', title: 'מבט ריק, בלי צביעות ובלי אלמנטים', onclick: newView }),
+    el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${CLIP.copy[2]}</svg><span>שכפול מבט</span>`, title: `עותק של "${sc.name}", עם הצביעות, האלמנטים והזווית`, onclick: copyView })), tree, el('div', { className: 'pair' },
     el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; sc.items.forEach(q => { delete q.off; }); }) }),
     el('button', { textContent: 'החלה על כל המבטים', title: 'מעתיק את מצב השכבות של המבט הנוכחי', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...sc.hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} המבטים`); panel(); } })));
 }
