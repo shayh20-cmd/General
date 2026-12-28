@@ -73,7 +73,12 @@ export function scatter(it, pts) {
   const limb = (x, y, a, b, h, tilt) => new T.CylinderGeometry(a, b, h, 7).rotateX(tilt * 3).translate(x, y, 0);
   const parts = tree ? [[new T.CylinderGeometry(.022, .026, .5, 8).translate(0, .25, 0), false], [new T.SphereGeometry(.29, 22, 16).translate(0, .71, 0), true]]
     : [[limb(-.055, .24, .032, .024, .48, .05), true], [limb(.055, .24, .032, .024, .48, -.05), true], [new T.CylinderGeometry(.1, .068, .37, 10).scale(1, 1, .62).translate(0, .645, 0), true], [ball(0, .845, 0, .082).scale(1, 1, .62).translate(0, -.03, 0), true], [ball(0, .93, 0, .062), true], [limb(-.118, .64, .026, .02, .36, -.06), true], [limb(.118, .64, .026, .02, .36, .06), true]];
-  return parts.map(([g, own]) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; return m; });
+  const walk = !tree && walkway(path, pts[0], r, out, n); return parts.map(([g, own], j) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; if (!j && walk) m.userData.walk = walk; return m; });
+}
+// Where people go in the film: along their line; one alone goes straight ahead through its place.
+function walkway(path, c, r, out, n) {
+  if (!path) { const a = r() * 6.28, d = V(Math.sin(a) * 6, 0, Math.cos(a) * 6); path = polyline([c.clone().sub(d), c.clone().add(d)]); }
+  const len = path.getLength(), at = out.map((_, i) => (n ? i / n * len : len / 2)); return { path, at, off: out.map((x, i) => V().setFromMatrixPosition(x).sub(path.getPointAt(at[i] / len))) };
 }
 
 // Lettering centred on `c` in the plane [x, y, n], with a coloured plate behind it when asked for. Returns the meshes, back to front.

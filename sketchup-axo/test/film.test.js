@@ -16,7 +16,7 @@ async function main() {
   await p.waitForFunction(() => AXO.debug.R.n >= 3); const still = await p.evaluate(() => AXO.debug.R.cv.toDataURL()), was = await S();
   // The film: a separate screen, one step for each view; what all views share does not move.
   await film(p); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#over')).pointerEvents), 'none'); for (const q of ['#tools', '#bar', '#one']) assert(!await p.isVisible(q), q); assert.equal(await p.locator('.step').count(), 4);
-  assert.deepEqual(await has(p, 0), ['vol', 'paint']); assert.deepEqual(await has(p, 1), ['size', 'paint']); assert.deepEqual(await has(p, 2), ['size', 'paint', 'arrow', 'sign']); assert.deepEqual(await has(p, 3), ['out', 'paint', 'plant', 'sign', 'line']); 
+  assert.deepEqual(await has(p, 0), ['vol', 'paint', 'man']); assert.deepEqual(await has(p, 1), ['size', 'paint', 'man']); assert.deepEqual(await has(p, 2), ['size', 'paint', 'arrow', 'man', 'sign']); assert.deepEqual(await has(p, 3), ['out', 'paint', 'plant', 'man', 'sign', 'line']); 
   await seek(p, 0); assert(grey(await color(p, 14, -30, 45))); await seek(p, 3.95); assert(red(await color(p, 20, -26, 45)), 'risen and painted'); await p.screenshot({ path: out + '/film.png' });
   await seek(p, 1.4); assert(grey(await color(p, 20, -26, 45)), 'first the volume, then the colour');
   await seek(p, 7.95); assert(red(await color(p, 20, -26, 84)), 'orange roof at its new height');
@@ -36,7 +36,7 @@ async function main() {
 async function odd() {
   const { b, p, errs } = await open();
   await p.evaluate(() => { const { S, R } = AXO.debug, [a, c, d] = S.schemes; a.paint = { 'proj/tower': { t: 'com', k: .4 }, 'proj/mid': { t: 'tx:brick:#7a3a22:#e8d8c4:3' } }; c.paint = { 'proj/tower': { t: 'res' }, 'proj/mid': { m: 'x', t: 'off' }, 'proj/side': { m: 'h' }, park: { m: 'h' } }; d.paint = { 'proj/tower': { t: '#3366cc', k: .5 } }; d.hide = { 'm:כבישים': true }; d.items.push({ id: 'q', kind: 'area', type: 'grn', pts: [[-60, -40, .1], [-30, -30, .1], [-40, 10, .1]] }, { id: 'w', kind: 'shape', shape: 'rect', w: 20, d: 20, fill: '#f2b26b', line: '#1f2a33', lw: 1, pts: [[-60, 30, .1]] }); S.style.sketch = .6; S.style.sil = 3; S.cut = { 'proj/side': [0, 1, 2] }; R.buildBase(S); });
-  await p.click('#persp'); await film(p); assert.deepEqual(await has(p, 1), ['out', 'size', 'paint']); assert((await has(p, 2)).includes('area')); for (const t of [1, 4.5, 6, 7.9, 9, 10.5, 15.8]) await seek(p, t); await p.screenshot({ path: out + '/film-odd.png' });
+  await p.click('#persp'); await film(p); assert.deepEqual(await has(p, 1), ['out', 'size', 'paint', 'man']); assert((await has(p, 2)).includes('area')); for (const t of [1, 4.5, 6, 7.9, 9, 10.5, 15.8]) await seek(p, t); await p.screenshot({ path: out + '/film-odd.png' });
   await p.click('#still-mode'); await p.evaluate(() => { // two loose boxes, one view, nothing painted
     const P = [], F = [], E = [], fp = []; let id = 1; for (const [x, y, h] of [[0, 0, 400], [900, 0, 700]]) { const w = 500, c = [[x, y], [x + w, y], [x + w, y + w], [x, y + w]], q = (...v) => { [0, 1, 2, 0, 2, 3].forEach(i => P.push(...v[i])); F.push(fp.length, fp.length); fp.push(id++); }; q(...c.map(v => [...v, h])); c.forEach((a, i) => { const b = c[(i + 1) % 4]; q([...a, 0], [...b, 0], [...b, h], [...a, h]); E.push(...a, 0, ...a, h, ...a, h, ...b, h, ...a, 0, ...b, 0); }); }
     const b64 = a => btoa(String.fromCharCode(...new Uint8Array(a.buffer))), cam = { eye: [-3000, -4000, 4000], target: [700, 250, 200], up: [0, 0, 1], persp: false, fov: 35, height: 2500, w: 1500, h: 1000 };
@@ -51,7 +51,7 @@ async function odd() {
 // The library: an effect for a layer, for one thing in it, for all steps, and a style for the whole film.
 async function library() {
   const { b, p, errs } = await open(3), fx = i => p.evaluate(i => (AXO.debug.S.schemes[i].vid || {}).fx, i), idle = () => p.waitForFunction(() => !AXO.debug.film.debug.playing, null, { timeout: 40000 }), T = () => p.evaluate(() => AXO.debug.film.debug.T), on = () => p.locator('.lib [aria-pressed=true]').getAttribute('data-fx');
-  await film(p); assert.equal(await p.textContent('.which'), 'נפחים'); assert.equal(await p.locator('.lib button').count(), 8); assert.equal(await on(), 'rise');
+  await film(p); assert.equal(await p.textContent('.which'), 'נפחים'); assert.equal(await p.locator('.lib button').count(), 11); assert.equal(await on(), 'rise');
   // Choosing shows it at once, only in this step.
   await p.evaluate(() => { window.was = AXO.debug.film.debug.clips; }); await p.click('.lib [data-fx=fade]'); assert(await p.evaluate(() => AXO.debug.film.debug.playing)); assert(await p.evaluate(() => window.was === AXO.debug.film.debug.clips), 'nothing is built again'); assert.deepEqual(await fx(0), { vol: 'fade' }); assert.equal(await fx(1), undefined); await p.click('#film .play'); await idle();
   // One volume of a layer: opened, named as in the model, pointed at, given its own effect and its own time.
@@ -75,7 +75,30 @@ async function fade() {
 async function styles() {
   const { b, p, errs } = await open(3); await film(p);
   // Every effect of every layer draws without a fault, also in the other styles.
-  for (const s of ['draw', 'land', 'calm']) { await p.evaluate(s => { AXO.debug.S.video = { ...AXO.debug.S.video, style: s }; AXO.debug.R.max = AXO.debug.R.samples = 3; }, s); for (const t of [1.2, 3, 5.5, 9.8, 12.4, 14.4, 15.5]) await seek(p, t); }
+  for (const s of ['draw', 'land', 'stack', 'calm']) { await p.evaluate(s => { AXO.debug.S.video = { ...AXO.debug.S.video, style: s }; AXO.debug.R.max = AXO.debug.R.samples = 3; }, s); for (const t of [1.2, 3, 5.5, 9.8, 12.4, 14.4, 15.5]) await seek(p, t); }
   await p.waitForTimeout(100); await p.click('#still-mode'); assert.equal(await p.locator('#over .unit').count(), 0); assert.deepEqual(errs, []); await b.close();
 }
-({ odd, library, fade, styles }[process.argv[2]] || main)().then(() => console.log('film ok', process.argv[2] || '')).catch(e => { console.error(e); process.exit(1); });
+// Volumes in pieces, popcorn, people on their way.
+async function moves() {
+  const { b, p, errs } = await open(6); await film(p);
+  const set = (fx, t) => p.evaluate(([fx, t]) => { AXO.debug.S.schemes[0].vid = { fx, t: { vol: [0, .9], paint: [.95, .05] } }; AXO.debug.film.seek(t); }, [fx, t]).then(() => p.waitForFunction(() => AXO.debug.R.n >= AXO.debug.R.max)), shot = () => p.evaluate(() => { const c = document.createElement('canvas'), { R } = AXO.debug, g = c.getContext('2d'); c.width = 320; c.height = 200; g.drawImage(R.cv, 0, 0, 320, 200); return [...g.getImageData(0, 0, 320, 200).data]; }), diff = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
+  // While apart it looks different; in place it is the model again.
+  await set({ vol: 'rise', man: 'stand' }, 3.7); const whole = await shot(); for (const fx of ['cards', 'blocks', 'popcorn']) { await set({ vol: fx, man: 'stand' }, 1.8); assert(diff(await shot(), whole) > 400, fx + ' on the way'); await set({ vol: fx, man: 'stand' }, 3.7); const d = diff(await shot(), whole); assert(d < 60, `${fx} ends as the model: ${d}`); }
+  // People: they move in the picture's time, and stand where they are when told to; no jump between steps.
+  const at = () => p.evaluate(() => { const { film } = AXO.debug, c = film.debug.clips[Math.min(3, Math.floor(film.debug.T / 4))], o = c.marks.children.find(g => g.userData.it && g.userData.it.what === 'man').children[0]; return Array.from({ length: 12 }, (_, i) => [o.instanceMatrix.array[(i + 5) * 16 + 12], o.instanceMatrix.array[(i + 5) * 16 + 14]]); }), far = (a, b) => Math.max(...a.map((q, i) => Math.hypot(q[0] - b[i][0], q[1] - b[i][1])));
+  await p.evaluate(() => { AXO.debug.S.schemes[0].vid = {}; }); await seek(p, 1); const a = await at(); await seek(p, 2); const c = await at(); assert(far(a, c) > 1 && far(a, c) < 4, 'a walking pace'); await seek(p, 3.999); const d = await at(); await seek(p, 4.001); assert(far(d, await at()) < .1, 'no jump');
+  await p.click('.track:not(.sub) .nm:has-text("אנשים")'); await p.click('.lib [data-fx=stand]'); await p.evaluate(() => AXO.debug.film.pause()); await seek(p, 5); const e = await at(); await seek(p, 7); assert(far(e, await at()) < .01, 'standing');
+  assert.deepEqual(errs, []); await b.close();
+}
+// Outlines around what is chosen in the picture.
+async function rings() {
+  const { b, p, errs } = await open(3); await film(p); const list = i => p.evaluate(i => ((AXO.debug.S.schemes[i].vid || {}).rings || []).map(q => q.key), i), at = async (x, y, z) => { const o = await p.locator('#frame').boundingBox(), q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + o.x, q[1] + o.y]; }, still = () => p.evaluate(() => { AXO.debug.film.pause(); AXO.debug.R.max = AXO.debug.R.samples = 3; });
+  await seek(p, 5); await p.evaluate(() => { window.was = AXO.debug.film.debug.clips; }); await p.click('button:text-is("בחירת נפח או צורה בתמונה")'); const roof = await at(20, -26, 45); await p.mouse.move(...roof); assert.equal(await p.locator('#over .unit').count(), 1); await p.mouse.click(...roof); assert.deepEqual(await list(1), ['proj']); await still(); await p.mouse.click(...roof); assert.deepEqual(await list(1), ['proj/tower'], 'the same place goes one level in'); await still(); assert.equal(await p.evaluate(() => window.was === AXO.debug.film.debug.clips), true, 'nothing is built again');
+  await p.click('button:text-is("סיום הבחירה")'); await seek(p, 7.99); const dark = async () => { const [x, y] = await at(10, -36, 30); return p.evaluate(([x, y]) => { const { R } = AXO.debug, o = document.querySelector('#frame').getBoundingClientRect(), k = R.cv.width / R.W, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = R.cv.width; c.height = R.cv.height; g.drawImage(R.cv, 0, 0); const d = g.getImageData((x - o.x - 5) * k, (y - o.y) * k, 10 * k, 1).data; let m = 255; for (let i = 0; i < d.length; i += 4) m = Math.min(m, Math.max(d[i], d[i + 1], d[i + 2])); return m; }, [x, y]); };
+  assert(await dark() < 60, 'drawn'); await seek(p, 10); assert(await dark() < 60, 'stays in the next step'); await p.screenshot({ path: out + '/film-rings.png' }); await seek(p, 7); await p.click('.track .nm:has-text("המגדל") >> nth=-1'); await p.click('label:has-text("נשאר גם בשלבים הבאים")'); await seek(p, 10); assert(await dark() > 60, 'only in its own step');
+  // A shape: an arrow drawn in the third view. Then taking a line away.
+  await p.click('button:text-is("בחירת נפח או צורה בתמונה")'); await p.mouse.click(...await at(95, -60, .1)); const k = await list(2); assert.equal(k.length, 1); assert.equal(await p.evaluate(k => AXO.debug.S.schemes[2].items.find(i => i.id === k).kind, k[0]), 'arrow'); await still(); await p.click('button:text-is("סיום הבחירה")'); for (const f of ['run', 'flash', 'both']) { await p.click(`.lib [data-fx=${f}]`); await still(); await seek(p, 10.5); }
+  await p.click('button:text-is("הסרת הקו")'); assert.deepEqual(await list(2), []); await p.click('#undo'); assert.equal((await list(2)).length, 1);
+  await p.click('#still-mode'); await p.waitForTimeout(200); assert.deepEqual(errs, []); await b.close();
+}
+({ odd, library, fade, styles, moves, rings }[process.argv[2]] || main)().then(() => console.log('film ok', process.argv[2] || '')).catch(e => { console.error(e); process.exit(1); });
