@@ -15,13 +15,14 @@ export function createVideo(app) {
   // The step a moment belongs to, and how far into it.
   const where = t => { const n = S().schemes.length; let i = 0; while (i < n - 1 && t >= start(i + 1) - 1e-6) i++; return [i, Math.min(1, (t - start(i)) / dur(i))]; };
   const signature = () => JSON.stringify([S().schemes.map(s => [s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
+  let recording = 0, rows = null; // samples for each picture while a file is made; what the legend shows
   const vid = i => S().schemes[i].vid || (S().schemes[i].vid = {});
   function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; before.clear(); if (R()) { R().hour = null; R().crop(null); } }
   // What lies over the picture: the end of the step before while it gives way to this one, and the hour of the sun.
   const before = new Map(), cover = el('canvas', { id: 'cover' }); $('#gl').after(cover);
   const trans = i => { const t = i && vid(i).trans; return t && t.k !== 'none' ? { len: 1, ...t } : null; };
   function lastOf(i) { // a picture of the end of step i, made once
-    if (before.has(i)) return before.get(i); const r = R(), c = el('canvas', { width: r.cv.width, height: r.cv.height }); r.mount(clips[i]); setTime(r, S(), i, clips[i], 1 - 1e-6); for (let k = 0; k < Math.min(24, r.samples); k++) r.step(true); r.present(); c.getContext('2d').drawImage(r.cv, 0, 0); before.set(i, c); r.mount(clips[shown]); return c;
+    if (before.has(i)) return before.get(i); const r = R(), c = el('canvas', { width: r.cv.width, height: r.cv.height }); r.mount(clips[i]); setTime(r, S(), i, clips[i], 1 - 1e-6); for (let k = 0; k < Math.min(recording || 24, r.samples); k++) r.step(true); r.present(); c.getContext('2d').drawImage(r.cv, 0, 0); before.set(i, c); r.mount(clips[shown]); return c;
   }
   function veil(i, f) {
     const t = trans(i), p = t ? f * dur(i) / t.len : 1, w = R().cv.width, h = R().cv.height, clock = clips[i].clock, was = p < 1 && lastOf(i - 1); if (cover.width !== w || cover.height !== h) { cover.width = w; cover.height = h; } const x = cover.getContext('2d'); x.clearRect(0, 0, w, h);
@@ -39,18 +40,31 @@ export function createVideo(app) {
     shown = -1; sign = signature(); // drawing gives the elements their order, so only now
   }
   function seek(t, keep) { T = Math.max(0, Math.min(total(), t)); if (!keep) pause(); place(); marks(); }
-  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming) r.setPick(); const first = shown < 0; shown = i; if (!first) { steps(); panel(); } } if (f < 1 && trans(i) && f * dur(i) < trans(i).len) lastOf(i - 1); setTime(r, S(), i, clips[i], f); veil(i, f); legend(); }
+  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming) r.setPick(); const first = shown < 0; shown = i; if (!first && !recording) { steps(); panel(); } } if (f < 1 && trans(i) && f * dur(i) < trans(i).len) lastOf(i - 1); setTime(r, S(), i, clips[i], f); veil(i, f); legend(); }
   const stretch = (i, from, to) => { T = start(i) + from * dur(i); play(start(i) + Math.min(1, to) * dur(i)); };
   function play(to = total()) { over = null; light(); if (T >= to - .01) T = 0; until = to; playing = true; last = 0; slow = 0; q = Math.min(12, R().samples); marks(); }
   function pause() { if (!playing) return; playing = false; marks(); light(); }
   // Called on every frame of the screen. While playing each picture gets a few samples, always the same ones, so nothing flickers; at rest it is refined.
   function tick(now) {
-    const r = R(); if (!clips.length) return; if (!playing) samples(now); if (!playing) { do r.step(); while (r.n % 3 && r.n < r.max); return; }
+    const r = R(); if (!clips.length || recording) return; if (!playing) samples(now); if (!playing) { do r.step(); while (r.n % 3 && r.n < r.max); return; }
     const d = last ? Math.min(1, (now - last) / 1000) : 0; last = now; slow = slow * .8 + (d > .045 ? .2 : 0); if (slow > .6 && q > 3) { q = Math.max(3, Math.floor(q / 2 / 3) * 3); slow = 0; }
     T = Math.min(until, T + d); place(); for (let k = 0; k < q; k++) r.step(k < q - 1); marks(); if (T >= until) { if (until < total()) T = until - 1e-3; pause(); marks(); }
   }
+  // Every picture of the film in its full size, one after the other. Time is counted in pictures, so the speed of the computer does not matter.
+  async function record({ width, samples, fps, picture, stopped }) {
+    pause(); if (aiming) aimAt(''); const r = R(), was = T, end = total(), n = Math.round(end * fps), c = el('canvas'), x = c.getContext('2d'); recording = samples; before.clear();
+    try {
+      r.resize(r.W, r.H, (width + .01) / r.W); c.width = r.cv.width & ~1; c.height = r.cv.height & ~1;
+      for (let k = 0; k <= n && !stopped(); k++) {
+        T = Math.min(end, k / fps); place(); for (let j = 0; j < samples; j++) r.step(true); r.present();
+        x.drawImage(r.cv, 0, 0); if (cover.width) x.drawImage(cover, 0, 0); app.drawLegend(x, c.width, c.height, rows); await picture(c, k, n + 1);
+      }
+    } finally { recording = 0; T = was; before.clear(); }
+  }
+  // Back to the screen after that, in its own size.
+  function restore() { place(); steps(); panel(); marks(); }
   function legend() {
-    if (shown < 0) return; const c = clips[shown], [, f] = where(T), t = timing(c, S().schemes[shown].vid), k = ['paint', 'area', 'arrow', 'vol'].find(x => t[x]), late = !k || f >= t[k][0] + t[k][1] / 2; app.legend(c.legend[late ? 1 : 0]);
+    if (shown < 0) return; const c = clips[shown], [, f] = where(T), t = timing(c, S().schemes[shown].vid), k = ['paint', 'area', 'arrow', 'vol'].find(x => t[x]), late = !k || f >= t[k][0] + t[k][1] / 2; rows = c.legend[late ? 1 : 0]; app.legend(rows);
   }
   // ---------- screen
   function marks() {
@@ -185,5 +199,5 @@ export function createVideo(app) {
   }
   function leave() { if (!on) return; on = false; playing = false; aiming = ''; aim = fresh = null; document.body.classList.remove('aiming'); clearTimeout(refresh.t); drop(); still = null; thumbs = []; ui.cards.replaceChildren(); ui.rows.replaceChildren(); $('#film').hidden = true; cover.width = cover.width; cards = []; over = null; document.body.classList.remove('film'); R().hour = null; R().crop(null); if (seen) R().setCamera(seen); seen = null; app.fit(); app.all(); R().setPick(); }
   const key = e => { if (e.code !== 'Space' || /^(BUTTON|SELECT)$/.test(e.target.tagName)) return; e.preventDefault(); playing ? pause() : play(); };
-  return { get on() { return on; }, light, enter, leave, refresh, tick, legend, key, seek, play, pause, resized() { if (shown >= 0) R().reset(); }, get debug() { return { T, playing, clips, start, total, q }; } };
+  return { get on() { return on; }, record, restore, total, light, enter, leave, refresh, tick, legend, key, seek, play, pause, resized() { if (shown >= 0) R().reset(); }, get debug() { return { T, playing, clips, start, total, q }; } };
 }

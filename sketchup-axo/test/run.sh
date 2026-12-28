@@ -5,6 +5,6 @@ cd "$(dirname "$0")/.."
 rm -rf test/out
 one() { local s=$SECONDS out; if out=$(node $1 2>&1); then echo "$out"; echo "PASS $1 ($((SECONDS - s))s)"; else echo "$out"; echo "FAIL $1"; return 1; fi; }
 export -f one
-printf '%s\n' "test/ui.test.js persp" "test/ui.test.js" "test/city.js use" "test/film.test.js" "test/film.test.js library" "test/film.test.js odd" "test/film.test.js fade" "test/film.test.js styles" "test/film.test.js moves" "test/film.test.js rings" "test/film.test.js extras" \
+printf '%s\n' "test/ui.test.js persp" "test/ui.test.js" "test/city.js use" "test/film.test.js" "test/film.test.js library" "test/film.test.js odd" "test/film.test.js fade" "test/film.test.js styles" "test/film.test.js moves" "test/film.test.js rings" "test/film.test.js extras" "test/film.test.js mp4" \
   "test/edit.test.js" "test/layers.test.js" "test/views.test.js" "test/views.test.js names" "test/units.test.js" "test/panel.test.js" "test/menu.test.js" "test/clean.test.js" "test/texture.test.js" "test/shapes.test.js" "test/city.js size" |
   xargs -P "${JOBS:-4}" -I{} bash -c 'one "$1"' _ {}

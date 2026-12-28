@@ -77,7 +77,7 @@ function camera() {
 const send = (kind, data) => { AXO.begin(kind); AXO.chunk(JSON.stringify(data)); AXO.end(); };
 let queued = false; const moved = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; send('camera', camera()); }); } };
 
-let shots = [];
+let shots = [], movie = false;
 window.sketchup = {
   ready() { current = load(); send('scene', { ...city(changed), cam: camera(), state: JSON.stringify(current) }); },
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
@@ -87,10 +87,15 @@ window.sketchup = {
   },
   refresh_view() { view = { ...HOME, t: [...HOME.t], persp: view.persp }; moved(); },
   save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, preset: STYLES[current.style.preset] })); } catch (e) { /* private window */ } },
-  export_begin() { shots = []; setTimeout(() => AXO.exportReady(true), 0); },
+  export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; setTimeout(() => AXO.exportReady(true), 0); },
   export_file(name, o) { shots.push([name, '']); setTimeout(o.onCompleted, 0); },
   export_chunk(s, o) { shots[shots.length - 1][1] += s; setTimeout(o.onCompleted, 0); },
-  export_write(o) { setTimeout(o.onCompleted, 0); $('#shots').replaceChildren(...shots.map(([n, d]) => { const f = document.createElement('figure'), i = new Image(), c = document.createElement('figcaption'); i.src = 'data:image/png;base64,' + d; i.alt = c.textContent = n; f.append(i, c); return f; })); $('#preview').showModal(); },
+  export_write(o) {
+    $('#preview span').textContent = movie ? 'בתוסף הסרטון נשמר כקובץ MP4. כאן אפשר לצפות בו' : 'קליק ימני על תמונה שומר אותה';
+    if (movie) { const v = document.createElement('video'), b = Uint8Array.from(atob(shots[0][1]), c => c.charCodeAt(0)); v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); v.controls = v.loop = v.muted = v.autoplay = true; $('#shots').replaceChildren(v);
+      if (self.claude && claude.use) claude.use('downloads').then(d => { if (!d || !v.isConnected) return; const s = document.createElement('button'); s.textContent = 'שמירת הקובץ'; s.onclick = () => d.save({ filename: `${shots[0][0]}.mp4`, data: new Blob([b], { type: 'video/mp4' }) }).then(() => { s.textContent = 'נשמר'; }, () => { s.textContent = 'לא נשמר, אפשר לנסות שוב'; }); v.after(s); });
+      $('#preview').showModal(); setTimeout(o.onCompleted, 0); return; }
+    setTimeout(o.onCompleted, 0); $('#shots').replaceChildren(...shots.map(([n, d]) => { const f = document.createElement('figure'), i = new Image(), c = document.createElement('figcaption'); i.src = 'data:image/png;base64,' + d; i.alt = c.textContent = n; f.append(i, c); return f; })); $('#preview').showModal(); },
   export_done() {},
 };
 

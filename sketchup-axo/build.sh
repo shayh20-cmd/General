@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 npx esbuild src/app.js --bundle --minify --format=iife --target=chrome88 --legal-comments=eof --outfile=plugin/axo_diagrams/ui/app.js --log-level=warning
 mkdir -p dist
 cp src/index.html plugin/axo_diagrams/ui/index.html
+cat node_modules/h264-mp4-encoder/{LICENSE,THIRD_PARTY_LICENSES}.md > plugin/axo_diagrams/ui/h264-mp4-encoder-LICENSE.txt
 # The browser demo: the same page and app, with src/demo.js in place of SketchUp.
 npx esbuild src/demo.js --bundle --minify --format=iife --target=chrome88 --outfile=dist/demo.tmp.js --log-level=warning
 python3 - <<'P'

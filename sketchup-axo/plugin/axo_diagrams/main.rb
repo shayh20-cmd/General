@@ -39,9 +39,9 @@ module AxoDiagrams
       end
       on(dlg, 'set_view') { |json| set_view(JSON.parse(json)) }
       on(dlg, 'save_state') { |json| save_state(json) }
-      on(dlg, 'export_begin') do |name, multi|
+      on(dlg, 'export_begin') do |name, multi, ext|
         # Outside the callback: a native window inside it can hang on macOS.
-        UI.start_timer(0, false) { guard { export_begin(name, multi) } }
+        UI.start_timer(0, false) { guard { export_begin(name, multi, ext) } }
       end
       on(dlg, 'export_file') { |name| @export_name = safe_name(name); @export_data = +'' }
       on(dlg, 'export_chunk') { |s| @export_data << s }
@@ -108,7 +108,8 @@ module AxoDiagrams
       s.empty? ? 'diagram' : s[0, 80]
     end
 
-    def export_begin(name, multi)
+    def export_begin(name, multi, ext = nil)
+      ext = ext == 'mp4' ? 'mp4' : 'png'
       @export_path = @export_dir = nil
       if multi
         base = UI.select_directory(title: 'תיקייה לייצוא')
@@ -117,8 +118,8 @@ module AxoDiagrams
           Dir.mkdir(@export_dir)
         end
       else
-        @export_path = UI.savepanel('שמירת תמונה', '', "#{safe_name(name)}.png")
-        @export_path += '.png' if @export_path && File.extname(@export_path).downcase != '.png'
+        @export_path = UI.savepanel(ext == 'mp4' ? 'שמירת סרטון' : 'שמירת תמונה', '', "#{safe_name(name)}.#{ext}")
+        @export_path += ".#{ext}" if @export_path && File.extname(@export_path).downcase != ".#{ext}"
       end
       js("AXO.exportReady(#{@export_path || @export_dir ? true : false})")
     end

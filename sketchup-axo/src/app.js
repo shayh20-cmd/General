@@ -7,6 +7,7 @@ import { ICONS, drawIcon, iconColors, isSharp, SHAPES, loadIcons, readIcon } fro
 import { unitAt, looseBody, group, paintUnit } from './units.js';
 import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
 import { unitHeight, setHeight } from './heights.js';
+import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encoder';
 import { createVideo } from './video.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
@@ -30,7 +31,7 @@ window.AXO = {
 function setScene(d) {
   if (film && film.on) setMode(false);
   const first = !S;
-  try { model = loadModel(d); } catch (e) { return AXO.error(e.message); }
+  try { model = loadModel(d); model.title = d.title || ''; } catch (e) { return AXO.error(e.message); }
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
   layerList = modelLayers(model); if (fresh) free = d.cam; else if (scheme().cam || S.cam) look(seen); // a new model does not turn a view that has a saved angle
@@ -660,6 +661,32 @@ async function exportPng(multi) {
   return sent;
 }
 
+// ---------- the film as a file
+const FILM = { draft: [1280, 12], 1920: [1920, 48], 2560: [2560, 48], 3840: [3840, 48] }, FPS = 30;
+const breath = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // unlike a timer, not slowed down behind other windows
+// The encoder comes with the page and needs no network. In threads where they are allowed, otherwise here.
+async function encoder(width, height) {
+  const o = { width, height, frameRate: FPS, speed: 2, quantizationParameter: 24 };
+  try { return await createH264MP4WorkerEncoder(o); } catch (e) { const q = Object.assign(await createH264MP4Encoder(), o); q.initialize(); return { addFrame: async c => q.addFrameCanvas(c), finalize: async () => q.finalize(), delete: () => q.delete() }; }
+}
+const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode.apply(null, b.subarray(i, i + 30000)); return btoa(s); };
+async function exportFilm(kind = $('#film-size').value) {
+  if (exporting || !S || !film.on) return; exporting = true; film.pause(); const [width, samples] = FILM[kind], name = (model.title || 'סרטון').trim(); let enc, stop = false, bytes = null;
+  const text = el('span'), quit = el('button', { textContent: 'ביטול', onclick: () => { stop = true; } }), keys = e => { if (e.key === 'Escape') stop = true; if (e.target !== quit || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); } };
+  try {
+    if (su && !await new Promise(r => { exportGo = r; call('export_begin', name, false, 'mp4'); })) return note('הייצוא בוטל');
+    document.body.classList.add('making'); addEventListener('keydown', keys, true); busy(' '); $('#busy').replaceChildren(text, quit); quit.focus(); text.textContent = 'מתחיל…'; await breath(); const t0 = performance.now();
+    await film.record({ width, samples, fps: FPS, stopped: () => stop || !exporting, picture: async (c, k, n) => {
+      if (!enc) enc = await encoder(c.width, c.height); await enc.addFrame(c);
+      const left = (performance.now() - t0) / (k + 1) * (n - k - 1) / 1000; text.textContent = `מייצא סרטון: ${Math.floor((k + 1) / n * 100)}%${k > 8 ? ` · נשארו ${left > 90 ? `כ-${Math.round(left / 60)} דקות` : `כ-${Math.max(1, Math.round(left))} שניות`}` : ''}`; await breath();
+    } });
+    if (stop || !exporting) return exporting && note('הייצוא בוטל'); text.textContent = 'שומר את הקובץ…'; quit.disabled = true; await breath(); bytes = await enc.finalize();
+    if (su) { await ask('export_file', name); for (let k = 0; k < bytes.length; k += 750000) await ask('export_chunk', base64(bytes.subarray(k, k + 750000))); await ask('export_write'); } // whole groups of 3 bytes, so the pieces join into one text
+    if (exporting) note(`הסרטון יוצא (${(bytes.length / 1e6).toFixed(1)} MB)`);
+  } catch (e) { note('ייצוא הסרטון נכשל: ' + e.message, true); } finally { if (enc) enc.delete(); removeEventListener('keydown', keys, true); document.body.classList.remove('making'); exportGo = null; exporting = false; busy(''); fit(); film.restore(); }
+  return bytes;
+}
+
 // ---------- start
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
@@ -678,13 +705,13 @@ function start() {
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
-  $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true);
-  film = createVideo({ itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
+  $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true); $('#film-export').onclick = () => exportFilm();
+  film = createVideo({ drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, get model() { return model; }, units: () => units, marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, exportFilm, get model() { return model; }, units: () => units, marked: () => [...marked], get film() { return film; } };
 start();
