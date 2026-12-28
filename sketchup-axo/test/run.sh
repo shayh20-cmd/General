@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Every test opens a browser that draws in software, so only a few run at a time (JOBS).
+set -uo pipefail
 cd "$(dirname "$0")/.."
 rm -rf test/out
-node test/ui.test.js & a=$!
-node test/ui.test.js persp & b=$!
-node test/city.js use & c=$!
-(node test/city.js size && node test/shapes.test.js) & d=$!
-node test/layers.test.js & f=$!
-node test/edit.test.js & e=$!
-node test/views.test.js & g=$!
-node test/views.test.js names & j=$!
-(node test/panel.test.js && node test/film.test.js) & h=$!
-node test/menu.test.js & i=$!
-(node test/units.test.js && node test/film.test.js odd) & l=$!
-node test/clean.test.js & m=$!
-node test/texture.test.js & o=$!
-wait $i; wait $j; wait $l; wait $m; wait $o; wait $h; wait $a; wait $b; wait $c; wait $d; wait $e; wait $f; wait $g
+one() { local s=$SECONDS out; if out=$(node $1 2>&1); then echo "$out"; echo "PASS $1 ($((SECONDS - s))s)"; else echo "$out"; echo "FAIL $1"; return 1; fi; }
+export -f one
+printf '%s\n' "test/ui.test.js persp" "test/ui.test.js" "test/city.js use" "test/film.test.js" "test/film.test.js library" "test/film.test.js odd" "test/film.test.js fade" "test/film.test.js styles" \
+  "test/edit.test.js" "test/layers.test.js" "test/views.test.js" "test/views.test.js names" "test/units.test.js" "test/panel.test.js" "test/menu.test.js" "test/clean.test.js" "test/texture.test.js" "test/shapes.test.js" "test/city.js size" |
+  xargs -P "${JOBS:-4}" -I{} bash -c 'one "$1"' _ {}

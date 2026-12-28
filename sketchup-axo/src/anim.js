@@ -1,6 +1,7 @@
 // One step of the film: the way from one view to the next, worked out from what differs between them.
 // All geometry is prepared once; moving on only changes a few uniforms and the drawn elements.
 import * as T from 'three';
+import { EFFECTS, effectOf, land } from './effects.js';
 import { heights, deform, tree, chain } from './heights.js';
 import { lineTable, cutSets, owner } from './lines.js';
 import { layerTest, isHidden } from './layers.js';
@@ -11,40 +12,58 @@ const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = 
 const clamp = x => Math.min(1, Math.max(0, x));
 export const ease = x => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 const pop = x => { x = clamp(x); const c = 1.4; return x <= 0 ? 0 : 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; }; // a little past the end and back
-export const TRACKS = { out: ['מה שיורד', 'יוצא מהתמונה', .5], vol: ['נפחים', 'עולים', 1.7], paint: ['צביעה', 'מתמלאת מלמטה', 1], area: ['פוליגונים', 'נפרשים', .8], arrow: ['חצים', 'מצטיירים', 1.1], plant: ['עצים ואנשים', 'צצים', .9], sign: ['סימונים וטקסט', 'קופצים למקום', .7], line: ['קו מתאר', 'נסגר סביב הפרויקט', 1.2] };
+const spring = x => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.cos(x * 14) * Math.exp(-5.5 * x) * (1 - x); };
+// In steps of about three metres, at least two and at most fourteen.
+const floors = (x, h) => { x = clamp(x); const n = Math.min(14, Math.max(2, Math.round(h / 3))), i = Math.floor(x * n); return x >= 1 ? 1 : (i + ease((x * n - i) * 1.5)) / n; };
+export const TRACKS = { out: ['מה שיורד', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים ואנשים', .9], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2] };
 const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: 'plant' })[it.kind] || 'sign';
 
-// Row 0: height in the view before = x * y + y0; bottom and top of the group. Row 1: comes 1 / goes -1 / stays 0, turn, own bottom, part of the project. Row 2: turn in the painting.
-const MOVE = `uniform highp sampler2D anim;uniform float tV,tO,tP,gV,gP;bool aOff;
+// Row 0: height in the view before = x * y + y0; bottom and top of the group. Row 1: comes 1 / goes -1 / stays 0, how far it is, own bottom, part of the project.
+// Row 2: how far the painting is, effect of the volume, effect of the painting. Row 3: centre of the group.
+const MOVE = `uniform highp sampler2D anim;uniform float far;uniform vec3 aside;bool aOff;float aFade;float aDraw;
 vec4 aRow(float i,int r){int k=int(i+.5)*${ROWS}+r;return texelFetch(anim,ivec2(k%${WIDE},k/${WIDE}),0);}
-float aEase(float x){x=clamp(x,0.,1.);return x*x*x*(x*(x*6.-15.)+10.);}
-float aTurn(float t,float n,float g){return aEase((t-n*g)/(1.-g));}
-vec3 aMove(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=aTurn(tV,b.y,gV);aOff=false;
+vec3 aMove(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=false;aFade=1.;aDraw=1.;
   if(abs(b.x)<.5){p.y=mix(a.x*p.y+a.y,p.y,v);return p;}
-  if(b.x<0.)v=1.-aEase(tO);float top=mix(a.z,a.w,v);aOff=v<=0.||top<b.z-.001;p.y=min(p.y,top);return p;}
+  if(v<=0.){aOff=true;return p;}
+  int f=int(aRow(i,2).y+.5);
+  if(f==0){float top=mix(a.z,a.w,v);aOff=top<b.z-.001;p.y=min(p.y,top);}
+  else if(f==1)p.y+=(1.-v)*far;
+  else if(f==2)p.y=a.z+(p.y-a.z)*v;
+  else if(f==3){vec3 c=vec3(aRow(i,3).x,a.z,aRow(i,3).y);p=c+(p-c)*v;}
+  else if(f==4){p+=aside*(1.-v);aFade=v;}
+  else if(f==5)aFade=v;
+  else{aDraw=min(1.,v/.6);aFade=clamp((v-.5)*2.,0.,1.);}
+  return p;}
 `;
-const VERT = 'attribute vec3 aX;varying vec3 vX;\n' + MOVE, SHOWN = 'float aShow=vX.x>=1.?1.:smoothstep(vX.y-.004,vX.y+.004,vX.x*1.01-.005);\n';
-const CUT = SHOWN + 'if(vX.z>.5&&aShow<.5||vX.z<-.5&&aShow>=.5)discard;\n';
-function inject(s, u, look, tex) {
+const VOLUME = { rise: 0, floors: 0, sink: 0, drop: 1, fly: 1, stretch: 2, pop: 3, shrink: 3, slide: 4, fade: 5, draw: 6 }, COAT = { up: 0, down: 1, side: 2, center: 3, fade: 4 };
+// Fading is done by leaving out a share of the samples of each pixel, so shadows fade along.
+const GRAIN = 'uniform float seed;float aGrain(){return fract(seed+fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));}\n';
+const VERT = 'attribute vec3 aX;attribute float aZ;varying vec3 vX;varying vec2 vY;\n' + MOVE;
+// How far the new colour has come at this vertex: vX.x against the place vX.y. In a plain exchange (vY.y) all of it changes at once.
+const COATED = 'vec4 aR=aRow(aX.x,2);float aW=aR.z<.5?aX.y:aR.z<1.5?1.-aX.y:aR.z<2.5?aZ:aZ;vX=vec3(aR.x,aW,aX.z);vY=vec2(aFade,aR.z>3.5?2.:aR.z>2.5?1.:0.);';
+const SHOWN = 'float aP=vY.y>.5&&vY.y<1.5?abs(vX.y-.5)*2.:vX.y;float aShow=vX.x>=1.?1.:vX.x<=0.?0.:vY.y>1.5?vX.x:smoothstep(aP-.004,aP+.004,vX.x*1.01-.005);\n';
+// `whole`: the passes that lines and shading are read from take a fading surface as there or not there.
+const CUT = whole => SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
+function inject(s, u, look, tex, whole) {
   Object.assign(s.uniforms, u);
   s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
-    .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);vX=vec3(aTurn(tP,aRow(aX.x,2).x,gP),aX.yz);' + (look ? 'vA=aC;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
+    .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
     .replace('#include <project_vertex>', '#include <project_vertex>\nif(aOff)gl_Position=vec4(2.,2.,2.,1.);');
-  s.fragmentShader = 'varying vec3 vX;\n' + (look ? 'varying vec3 vA;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT);
+  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole));
   if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);}');
 }
 const withKey = (m, f, key) => { m.onBeforeCompile = f; m.customProgramCacheKey = () => key; return m; };
 // Outline of the project alone, drawn around it from its lowest point on.
-const RING = `uniform sampler2D mask;uniform vec2 res,mid;uniform float r,t;uniform vec3 color;
-void main(){vec2 d=gl_FragCoord.xy-mid;float a=fract(atan(-d.x,-d.y)/6.28318+1.);if(a>t)discard;
+const RING = `uniform sampler2D mask;uniform vec2 res,mid;uniform vec2 tall;uniform float r,t,how;uniform vec3 color;
+void main(){vec2 d=gl_FragCoord.xy-mid;float a=fract(atan(-d.x,-d.y)/6.28318+1.);if(how>.5&&how<1.5)a=min(a,1.-a)*2.;if(how>1.5&&how<2.5)a=(gl_FragCoord.y-tall.x)/(tall.y-tall.x)*.96+.02;if(how<2.5&&a>t)discard;
   float lo=1.,hi=0.;for(int i=0;i<24;i++){float w=float(i)*(i<16?.3927:.7854),q=i<16?r:r*.5;float m=texture2D(mask,(gl_FragCoord.xy+vec2(cos(w),sin(w))*q)/res).r;lo=min(lo,m);hi=max(hi,m);}
-  if(hi-lo<.5)discard;gl_FragColor=vec4(color,1.);}`;
+  if(hi-lo<.5)discard;gl_FragColor=vec4(color,how>2.5?min(1.,t):1.);}`;
 
 // The outermost groups that lie wholly inside a set of parts: each moves as one.
 function groupsOf(model, set) {
   const t = tree(model), out = new Map(), solid = i => model.parts[i].y1 >= model.parts[i].y0;
   for (const i of set) { const P = model.parts[i], ks = P.alias ? [P.key] : chain(P), k = ks.find(q => t.get(q).parts.every(j => set.has(j) || !solid(j))) || ks[ks.length - 1]; if (!out.has(k)) out.set(k, []); out.get(k).push(i); }
-  return [...out.values()];
+  return [...out].map(([k, l]) => ({ k, l }));
 }
 const plain = ({ id, z, seed, ...it }) => JSON.stringify(it);
 const shownIn = v => v.items.filter(i => !isHidden(i, v.hide)).map(i => (i.kind === 'scatter' ? { ...i, seed: plain(i) } : i)); // the same row of trees must not jump between steps
@@ -83,22 +102,27 @@ export function prepare(R, state, n, subj) {
     for (let t = 0; t < m.tris; t++) { const f = m.triFace[t]; if (!faces[f]) continue; for (let v = t * 9; v < t * 9 + 9; v += 3) { const x = m.pos[v] * right.x + m.pos[v + 1] * right.y + m.pos[v + 2] * right.z, y = m.pos[v + 1]; if (x < low[f]) low[f] = x; if (x > high[f]) high[f] = x; if (y < y0[f]) y0[f] = y; if (y > y1[f]) y1[f] = y; } }
     m0.faces.forEach((f, i) => { if (faces[i] && y1[i] - y0[i] > .3) up[f.part] = 1; });
     // ---------- groups, their range and their turn
-    const range = l => l.reduce((r, i) => [Math.min(r[0], m.parts[i].y0), Math.max(r[1], m.parts[i].y1)], [Infinity, -Infinity]), place = l => { const [a, b] = range(l), i = l.reduce((s, q) => (m.parts[q].y1 > m.parts[s].y1 ? q : s), l[0]); return { l, a, b, top: i }; };
+    const range = l => l.reduce((r, i) => [Math.min(r[0], m.parts[i].y0), Math.max(r[1], m.parts[i].y1)], [Infinity, -Infinity]), place = ({ k, l }) => { const [a, b] = range(l), i = l.reduce((s, q) => (m.parts[q].y1 > m.parts[s].y1 ? q : s), l[0]); return { k, l, a, b, top: i }; };
     const box = new Map(); const boxOf = i => box.get(i), want = new Set([...comes, ...grows, ...goes, ...changed]);
     for (let t = 0; t < m.tris; t++) { const p = m.faces[m.triFace[t]].part; if (!want.has(p)) continue; let q = box.get(p); if (!q) box.set(p, q = [Infinity, -Infinity, Infinity, -Infinity]); for (let v = t * 9; v < t * 9 + 9; v += 3) { q[0] = Math.min(q[0], m.pos[v]); q[1] = Math.max(q[1], m.pos[v]); q[2] = Math.min(q[2], m.pos[v + 2]); q[3] = Math.max(q[3], m.pos[v + 2]); } }
     const across = g => { const q = boxOf(g.top); return q ? (q[0] + q[1]) / 2 * right.x + (q[2] + q[3]) / 2 * right.z : 0; }, line = l => { l.forEach(g => { g.x = across(g); }); l.sort((p, q) => (Math.abs(p.a - q.a) > .5 ? p.a - q.a : p.x - q.x)); l.forEach((g, i) => { g.turn = l.length > 1 ? i / (l.length - 1) : 0; }); return l; };
-    const rising = line([...groupsOf(m0, comes), ...groupsOf(m0, grows)].map(place)), sinking = groupsOf(m0, goes).map(place), filling = line(groupsOf(m0, changed).map(place)), gap = l => (opts.order === 'all' || l.length < 2 ? 0 : .75 * (1 - 1 / l.length));
-    const rows = Math.max(1, Math.ceil(N * ROWS / WIDE)), D = new Float32Array(WIDE * rows * 4), put = (i, r, ...v) => D.set(v, (i * ROWS + r) * 4), span = m.parts.map(P => [P.y0, P.y1]);
-    const fill = new Map(); filling.forEach(g => g.l.forEach(i => fill.set(i, g)));
-    m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 0, P.y0, subj.has(i) ? 1 : 0); put(i, 2, fill.has(i) ? fill.get(i).turn : 0, 0, 0, 0); });
-    for (const g of [...rising, ...sinking]) for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; D[(i * ROWS + 1) * 4 + 1] = g.turn || 0; }
-    const data = new T.DataTexture(D, WIDE, rows, T.RGBAFormat, T.FloatType); data.needsUpdate = true;
-    const u = clip.u = { anim: { value: data }, tV: { value: 1 }, tO: { value: 1 }, tP: { value: 1 }, gV: { value: gap(rising) }, gP: { value: gap(filling) } };
+    const rising = line(groupsOf(m0, comes).map(place)), sizing = line(groupsOf(m0, grows).map(place)), sinking = groupsOf(m0, goes).map(place), filling = line(groupsOf(m0, changed).map(place)), gap = l => (opts.order === 'all' || l.length < 2 ? 0 : .75 * (1 - 1 / l.length));
+    const rows = Math.max(1, Math.ceil(N * ROWS / WIDE)), D = new Float32Array(WIDE * rows * 4), data = new T.DataTexture(D, WIDE, rows, T.RGBAFormat, T.FloatType), put = (i, r, ...v) => D.set(v, (i * ROWS + r) * 4), span = m.parts.map(P => [P.y0, P.y1]);
+    const fill = new Map(); filling.forEach(g => { g.side = [Infinity, -Infinity]; g.l.forEach(i => fill.set(i, g)); }); m0.faces.forEach((f, i) => { if (faces[i]) { const n = fill.get(f.part).side; n[0] = Math.min(n[0], low[i]); n[1] = Math.max(n[1], high[i]); } });
+    m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); });
+    for (const g of [...rising, ...sinking]) { const q = g.l.map(boxOf).filter(Boolean), x = [0, 1, 2, 3].map(n => Math[n % 2 ? 'max' : 'min'](...q.map(v => v[n]))); for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; put(i, 3, (x[0] + x[1]) / 2, (x[2] + x[3]) / 2, 0, 0); } }
+    // What moves by itself: volumes write their progress into the table, drawn elements are changed directly.
+    const cast = clip.cast = [], many = (l, k, set) => l.forEach((g, i) => cast.push({ k, id: g.k, name: { group: g.k, parts: g.l }, turn: g.turn || 0, gap: k === 'out' ? 0 : gap(l), set: set(g) }));
+    const vol = g => (v, fx) => { const w = fx === 'floors' ? floors(v, g.b - g.a) : fx === 'drop' ? land(v) : fx === 'pop' ? pop(v) : ease(v); for (const i of g.l) { D[(i * ROWS + 1) * 4 + 1] = v <= 0 ? 0 : Math.max(1e-4, w); D[(i * ROWS + 2) * 4 + 1] = VOLUME[fx]; } data.needsUpdate = true; };
+    many(rising, 'vol', vol); many(sinking, 'out', g => (v, fx) => vol(g)(v, fx)); many(sizing, 'size', g => (v, fx) => { const w = fx === 'spring' ? spring(v) : fx === 'floors' ? floors(v, 15) : ease(v); for (const i of g.l) D[(i * ROWS + 1) * 4 + 1] = w; data.needsUpdate = true; });
+    many(filling, 'paint', g => (v, fx) => { for (const i of g.l) { D[(i * ROWS + 2) * 4] = ease(v); D[(i * ROWS + 2) * 4 + 2] = COAT[fx]; } data.needsUpdate = true; });
+    data.needsUpdate = true;
+    const u = clip.u = { anim: { value: data }, seed: { value: 0 }, far: { value: R.unit * 95 / Math.max(.4, R.facing()[1].y) }, aside: { value: right.clone().multiplyScalar(R.unit * 16) } }; clip.onStep = i => { u.seed.value = i * .61803399 % 1; };
     // ---------- surfaces
     const tex = [...a0, ...b0].some(q => q.tex && q.mode !== 'h'), frames = tex && surfaceFrames(m), uv = [0, 0], buf = [0, 1].map(() => ({ n: 0 })), plan = new Uint8Array(faces.length); // bits: solid 1, see-through 2, both ways 4 / 8
     m0.faces.forEach((f, i) => { const p = a0[i].mode, q = b0[i].mode; plan[i] = (p === '' || q === '' ? 1 : 0) | (p === 'x' || q === 'x' ? 2 : 0); });
     for (let t = 0; t < m.tris; t++) { const k = plan[m.triFace[t]]; if (k & 1) buf[0].n++; if (k & 2) buf[1].n++; }
-    buf.forEach(q => { const k = q.n * 3; Object.assign(q, { i: 0, position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3) }); if (tex) Object.assign(q, { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) }); });
+    buf.forEach(q => { const k = q.n * 3; Object.assign(q, { i: 0, position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3), aZ: new Float32Array(k) }); if (tex) Object.assign(q, { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) }); });
     const p = V(), q = V(), r = V(), c = new T.Color(), pale = C(st.base).lerp(WHITE, .3), inks = new Map(), ink = v => { let x = inks.get(v); if (!x) inks.set(v, x = C(v)); return x; };
     const shade = (l, P, y, out, j) => { c.copy(l.top); if (l.grad && P.y1 - P.y0 > .3) c.lerpColors(pale, l.top, (y - P.y0) / (P.y1 - P.y0)); c.toArray(out, j); };
     for (let t = 0; t < m.tris; t++) {
@@ -108,7 +132,7 @@ export function prepare(R, state, n, subj) {
         for (let v = 0; v < 3; v++) {
           const j = Q.i * 3, X = m.pos[o + v * 3], Y = m.pos[o + v * 3 + 1], Z = m.pos[o + v * 3 + 2]; Q.position[j] = X; Q.position[j + 1] = Y; Q.position[j + 2] = Z; q.toArray(Q.normal, j); shade(lb, P, Y, Q.color, j); shade(la, P, Y, Q.aC, j);
           // Filled from the bottom of its group up; flat surfaces from one side to the other.
-          const w = !faces[f] ? 0 : up[F.part] ? (Y - g.a) / Math.max(.01, g.b - g.a) : (X * right.x + Y * right.y + Z * right.z - low[f]) / Math.max(.01, high[f] - low[f]); Q.aX[j] = F.part; Q.aX[j + 1] = clamp(w); Q.aX[j + 2] = dir;
+          const w = !faces[f] ? 0 : up[F.part] ? (Y - g.a) / Math.max(.01, g.b - g.a) : (X * right.x + Y * right.y + Z * right.z - low[f]) / Math.max(.01, high[f] - low[f]); Q.aX[j] = F.part; if (faces[f]) { const n = g.side; Q.aZ[Q.i] = clamp((X * right.x + Y * right.y + Z * right.z - n[0]) / Math.max(.01, n[1] - n[0])); } Q.aX[j + 1] = clamp(w); Q.aX[j + 2] = dir;
           if (tex && (la.tex || lb.tex)) { const e = Q.i * 2; placeOn(frames, F.part, t, X, Y, Z, P.y0, uv); Q.aU[e] = uv[0]; Q.aU[e + 1] = uv[1]; for (const [l, T1, F1] of [[lb, Q.aT, Q.aF], [la, Q.aT0, Q.aF0]]) if (l.tex) { T1[e] = patternNumber(l.tex.p); T1[e + 1] = l.tex.s; ink(l.tex.fg).toArray(F1, j); } }
           Q.i++;
         }
@@ -116,11 +140,11 @@ export function prepare(R, state, n, subj) {
     }
     const off = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     buf.forEach((Q, x) => {
-      if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
+      if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aZ', 1], ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
       const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
       if (x) withKey(mat, s => inject(s, u, true, tex), key + 'x'); else {
         R.shaded(mat, s => inject(s, u, true, tex), key); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u), 'filmdepth');
-        const nm = new T.Mesh(g, withKey(new T.MeshNormalMaterial({ side: T.DoubleSide, ...off }), s => inject(s, u), 'filmnormal')); nm.frustumCulled = false; clip.solid.add(nm);
+        const nm = new T.Mesh(g, withKey(new T.MeshNormalMaterial({ side: T.DoubleSide, ...off }), s => inject(s, u, false, false, true), 'filmnormal')); nm.frustumCulled = false; clip.solid.add(nm);
         if (opts.line && subj.size && n === state.schemes.length - 1) ring(R, clip, g, u, subj, m, st);
       }
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
@@ -140,59 +164,68 @@ export function prepare(R, state, n, subj) {
     // ---------- drawn elements: the same one in both views stands still
     const left = itemsA.map(plain), stay = [], news = []; for (const it of itemsB) { const i = left.indexOf(plain(it)); if (i < 0) news.push(it); else { left[i] = null; stay.push(it); } }
     const olds = itemsA.filter((_, i) => left[i] !== null), state2 = new Map([...news.map(i => [i, 1]), ...olds.map(i => [i, -1])]); R.buildMarks(state, [...itemsB, ...olds]);
-    const turns = {}; clip.moving = []; for (const g of R.marks.children) { const w = state2.get(g.userData.it); if (!w) continue; const k = w < 0 ? 'out' : trackOf(g.userData.it), l = turns[k] = turns[k] || []; l.push(g); clip.moving.push(actor(R, g, k, l.length - 1)); }
-    clip.moving.forEach(a => { a.of = turns[a.k].length; });
+    const turns = {}; for (const g of R.marks.children) { const w = state2.get(g.userData.it); if (!w) continue; const k = w < 0 ? 'out' : trackOf(g.userData.it), l = turns[k] = turns[k] || [], a = { k, id: g.userData.it.id, name: { it: g.userData.it }, set: actor(R, g, u) }; l.push(a); cast.push(a); }
+    for (const k in turns) turns[k].forEach((a, i, l) => { a.gap = l.length > 1 && k !== 'out' ? .6 : 0; a.turn = l.length > 1 ? i / (l.length - 1) : 0; });
     // ---------- an arrow above each volume that grows or shrinks
-    clip.arrows = []; if (opts.arrow) for (const g of [...rising].sort((p, q) => q.b - q.a - p.b + p.a).slice(0, 12)) {
+    clip.arrows = []; if (opts.arrow) for (const g of [...rising, ...sizing].sort((p, q) => q.b - q.a - p.b + p.a).slice(0, 12)) {
       const q = boxOf(g.top), i = g.top, now = m.parts[i].y1, before = mode[i] > 0 ? g.a : now * hA[i][0] / hB[i][0] + hA[i][1] - hB[i][1] * hA[i][0] / hB[i][0]; if (!q || Math.abs(now - before) < 1) continue; const h = R.unit * 9 / Math.max(.4, R.facing()[1].y), down = now < before, from = V(0, down ? h : 0, 0), to = V(0, down ? 0 : h, 0), col = C(opts.color);
       const o = { pts: [from, to], w: R.unit * 1.9, heads: 1, from: col, to: col, flat: R.dir.clone().cross(V(0, 1, 0)).normalize(), lift: 0 }, G = new T.Group(); for (const [x, z] of [[{ grow: R.unit * .35, from: WHITE, to: WHITE }, 0], [{}, 1]]) { const k = new T.Mesh(arrowGeometry({ ...o, ...x }), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false })); k.renderOrder = 90 + z; k.frustumCulled = false; G.add(k); }
-      G.position.set((q[0] + q[1]) / 2, 0, (q[2] + q[3]) / 2); R.marks.add(G); clip.arrows.push({ G, g, from: before, to: now, gap: R.unit * .8 });
+      G.position.set((q[0] + q[1]) / 2, 0, (q[2] + q[3]) / 2); R.marks.add(G); clip.arrows.push({ G, id: g.k, k: mode[i] > 0 ? 'vol' : 'size', from: before, to: now, tall: g.b - g.a, gap: R.unit * .8 });
     }
-    clip.has = Object.keys(TRACKS).filter(k => ({ out: sinking.length || olds.length, vol: rising.length, paint: filling.length, line: clip.ring }[k] ?? turns[k]));
-    clip.verb = rising.length && !comes.size ? 'משנים גובה' : TRACKS.vol[1]; clip.legend = [{ used: usedA, items: itemsA }, { used: usedB, items: itemsB }]; if (first) clip.legend[0].used = usedA;
-    R.reset(); return Object.assign(clip, R.bag(), { u, moving: clip.moving, arrows: clip.arrows, has: clip.has, verb: clip.verb, legend: clip.legend, ring: clip.ring, before: clip.before });
+    clip.has = Object.keys(TRACKS).filter(k => ({ out: sinking.length || olds.length, vol: rising.length, size: sizing.length, paint: filling.length, line: clip.ring }[k] ?? turns[k]));
+    clip.legend = [{ used: usedA, items: itemsA }, { used: usedB, items: itemsB }];
+    R.reset(); return Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, ring: clip.ring, before: clip.before, onStep: clip.onStep });
   } finally { R.mount(was); }
 }
 
 // A set of lines that follows the volumes. `a`: part and, for a line that shows in one of the views only, which.
 function moving(l, a, u) {
   l.geometry.setAttribute('aL', new T.InstancedBufferAttribute(new Float32Array(a), 2)); const m = l.material; Object.assign(m.uniforms, u);
-  let s = m.vertexShader; s = 'attribute vec2 aL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x),aE=aMove(instanceEnd,aL.x);bool aNo=aOff;if(abs(aL.y)>.5){float w=aTurn(tP,aRow(aL.x,2).x,gP);aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
-  const e = s.lastIndexOf('}'); m.vertexShader = s.slice(0, e) + 'if(aNo)gl_Position=vec4(2.,2.,2.,1.);\n}'; m.needsUpdate = true; return l;
+  let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x),aE=aMove(instanceEnd,aL.x);bool aNo=aOff||aDraw<=0.;vL=aDraw<1.?1.:aFade;aE=mix(aS,aE,aDraw);if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
+  const e = s.lastIndexOf('}'); m.vertexShader = s.slice(0, e) + 'if(aNo)gl_Position=vec4(2.,2.,2.,1.);\n}'; m.fragmentShader = 'varying float vL;\n' + GRAIN + m.fragmentShader.replace('void main() {', 'void main() {\nif(vL<1.&&vL<=aGrain())discard;'); m.needsUpdate = true; return l;
 }
 function ring(R, clip, g, u, subj, m, st) {
-  const mask = new T.Scene(), mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);vX=vec3(aTurn(tP,aRow(aX.x,2).x,gP),aX.yz);vS=aRow(aX.x,1).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying float vS;void main(){' + CUT + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mat); body.frustumCulled = false; mask.add(body);
-  const q = { mask: { value: null }, res: R.aoU.aoRes, mid: { value: new T.Vector2() }, r: { value: 1 }, t: { value: 0 }, color: { value: C(st.edge).lerp(C('#111418'), .85) } };
+  const mask = new T.Scene(), mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);'+COATED+'vS=aRow(aX.x,1).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vS;void main(){' + CUT(true) + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mat); body.frustumCulled = false; mask.add(body);
+  const q = { mask: { value: null }, res: R.aoU.aoRes, mid: { value: new T.Vector2() }, tall: { value: new T.Vector2(0, 1) }, how: { value: 0 }, r: { value: 1 }, t: { value: 0 }, color: { value: C(st.edge).lerp(C('#111418'), .85) } };
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: RING, uniforms: q, transparent: true, depthTest: false, depthWrite: false })); quad.frustumCulled = false; quad.renderOrder = 6; quad.visible = false; clip.base.add(quad);
   let rt = null; clip.ring = { q, quad, free() { mat.dispose(); if (rt) rt.dispose(); }, box() { const s = [Infinity, -Infinity, Infinity, -Infinity]; for (let t = 0; t < m.tris; t++) if (subj.has(m.faces[m.triFace[t]].part)) for (let v = 0; v < 9; v += 3) { const [x, y] = R.project(V().fromArray(m.pos, t * 9 + v)); s[0] = Math.min(s[0], x); s[1] = Math.max(s[1], x); s[2] = Math.min(s[2], y); s[3] = Math.max(s[3], y); } return s; } };
   clip.before = () => {
-    if (!quad.visible) return; const w = R.pre.width, h = R.pre.height; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }); const b = clip.ring.box(); q.mid.value.set((b[0] + b[1]) / 2 / R.W * w, (1 - (b[2] + b[3]) / 2 / R.H) * h); }
+    if (!quad.visible) return; const w = R.pre.width, h = R.pre.height; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }); const b = clip.ring.box(); q.mid.value.set((b[0] + b[1]) / 2 / R.W * w, (1 - (b[2] + b[3]) / 2 / R.H) * h); q.tall.value.set((1 - b[3] / R.H) * h, (1 - b[2] / R.H) * h); }
     q.mask.value = rt.texture; q.r.value = Math.max(1, h * .0024); R.gl.setRenderTarget(rt); R.gl.setClearColor(0, 1); R.gl.render(mask, R.cam);
   };
 }
-// How one drawn element shows itself: f(p) with p from 0 (not there) to 1 (in place).
-function actor(R, g, k, i) {
-  const { it, grow, halo } = g.userData, soft = k === 'out' ? ease : pop, at = it.pts.map(p => R.toLocal(p)), mid = it.kind === 'pin' || it.stand || at.length < 2 ? at[0] : at.reduce((s, p) => s.add(p), V(0, 0, 0)).divideScalar(at.length); let set;
-  if (grow) set = p => { const f = grow(Math.max(.02, ease(p))), done = new Map(); g.children.forEach((o, j) => { const key = halo && g.children.length > 2 && !j ? 'halo' : 'arrow'; if (!done.has(key)) done.set(key, f(key === 'halo' ? halo : {})); const old = o.geometry; o.geometry = done.get(key) || old; if (o.geometry !== old) old.dispose(); }); };
-  else if (it.kind === 'scatter') {
-    const all = g.children.map(o => { o.frustumCulled = false; return Array.from({ length: o.count }, (_, j) => { const x = new T.Matrix4(); o.getMatrixAt(j, x); return x; }); }), s = new T.Matrix4(), t = new T.Matrix4();
-    set = p => g.children.forEach((o, j) => { all[j].forEach((x, n) => { const w = o.count > 1 ? n / (o.count - 1) * .7 : 0, z = Math.max(1e-4, soft((p - w) / (o.count > 1 ? .3 : 1))); s.makeScale(z, z, z); o.setMatrixAt(n, t.multiplyMatrices(x, s)); }); o.instanceMatrix.needsUpdate = true; });
-  } else set = p => { const z = Math.max(1e-4, (it.kind === 'area' ? ease : soft)(p)); g.scale.setScalar(z); g.position.copy(mid).multiplyScalar(1 - z); };
-  let was = -1; return { k, i, of: 1, set(p) { p = clamp(p); if (p === was) return; was = p; g.visible = p > 0; if (p > 0) set(p); } };
+// How one drawn element shows itself: f(p, effect) with p from 0 (not there) to 1 (in place).
+function actor(R, g, u) {
+  const { it, grow, halo } = g.userData, at = it.pts.map(p => R.toLocal(p)), mid = it.kind === 'pin' || it.stand || at.length < 2 ? at[0] : at.reduce((s, p) => s.add(p), V(0, 0, 0)).divideScalar(at.length), list = g.children.map(o => ({ o, a: o.material.opacity, t: o.material.transparent, cast: o.castShadow })), s = new T.Matrix4(), t = new T.Matrix4();
+  const rows = it.kind === 'scatter' && list.map(({ o }) => { o.frustumCulled = false; return Array.from({ length: o.count }, (_, j) => { const x = new T.Matrix4(); o.getMatrixAt(j, x); return x; }); });
+  const each = f => list.forEach(({ o }, j) => { rows[j].forEach((x, n) => o.setMatrixAt(n, f(x, o.count > 1 ? n / (o.count - 1) * .7 : 0, o.count > 1 ? .3 : 1))); o.instanceMatrix.needsUpdate = true; });
+  const shape = p => { const f = grow(p), done = new Map(); list.forEach(({ o }, j) => { const key = halo && list.length > 2 && !j ? 'halo' : 'arrow'; if (!done.has(key)) done.set(key, f(key === 'halo' ? halo : {})); const old = o.geometry; o.geometry = done.get(key) || old; if (o.geometry !== old) old.dispose(); }); };
+  const scale = z => { z = Math.max(1e-4, z); g.scale.setScalar(z); g.position.copy(mid).multiplyScalar(1 - z); }, alpha = v => list.forEach(({ o, a, t, cast }) => { const m = o.material; m.opacity = a * v; if (m.transparent !== (t || v < 1)) { m.transparent = t || v < 1; m.needsUpdate = true; } o.castShadow = cast && v > .5; });
+  let was = -1, last = '';
+  return (p, fx) => {
+    p = clamp(p); if (p === was && fx === last) return; if (fx !== last) { g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); if (grow) shape(1); if (rows) each(x => x); last = fx; } was = p; g.visible = p > 0; if (!g.visible) return;
+    if (fx === 'draw') shape(Math.max(.02, ease(p))); else if (fx === 'fade') alpha(ease(p)); else if (fx === 'slide') { alpha(ease(p)); g.position.copy(u.aside.value).multiplyScalar(1 - ease(p)); }
+    else if (fx === 'fly') g.position.y = (1 - ease(p)) * u.far.value;
+    else if (fx === 'drop') { if (rows) each((x, w, l) => t.multiplyMatrices(s.makeTranslation(0, p - w <= 0 ? u.far.value * 3 : (1 - land((p - w) / l)) * u.far.value, 0), x)); else g.position.y = (1 - land(p)) * u.far.value; }
+    else if (rows) each((x, w, l) => { const z = Math.max(1e-4, fx === 'pop' ? pop((p - w) / l) : ease(p)); return t.multiplyMatrices(x, s.makeScale(z, z, z)); });
+    else scale(fx === 'pop' ? pop(p) : ease(p));
+  };
 }
 
 // ---------- time
 // Where each part of a step begins and how long it takes, as shares of the step.
 export function timing(clip, vid = {}) {
-  const w = clip.has.map(k => TRACKS[k][2]), out = {}; let t = 0; clip.has.forEach((k, i) => { out[k] = [t, w[i]]; t += w[i] * (k === 'line' ? 1 : .72); });
+  const w = clip.has.map(k => TRACKS[k][1]), out = {}; let t = 0; clip.has.forEach((k, i) => { out[k] = [t, w[i]]; t += w[i] * (k === 'line' ? 1 : .72); });
   const last = clip.has[clip.has.length - 1], end = last ? out[last][0] + out[last][1] : 1; for (const k in out) out[k] = [.03 + out[k][0] / end * .85, out[k][1] / end * .85];
   for (const k in vid.t || {}) if (out[k]) out[k] = vid.t[k]; return out;
 }
-export function setTime(R, clip, times, f) {
-  const at = k => (times[k] ? clamp((f - times[k][0]) / times[k][1]) : 1), u = clip.u; u.tV.value = at('vol'); u.tO.value = at('out'); u.tP.value = at('paint');
-  for (const a of clip.moving) { const p = at(a.k), g = a.of > 1 ? .6 : 0, q = (p - (a.of > 1 ? a.i / (a.of - 1) : 0) * g) / (1 - g); a.set(a.k === 'out' ? 1 - clamp(p) : q); }
-  for (const { G, g, from, to, gap } of clip.arrows) { const x = clamp((u.tV.value - g.turn * u.gV.value) / (1 - u.gV.value)), s = Math.min(1, x * 7, (1 - x) * 7); G.visible = s > 0; if (s > 0) { G.scale.setScalar(ease(s)); G.position.y = from + (to - from) * ease(x) + gap; } }
-  if (clip.ring) { const p = at('line'); clip.ring.quad.visible = p > 0; clip.ring.q.t.value = p >= 1 ? 2 : ease(p); }
+// When one thing in a layer moves: its own timing, or its turn within the layer.
+export const span = (a, times, vid = {}) => { const own = (vid.t || {})[a.k + '/' + a.id], t = times[a.k]; return own || (t ? [t[0] + t[1] * a.turn * a.gap, t[1] * (1 - a.gap)] : [0, 1]); };
+export function setTime(R, state, step, clip, f) {
+  const vid = state.schemes[step].vid || {}, times = timing(clip, vid), way = new Map();
+  for (const a of clip.cast) { const [s, l] = span(a, times, vid), p = clamp((f - s) / l), fx = effectOf(state, step, a.k, a.id); a.set(a.k === 'out' ? 1 - p : p, fx); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [p, fx]); }
+  for (const { G, k, id, from, to, tall, gap } of clip.arrows) { const [x, fx] = way.get(k + id), s = k === 'vol' && !['rise', 'floors', 'stretch'].includes(fx) ? 0 : Math.min(1, x * 7, (1 - x) * 7), w = fx === 'floors' ? floors(x, k === 'size' ? 15 : tall) : fx === 'spring' ? spring(x) : ease(x); G.visible = s > 0; if (s > 0) { G.scale.setScalar(ease(s)); G.position.y = from + (to - from) * w + gap; } }
+  if (clip.ring) { const t = times.line, p = t ? clamp((f - t[0]) / t[1]) : 1, q = clip.ring.q, fx = effectOf(state, step, 'line'); clip.ring.quad.visible = p > 0; q.how.value = Object.keys(EFFECTS.line).indexOf(fx); q.t.value = p >= 1 ? 2 : ease(p); }
   R.reset();
 }
 export function free(R, clip) { if (clip.ring) clip.ring.free(); clip.u.anim.value.dispose(); clip.base.traverse(o => { if (o.customDepthMaterial) o.customDepthMaterial.dispose(); }); R.drop(clip); }

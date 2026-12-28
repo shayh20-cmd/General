@@ -41,7 +41,7 @@ export function loadModel(d) {
   }
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < min[k]) min[k] = pos[i]; if (pos[i] > max[k]) max[k] = pos[i]; }
-  return { layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
+  return { names: d.names || {}, layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
 }
 
 function components(q) {

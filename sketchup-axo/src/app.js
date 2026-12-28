@@ -87,7 +87,7 @@ function after(what, live) { if (film && film.on) { film.refresh(live || what !=
 function keep() { clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
 // ---------- the film screen
 let film = null;
-function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'גוררים פס כדי להקדים או לאחר, ואת הקצוות שלו כדי לקצר או להאריך · רווח: ניגון ועצירה'; }
+function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
 function undo() { if (film.on) { if (!past.length) return; film.pause(); S = JSON.parse(past.pop()); film.refresh(); return keep(); } if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
@@ -95,7 +95,7 @@ function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overla
 function fit() {
   if (!R.camData || exporting) return; const b = $('#stage').getBoundingClientRect(), a = R.camData.w / R.camData.h, w = Math.min(b.width - 32, (b.height - 32) * a), h = w / a;
   const f = $('#frame'); f.style.width = Math.round(w) + 'px'; f.style.height = Math.round(h) + 'px';
-  R.resize(w, h, Math.min(devicePixelRatio || 1, 2)); $('#over').setAttribute('viewBox', `0 0 ${R.W} ${R.H}`); overlay(); film && film.on ? film.legend() : legend();
+  R.resize(w, h, Math.min(devicePixelRatio || 1, 2)); $('#over').setAttribute('viewBox', `0 0 ${R.W} ${R.H}`); overlay(); if (film && film.on) { film.legend(); film.light(); } else legend();
 }
 const note = (t, bad) => { const n = $('#note'); n.textContent = t; n.className = bad ? 'bad' : ''; };
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
@@ -679,7 +679,7 @@ function start() {
   $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true);
-  film = createVideo({ el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
+  film = createVideo({ itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers

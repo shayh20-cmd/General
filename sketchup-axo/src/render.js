@@ -343,14 +343,14 @@ export class Renderer {
   areaLine(it) { return outline(it.pts.map(p => this.toLocal(p)), it.pts.map((_, i) => isSharp(it, i)), it.round ?? .7, true); }
 
   // Everything that belongs to one picture, so a prepared one can be put in place of another.
-  bag() { const { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, style } = this; return { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, style }; }
+  bag() { const { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, onStep, style } = this; return { base, marks, solid, shift, front, edgeU, cutScene, info, m, used, seen, seenCut, before, onStep, style }; }
   mount(bag) { this.scene.remove(this.base, this.marks); Object.assign(this, bag); this.scene.add(this.base, this.marks); this.reset(); }
-  emptyBag() { return { base: new T.Group(), marks: new T.Group(), solid: new T.Scene(), shift: [], front: [], edgeU: null, cutScene: null, info: null, m: this.m, used: new Set(), seen: [], seenCut: [], before: null, style: this.style }; }
+  emptyBag() { return { base: new T.Group(), marks: new T.Group(), solid: new T.Scene(), shift: [], front: [], edgeU: null, cutScene: null, info: null, m: this.m, used: new Set(), seen: [], seenCut: [], before: null, onStep: null, style: this.style }; }
   drop(bag) { this.dispose(bag.base); this.dispose(bag.marks); bag.solid.children.forEach(o => o.material.dispose()); if (bag.cutScene) this.dispose(bag.cutScene); }
 
   step(quiet) {
     if (this.n >= this.max || !this.cam || !this.rt) return false;
-    const st = this.style, i = this.n + 1;
+    const st = this.style, i = this.n + 1; if (this.onStep) this.onStep(i);
     // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
     let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
     // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.

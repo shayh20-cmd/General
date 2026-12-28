@@ -14,13 +14,14 @@ module AxoDiagrams
       @inst = []
       @layers = []
       @layer_index = {}
+      @names = {}
     end
 
     def scene
       walk(@model.entities, Geom::Transformation.new, '', -1, 'root', [])
       b = @model.bounds
       { v: 1, title: @model.title.to_s, origin: b.empty? ? [0, 0, 0] : xyz(b.center),
-        cam: camera, defs: @defs, inst: @inst, layers: @layers }
+        cam: camera, defs: @defs, inst: @inst, layers: @layers, names: @names }
     end
 
     def camera
@@ -90,8 +91,19 @@ module AxoDiagrams
         local = d.behavior.always_face_camera? ? facing(e.transformation, tr) : e.transformation
         c = e.material ? color_of(e.material) : color
         own = layer_of(e)
-        walk(d.entities, tr * local, path.empty? ? e.persistent_id.to_s : "#{path}/#{e.persistent_id}", c, d.entityID, own.negative? ? layers : layers | [own])
+        key = path.empty? ? e.persistent_id.to_s : "#{path}/#{e.persistent_id}"
+        name = name_of(e)
+        @names[key] = name unless name.empty?
+        walk(d.entities, tr * local, key, c, d.entityID, own.negative? ? layers : layers | [own])
       end
+    end
+
+    # What the user called it; a component without a name of its own goes by its definition.
+    def name_of(e)
+      own = e.name.to_s.strip
+      return own unless own.empty? && !e.is_a?(Sketchup::Group)
+
+      e.definition.name.to_s.strip
     end
 
     # 2D trees and people are turned towards the viewer, as SketchUp draws them.

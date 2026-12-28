@@ -62,10 +62,12 @@ module Sketchup
   Behavior = Struct.new(:face) { def always_face_camera? = face }
   class Definition < Entity
     attr_reader :entities, :behavior
+    attr_accessor :name
     def initialize(e, face = false) = (super(); @entities = e; @behavior = Behavior.new(face))
   end
   class ComponentInstance < Entity
     attr_reader :definition, :transformation
+    attr_accessor :name
     def initialize(d, t) = (super(); @definition = d; @transformation = t)
   end
   class Group < ComponentInstance; end
@@ -168,7 +170,7 @@ def sample_model(persp: false)
   tree = Sketchup::Definition.new([Sketchup::Face.new([pt(-2, 0, 0), pt(2, 0, 0), pt(2, 0, 6), pt(-2, 0, 6)])], true)
   tree_i = Sketchup::ComponentInstance.new(tree, mv.(ox + 6, oy + 2))
   m = Sketchup::Model.new
-  m.title = 'בדיקה'; parts[0].layer = m.layers[0]; m.entities = [tower, *parts, *loose, site, hidden, tree_i]
+  m.title = 'בדיקה'; tower.name = 'מגדל'; parts[0].layer = m.layers[0]; m.entities = [tower, *parts, *loose, site, hidden, tree_i]
   m.bounds = Sketchup::Bounds.new(pt(ox, oy, 19))
   t = pt(ox, oy, 8); e = pt(ox + 150, oy - 150, 150)
   up = Geom::Vector3d.new(0, 0, 1)

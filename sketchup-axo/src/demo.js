@@ -40,7 +40,7 @@ function city(changed) {
     }
     for (let q = 0; q < 2; q++) { const cx = x0 + dep + 5 + r() * Math.max(1, x1 - x0 - 2 * dep - 20), cy = y0 + dep + 4 + r() * Math.max(1, y1 - y0 - 2 * dep - 16); solid('b' + k++, [[cx, cx + 8, cy, cy + 8, 4 + r() * 4]]); }
   }
-  return { v: 1, title: 'demo', layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
+  return { v: 1, title: 'demo', names: { proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
 }
 
 // ---------- ready-made schemes, so there is something to judge at once
