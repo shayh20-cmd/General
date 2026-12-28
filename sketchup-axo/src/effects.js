@@ -2,27 +2,33 @@
 export const EFFECTS = {
   vol: { rise: 'עולה מהקרקע', cards: 'קומות נערמות כמו קלפים', blocks: 'נבנה מחלקים', popcorn: 'פופקורן', floors: 'קומה אחר קומה', stretch: 'נמתח לגובה', drop: 'נוחת מלמעלה', pop: 'קופץ למקום', slide: 'מחליק מהצד', draw: 'משורטט ומתמלא', fade: 'הופעה הדרגתית' },
   size: { smooth: 'שינוי רציף', spring: 'קפיצי', floors: 'במדרגות' },
-  paint: { up: 'מלמטה למעלה', down: 'מלמעלה למטה', side: 'מצד לצד', center: 'מהאמצע החוצה', fade: 'התחלפות הדרגתית' },
+  paint: { up: 'מלמטה למעלה', down: 'מלמעלה למטה', side: 'מצד לצד', center: 'מהאמצע החוצה', scan: 'סריקת אור', fade: 'התחלפות הדרגתית' },
   area: { spread: 'נפרש מהמרכז', popcorn: 'פופקורן', pop: 'קופץ למקום', drop: 'נוחת מלמעלה', fade: 'הופעה הדרגתית' },
-  arrow: { draw: 'מצטייר לאורך הקו', popcorn: 'פופקורן', pop: 'גדל מהאמצע', drop: 'נוחת מלמעלה', fade: 'הופעה הדרגתית' },
+  arrow: { draw: 'מצטייר לאורך הקו', flow: 'זורם כל הזמן', popcorn: 'פופקורן', pop: 'גדל מהאמצע', drop: 'נוחת מלמעלה', fade: 'הופעה הדרגתית' },
   plant: { pop: 'צצים בזה אחר זה', popcorn: 'פופקורן', grow: 'צומחים יחד', drop: 'נוחתים מלמעלה', fade: 'הופעה הדרגתית' },
   man: { walk: 'הולכים', stand: 'עומדים במקום', popcorn: 'פופקורן', pop: 'צצים בזה אחר זה', drop: 'נוחתים מלמעלה', fade: 'הופעה הדרגתית' },
-  sign: { pop: 'קופץ למקום', popcorn: 'פופקורן', drop: 'נוחת מלמעלה', slide: 'מחליק מהצד', fade: 'הופעה הדרגתית' },
+  car: { drive: 'נוסעות', stand: 'עומדות במקום', popcorn: 'פופקורן', pop: 'צצות בזו אחר זו', drop: 'נוחתות מלמעלה', fade: 'הופעה הדרגתית' },
+  sign: { pop: 'קופץ למקום', type: 'כתיבה אות אחר אות', count: 'מספר שרץ', popcorn: 'פופקורן', drop: 'נוחת מלמעלה', slide: 'מחליק מהצד', fade: 'הופעה הדרגתית' },
   out: { sink: 'שוקע', unstack: 'מתפרק קומה קומה', shrink: 'מתכווץ', fly: 'עף למעלה', fade: 'נעלם בהדרגה' },
   line: { close: 'נסגר סביב', both: 'משני הצדדים', up: 'מלמטה למעלה', fade: 'הופעה הדרגתית', run: 'רץ מסביב ונעלם', flash: 'מהבהב ונשאר' },
+  focus: { pale: 'הסביבה דוהה', dark: 'הסביבה מחשיכה', spot: 'זרקור' },
+  explode: { lift: 'הקומות נפרדות לגובה', drawer: 'הקומות נשלפות לצדדים' },
+  waves: { radar: 'גלים חוזרים', grow: 'עיגול שנפתח' },
+  sun: { smooth: 'יום רציף', steps: 'שעה אחר שעה' },
+  cam: { smooth: 'התקרבות רכה', steady: 'התקרבות אחידה' },
 };
 // Ready-made styles for the whole film; a layer that was given an effect of its own keeps it.
 export const FILMS = {
-  build: ['בנייה', { vol: 'rise', size: 'smooth', paint: 'up', area: 'spread', arrow: 'draw', plant: 'pop', man: 'walk', sign: 'pop', out: 'sink', line: 'close' }],
-  draw: ['שרטוט', { vol: 'draw', size: 'smooth', paint: 'side', area: 'spread', arrow: 'draw', plant: 'grow', man: 'walk', sign: 'fade', out: 'fade', line: 'both' }],
-  land: ['נחיתה', { vol: 'drop', size: 'spring', paint: 'down', area: 'drop', arrow: 'drop', plant: 'drop', man: 'walk', sign: 'drop', out: 'fly', line: 'close' }],
-  stack: ['ערימה', { vol: 'cards', size: 'floors', paint: 'up', area: 'popcorn', arrow: 'draw', plant: 'popcorn', man: 'walk', sign: 'popcorn', out: 'unstack', line: 'close' }],
-  calm: ['רגוע', { vol: 'fade', size: 'smooth', paint: 'fade', area: 'fade', arrow: 'fade', plant: 'fade', man: 'stand', sign: 'fade', out: 'fade', line: 'fade' }],
+  build: ['בנייה', { vol: 'rise', size: 'smooth', paint: 'up', area: 'spread', arrow: 'draw', plant: 'pop', man: 'walk', car: 'drive', sign: 'pop', out: 'sink', line: 'close' }],
+  draw: ['שרטוט', { vol: 'draw', size: 'smooth', paint: 'side', area: 'spread', arrow: 'draw', plant: 'grow', man: 'walk', car: 'drive', sign: 'fade', out: 'fade', line: 'both' }],
+  land: ['נחיתה', { vol: 'drop', size: 'spring', paint: 'down', area: 'drop', arrow: 'drop', plant: 'drop', man: 'walk', car: 'drive', sign: 'drop', out: 'fly', line: 'close' }],
+  stack: ['ערימה', { vol: 'cards', size: 'floors', paint: 'up', area: 'popcorn', arrow: 'draw', plant: 'popcorn', man: 'walk', car: 'drive', sign: 'popcorn', out: 'unstack', line: 'close' }],
+  calm: ['רגוע', { vol: 'fade', size: 'smooth', paint: 'fade', area: 'fade', arrow: 'fade', plant: 'fade', man: 'stand', car: 'stand', sign: 'fade', out: 'fade', line: 'fade' }],
 };
 // The effect of a layer `k`, or of one thing `id` in it.
 export function effectOf(state, step, k, id) {
   const fx = (state.schemes[step].vid || {}).fx || {}, ok = v => v && EFFECTS[k][v], own = id !== undefined && fx[k + '/' + id];
-  return ok(own) ? own : ok(fx[k]) ? fx[k] : (FILMS[(state.video || {}).style] || FILMS.build)[1][k];
+  return ok(own) ? own : ok(fx[k]) ? fx[k] : (FILMS[(state.video || {}).style] || FILMS.build)[1][k] || Object.keys(EFFECTS[k])[0];
 }
 
 // ---------- the little moving samples: a block (or whatever the layer holds) drawn with plain lines
@@ -48,10 +54,27 @@ export function sample(cv, k, fx, t) {
     if (f === 'draw') { const L = [[[-11, 11, 0], [11, 11, 0]], [[11, 11, 0], [11, -11, 0]], [[-11, 11, 0], [-11, 11, 26]], [[11, 11, 0], [11, 11, 26]], [[11, -11, 0], [11, -11, 26]], [[-11, 11, 26], [11, 11, 26]], [[11, 11, 26], [11, -11, 26]], [[-11, 11, 26], [-11, -11, 26]], [[-11, -11, 26], [11, -11, 26]]], v = ease(q / .6); c.globalAlpha = ease((q - .5) / .5); block(11, 26, 0, undefined, null); c.globalAlpha = 1; c.strokeStyle = INK; c.lineWidth = 1.1; if (v > 0) for (const [x, y] of L) { c.beginPath(); c.moveTo(...iso(...x)); c.lineTo(...iso(...x.map((n, i) => n + (y[i] - n) * v))); c.stroke(); } }
   } else if (k === 'size') { const v = fx === 'spring' ? back(p) : fx === 'floors' ? Math.floor(p * 4) / 4 + ease((p * 4) % 1) / 4 : e; block(11, 10 + 18 * v); }
   else if (k === 'paint') {
-    block(11, 26); c.save(); c.beginPath(); const x = 20; if (fx === 'up') c.rect(-x, 60 - 52 * p, 2 * x, 60); if (fx === 'down') c.rect(-x, 6, 2 * x, 54 * p); if (fx === 'side') c.rect(-x, 0, 2 * x * p, 60); if (fx === 'center') c.rect(-x * p, 0, 2 * x * p, 60); if (fx === 'fade') { c.globalAlpha = e; c.rect(-x, 0, 2 * x, 60); } c.clip(); block(11, 26, 0, red); c.restore();
+    block(11, 26); c.save(); c.beginPath(); const x = 20; if (fx === 'up' || fx === 'scan') c.rect(-x, 60 - 52 * p, 2 * x, 60); if (fx === 'down') c.rect(-x, 6, 2 * x, 54 * p); if (fx === 'side') c.rect(-x, 0, 2 * x * p, 60); if (fx === 'center') c.rect(-x * p, 0, 2 * x * p, 60); if (fx === 'fade') { c.globalAlpha = e; c.rect(-x, 0, 2 * x, 60); } c.clip(); block(11, 26, 0, red); c.restore(); if (fx === 'scan' && p < 1) { c.globalAlpha = .9; c.shadowColor = '#7fd0ff'; c.shadowBlur = 8; c.fillStyle = '#fff'; c.fillRect(-11, 59 - 52 * p, 22, 2.4); }
   } else if (k === 'line') {
     block(11, 26); const P = [iso(11, 11, 0), iso(-11, 11, 0), iso(-11, 11, 26), iso(-11, -11, 26), iso(11, -11, 26), iso(11, -11, 0), iso(11, 11, 0)], path = (l, v) => { let n = l.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0) * v; if (n <= 0) return; c.beginPath(); c.moveTo(...l[0]); for (let i = 1; i < l.length && n > 0; i++) { const g = Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]), m = Math.min(1, n / g); c.lineTo(l[i - 1][0] + (l[i][0] - l[i - 1][0]) * m, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * m); n -= g; } c.stroke(); };
     c.strokeStyle = '#111'; c.lineWidth = 3; if (fx === 'close') path(P, e); if (fx === 'both') { path(P.slice(0, 4), e); path([...P].reverse().slice(0, 4), e); } if (fx === 'flash') { c.globalAlpha = p >= 1 ? 1 : .5 - .5 * Math.cos(p * 5 * Math.PI); path(P, 1); } if (fx === 'run' && p < 1) { const n = P.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - P[i][0], q[1] - P[i][1]), 0); c.setLineDash([n * .3, n * 3]); c.lineDashOffset = -(e * 1.3 - .3) * n; path(P, 1); c.setLineDash([]); } if (fx === 'up') { c.beginPath(); c.rect(-20, 60 - 56 * e, 40, 60); c.clip(); path(P, 1); } if (fx === 'fade') { c.globalAlpha = e; path(P, 1); }
+  } else if (k === 'focus') {
+    block(9, 22); const D = fx === 'dark' ? '#10161c' : '#ffffff'; c.save(); c.globalAlpha = .75 * Math.min(1, e * 1.6); c.fillStyle = D; c.beginPath(); c.rect(-40, 0, 80, 60); if (fx === 'spot') c.arc(0, 36, 17, 0, 7, true); c.fill(); c.restore(); if (fx !== 'spot') block(9, 22, 0, red);
+  } else if (k === 'explode') {
+    const o = Math.sin(Math.PI * Math.min(1, p * 1.05)) ** .6 || 0; for (let i = 0; i < 4; i++) { c.save(); if (fx === 'drawer') c.translate((i % 2 ? 1 : -1) * o * 11, 0); block(10, 5.4, i * 5.4 + (fx === 'lift' ? i * o * 5 : 0), i % 2 ? red : undefined); c.restore(); }
+  } else if (k === 'waves') {
+    c.strokeStyle = c.fillStyle = '#2f7f9e'; c.lineWidth = 1.6; const ring = (r, a) => { c.globalAlpha = a; c.beginPath(); c.ellipse(0, 42, r, r * .57, 0, 0, 7); c.stroke(); }; if (fx === 'radar') for (let i = 0; i < 3; i++) { const v = (p * 1.4 + i / 3) % 1; ring(v * 32, 1 - v); } else { c.globalAlpha = .22; c.beginPath(); c.ellipse(0, 42, 30 * e, 17 * e, 0, 0, 7); c.fill(); ring(30 * e, 1); } c.globalAlpha = 1; c.beginPath(); c.arc(0, 42, 2.4, 0, 7); c.fill();
+  } else if (k === 'sun') {
+    const v = fx === 'steps' ? Math.floor(p * 5) / 5 + ease(((p * 5) % 1) * 2) / 5 : p, a = Math.PI * (.12 + .76 * v), X = Math.cos(a), Y = Math.sin(a), L = -X * 26 / Math.max(.35, Y); poly([iso(-9, 9, 0), iso(9, 9, 0), iso(9, -9, 0)].flatMap((q, i) => (i === 1 ? [q] : [q, [q[0] + L * .8, q[1] + 3]])).slice(0, 5), 'rgba(40,50,60,.28)', null); block(9, 18); c.strokeStyle = '#c9ced3'; c.lineWidth = 1; c.beginPath(); c.arc(0, 42, 36, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); c.fillStyle = '#f0a92e'; c.beginPath(); c.arc(X * 36, 42 - Y * 36, 4.6, 0, 7); c.fill();
+  } else if (k === 'cam') {
+    const z = 1 + .8 * (fx === 'steady' ? p : e); c.translate(0, 34); c.scale(z, z); c.translate(0, -34); for (const [x, y, h] of [[-26, -6, 12], [24, -8, 9], [0, 0, 20], [-20, 14, 8]]) { c.save(); c.translate(x, y); block(6, h, 0, h === 20 ? red : undefined); c.restore(); }
+  } else if (k === 'car') {
+    const go = fx === 'drive', road = [[-34, 22], [34, 56], [34, 44], [-34, 10]].map(([x, y]) => [x, y + 4]); poly(road, '#c9ced3', null); [[-12, 1], [10, -1]].forEach(([o, d], i) => {
+      const u = fx === 'pop' || fx === 'popcorn' || fx === 'drop' ? (p - i * .25) / .7 : p, [a, h, y] = fx === 'popcorn' ? corn(u) : fx === 'pop' ? [back(u), back(u), 0] : [1, 1, 0]; if (a <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); if (fx === 'fade') c.globalAlpha = ease(p); const x = o + (go ? d * (p - .5) * 26 : 0); c.translate(x, 37 + x * .5 + d * 3.4 - y * 12 - (fx === 'drop' ? (1 - land(u)) * 60 : 0)); c.scale(a, h);
+      const K = (x0, y0, w, l, t, col) => { const q = (x, y, z) => [(x - y) * .87, (x + y) * .5 - z]; poly([q(x0, y0 + l, 0), q(x0 + w, y0 + l, 0), q(x0 + w, y0 + l, t), q(x0, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[1], null); poly([q(x0 + w, y0 + l, 0), q(x0 + w, y0, 0), q(x0 + w, y0, t), q(x0 + w, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[2], null); poly([q(x0, y0, t), q(x0 + w, y0, t), q(x0 + w, y0 + l, t), q(x0, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[0], null); }; const Q = i ? ['#4aa0c0', '#2f7f9e', '#235f77'] : red; K(-8, -3, 16, 6, 3.4, Q); K(-4.5, -2.6, 8, 5.2, 2.8, ['#eef1f3', '#55606a', '#3a444c', 3.4]); c.restore();
+    });
+  } else if (k === 'sign' && (fx === 'type' || fx === 'count')) {
+    c.fillStyle = INK; c.font = '700 15px Arial,sans-serif'; c.textBaseline = 'middle'; if (fx === 'count') { c.textAlign = 'center'; c.fillText(Math.round(12400 * e).toLocaleString('en'), 0, 34); } else { const t = 'רחוב', n = Math.ceil(p * t.length); c.direction = 'rtl'; c.textAlign = 'right'; c.fillText(t.slice(0, n), 18, 34); if (p < 1) c.fillRect(17 - c.measureText(t.slice(0, n)).width, 26, 1.4, 15); }
   } else if (k === 'man') {
     const walk = fx === 'walk'; [[-12, 1], [2, -1], [13, 1]].forEach(([o, d], i) => {
       const u = fx === 'pop' || fx === 'popcorn' || fx === 'drop' ? (p - i * .2) / .6 : p, [a, h, y] = fx === 'popcorn' ? corn(u) : fx === 'pop' ? [back(u), back(u), 0] : [1, 1, 0]; if (a <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); if (fx === 'fade') c.globalAlpha = ease(p);
@@ -61,11 +84,11 @@ export function sample(cv, k, fx, t) {
   } else {
     const all = k === 'plant' ? [-11, 0, 11] : [0]; if (fx === 'fade' || fx === 'slide') c.globalAlpha = e;
     all.forEach((o, i) => {
-      const u = k === 'plant' && fx !== 'fade' && fx !== 'grow' ? (p - i * .25) / .5 : p, z = { fade: 1, slide: 1, drop: 1, draw: 1, grow: ease(u), spread: ease(u) }[fx] ?? back(u); const [sx, sy, hop] = fx === 'popcorn' ? corn(u) : [z, z, 0]; if (sx <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); const [x, y] = iso(o, -o * .2, 0); c.translate(x + (fx === 'slide' ? (1 - e) * 24 : 0), y - (fx === 'drop' ? (1 - land(u)) * 60 : 0) - hop * 14); c.scale(sx, sy);
+      const u = k === 'plant' && fx !== 'fade' && fx !== 'grow' ? (p - i * .25) / .5 : p, z = { fade: 1, slide: 1, drop: 1, draw: 1, flow: 1, grow: ease(u), spread: ease(u) }[fx] ?? back(u); const [sx, sy, hop] = fx === 'popcorn' ? corn(u) : [z, z, 0]; if (sx <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); const [x, y] = iso(o, -o * .2, 0); c.translate(x + (fx === 'slide' ? (1 - e) * 24 : 0), y - (fx === 'drop' ? (1 - land(u)) * 60 : 0) - hop * 14); c.scale(sx, sy);
       if (k === 'plant') { c.strokeStyle = '#5d524a'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -9); c.stroke(); c.fillStyle = '#5f8f86'; c.beginPath(); c.arc(0, -13, 5.6, 0, 7); c.fill(); }
       if (k === 'area') poly([[-20, 0], [-2, -10], [19, 0], [1, 10]], '#7fb069', null);
       if (k === 'sign') { c.strokeStyle = '#2f7f9e'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -16); c.stroke(); c.fillStyle = '#2f7f9e'; c.beginPath(); c.arc(0, -24, 9, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, -24, 3.4, 0, 7); c.fill(); }
-      if (k === 'arrow') { const v = fx === 'draw' ? Math.max(.05, e) : 1, X = -22 + 40 * v, Y = 10 - 20 * v; c.strokeStyle = c.fillStyle = RED; c.lineWidth = 5; c.lineCap = 'butt'; c.beginPath(); c.moveTo(-22, 10); c.lineTo(X - 5, Y + 2.5); c.stroke(); c.save(); c.translate(X, Y); c.rotate(-.464); c.beginPath(); c.moveTo(5, 0); c.lineTo(-6, -7); c.lineTo(-6, 7); c.fill(); c.restore(); }
+      if (k === 'arrow') { const v = fx === 'draw' ? Math.max(.05, e) : 1, run = fx === 'flow', X = -22 + 40 * v, Y = 10 - 20 * v; c.strokeStyle = c.fillStyle = RED; c.lineWidth = 5; c.lineCap = 'butt'; c.beginPath(); c.moveTo(-22, 10); c.lineTo(X - 5, Y + 2.5); c.stroke(); if (run) { c.strokeStyle = '#fff'; c.lineWidth = 3; c.setLineDash([6, 9]); c.lineDashOffset = -p * 45; c.beginPath(); c.moveTo(-22, 10); c.lineTo(X - 5, Y + 2.5); c.stroke(); c.setLineDash([]); } c.save(); c.translate(X, Y); c.rotate(-.464); c.beginPath(); c.moveTo(5, 0); c.lineTo(-6, -7); c.lineTo(-6, 7); c.fill(); c.restore(); }
       c.restore();
     });
   }

@@ -260,6 +260,7 @@ export class Renderer {
   }
   // 1% of the picture height at the depth of p, so icons keep one size in perspective.
   pageScale(p) { const f = this.focus, c = this.cam; return c.isPerspectiveCamera ? this.unit * Math.max(.02, p.clone().sub(c.position).dot(this.dir) / f.clone().sub(c.position).dot(this.dir)) : this.unit; }
+  toModel(v) { const o = this.m.origin; return [v.x + o[0], o[1] - v.z, v.y + o[2]]; }
   toLocal(p) { const o = this.m.origin; return V(p[0] - o[0], p[2] - o[2], -(p[1] - o[1])); }
   toWorld(v) { const o = this.m.origin; return [v.x + o[0], -v.z + o[1], v.y + o[2]]; }
 
@@ -276,7 +277,7 @@ export class Renderer {
       if (it.kind === 'arrow') {
         const t = at[it.type]; if (!t || pts.length < 2) return;
         const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts: outline(pts, pts.map((_, i) => isSharp(it, i)), it.round ?? .7), w, heads: t.heads, from: a, to: C(t.color), flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
-        const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash); return m; };
+        const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash, !!list); return m; };
         const g = arrowGeometry(o); if (!g) return;
         if (st.halo && t.dash === 'solid') { const h = new T.Mesh(arrowGeometry({ ...o, grow: u * .3, from: WHITE, to: WHITE }), this.flat(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }))); h.renderOrder = z - .03; this.marks.add(h); }
         own.grow = p => { // only the first part of the way
@@ -355,7 +356,7 @@ export class Renderer {
     let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
     // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.
     const isSun = !skyE || i % 3 === 1, k = !skyE ? i : isSun ? (i + 2) / 3 : i - Math.floor((i + 2) / 3), u = hal(k, 2), w = 2 * Math.PI * hal(k, 3);
-    const el = st.el * Math.PI / 180, az = st.az * Math.PI / 180, d = V(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    const [el, az] = this.hour || [st.el * Math.PI / 180, st.az * Math.PI / 180], d = V(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     if (isSun) { // jitter across the disc of the sun
       const a = d.clone().cross(V(0, 1, 0)).normalize(), b = a.clone().cross(d), r = st.blur * .16 * Math.sqrt(u); d.addScaledVector(a, r * Math.cos(w)).addScaledVector(b, r * Math.sin(w)).normalize();
     } else { const y = .04 + .96 * u, r = Math.sqrt(1 - y * y); d.set(r * Math.cos(w), y, r * Math.sin(w)); }
@@ -367,11 +368,11 @@ export class Renderer {
     c.up.set(Math.cos(i * 2.4), .01, Math.sin(i * 2.4)); L.shadow.normalBias = texel * 2.6; L.shadow.bias = -texel * .6 / (D * 2);
     const warm = st.warm || 0;
     L.color.setRGB(1, 1 - .05 * warm, 1 - .12 * warm); if (!isSun) L.color.setRGB(1 - .06 * warm, 1 - .06 * warm, 1);
-    L.intensity = Math.PI * (isSun ? sunE / Math.sin(el) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);
+    L.intensity = Math.PI * (isSun ? sunE / (this.hour ? Math.max(.3, Math.sin(el)) : Math.sin(el)) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);
     // Offsets along the line of sight keep the picture unchanged and only move depth.
     const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
     this.shift.forEach(([o, k, w]) => off(o, k - (w || 0) * 75 / this.H)); this.front.forEach(([o, k]) => off(o, -k));
-    this.cam.setViewOffset(this.W, this.H, hal(i, 5) - .5, hal(i, 7) - .5, this.W, this.H);
+    { const [x, y, z] = this.view || [0, 0, 1]; this.cam.setViewOffset(this.W, this.H, x + (hal(i, 5) - .5) / z, y + (hal(i, 7) - .5) / z, this.W / z, this.H / z); }
     this.aoU.aoK.value = st.face || 0;
     if (st.face || this.edgeU || this.marks.children.length) {
       this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
@@ -387,11 +388,14 @@ export class Renderer {
       q.r.value = Math.max(1, st.sil * .25 * k); q.seed.value = hal(i, 2); q.wob.value = (st.sketch || 0) * this.H * .009 * k; q.cell.value = this.H * .08 * k;
     }
     if (this.before) this.before();
-    this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.cam.clearViewOffset();
+    this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.look2();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
     this.n = i; if (!quiet) this.present(); return true;
   }
+  // The part of the picture that fills the frame in the film: left, top and how many times larger. Everything measured on the screen follows.
+  look2() { if (this.view) { const [x, y, z] = this.view; this.cam.setViewOffset(this.W, this.H, x, y, this.W / z, this.H / z); } else this.cam.clearViewOffset(); this.flatN = null; }
+  crop(v) { this.view = v; if (this.cam) this.look2(); }
   present() { // the finished picture, with the edges fading into the page
     this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = +this.style.vignette; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
   }
@@ -497,7 +501,12 @@ export const faceKey = (P, f) => `f:${P.alias ? '' : P.key}:${f.pid}`;
 
 const star = (pts, c) => { let s = 0; return pts.every((p, i) => { const q = pts[(i + 1) % pts.length], k = Math.sign((p.x - c.x) * (q.z - c.z) - (q.x - c.x) * (p.z - c.z)); if (!s) s = k; return k === s && k !== 0; }); };
 
-function dash(m, kind) {
+function dash(m, kind, film) {
+  if (film) { // the same dashes, able to move along; a full arrow gets a light that runs through it
+    const u = m.userData.flow = { flow: { value: 0 }, glow: { value: 0 } }, x = '(vD.x-flow)', test = { dashed: `mod(${x},3.2)>2.`, dotted: `length(vec2(mod(${x},1.8)-.9,vD.y))>.5` }[kind];
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = 'attribute vec3 ds;varying vec3 vD;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=ds;'); s.fragmentShader = 'uniform float flow,glow;varying vec3 vD;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${test ? `if(vD.z<.5&&${test})discard;` : `float gl=mod(${x},8.)/8.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),glow*.75*smoothstep(.35,.95,gl)*(1.-smoothstep(.95,1.,gl)));`}`); };
+    m.customProgramCacheKey = () => 'flow' + kind; return;
+  }
   if (kind === 'solid') return;
   const test = kind === 'dashed' ? 'mod(vD.x,3.2)>2.' : 'length(vec2(mod(vD.x,1.8)-.9,vD.y))>.5';
   m.onBeforeCompile = s => {

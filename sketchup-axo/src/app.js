@@ -15,7 +15,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
 let fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', stand: false, stem: true, w: 0, d: 0, fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
-const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' } };
+const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' }, car: { what: 'car', gap: 14, h: 1.6, color: '#e9ebec' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44', bg: '#ffffff', plate: false, stand: false, stem: true }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id);
 
@@ -340,7 +340,7 @@ function panel() {
   else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
   else if (tool === 'text') have.item = (sec('טקסט', ...textOpts(txt, fn => { fn(); draft = null; panel(); overlay(); }, () => {})));
-  else if (tool === 'scatter') have.item = (sec('עצים ואנשים', seg({ tree: 'עצים', man: 'אנשים' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
+  else if (tool === 'scatter') have.item = (sec('עצים, אנשים ומכוניות', seg({ tree: 'עצים', man: 'אנשים', car: 'מכוניות' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
   else have.item = sec('אלמנט', el('p', { className: 'dim', textContent: units.length ? `${unitCount()}. עורכים תחת "צביעה". Shift מוסיף או מוריד, לחיצה כפולה נכנסת פנימה, Esc חוזר.` : 'לוחצים על גוף או על אלמנט בתמונה, או בוחרים כלי מהסרגל.' }), ...(clip && tool === 'select' ? [el('button', { textContent: `הדבקת "${itemName(clip.it)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
   if (isOpen('style')) have.style = (sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
@@ -365,7 +365,7 @@ function textOpts(o, set, live) {
     el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; live(); }), el('i'), swatch('area', 'צבע הרקע', o.bg || '#ffffff', v => { o.bg = v; o.plate = true; $('[data-none=plate]').setAttribute('aria-pressed', 'false'); live(); }),
       el('button', { className: 'swatch', innerHTML: SWATCH.noFill, 'data-tip': 'בלי רקע', 'aria-label': 'בלי רקע', 'data-none': 'plate', 'aria-pressed': !o.plate, onclick: () => { set(() => { o.plate = !o.plate; o.bg = o.bg || '#ffffff'; }); $('[data-none=plate]').focus(); } }))];
 }
-const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), el('div', { className: 'paint' }, swatch(o.what === 'tree' ? 'tree' : 'man', o.what === 'tree' ? 'צבע העצים' : 'צבע האנשים', o.color, v => { o.color = v; done(); }))];
+const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, o.what === 'car' ? 60 : 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), el('div', { className: 'paint' }, swatch(o.what === 'tree' ? 'tree' : 'man', { tree: 'צבע העצים', car: 'צבע המכוניות' }[o.what] || 'צבע האנשים', o.color, v => { o.color = v; done(); }))];
 const ORDER = {
   front: ['הבאה לקדמה', '<path class="s" d="M4 4h16v2.200H4z"/><path d="M12 20V9.500M7.500 14 12 9.500l4.500 4.500"/>'],
   up: ['קדימה', '<path d="M12 19V6M7 11l5-5 5 5"/>'],

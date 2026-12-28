@@ -4,7 +4,7 @@ import { unitAt, looseBody, group } from './units.js';
 import { EFFECTS, FILMS, effectOf, sample } from './effects.js';
 
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg>';
-const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', sign: '#7b6a9b', line: '#1f2a33' };
+const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
 const clock = t => { const s = Math.floor(t + 1e-6); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, secs = n => (Math.round(n * 10) / 10).toString();
 
 export function createVideo(app) {
@@ -14,16 +14,32 @@ export function createVideo(app) {
   const dur = i => (S().schemes[i].vid || {}).dur || 4, total = () => S().schemes.reduce((t, _, i) => t + dur(i), 0), start = i => S().schemes.slice(0, i).reduce((t, _, j) => t + dur(j), 0);
   // The step a moment belongs to, and how far into it.
   const where = t => { const n = S().schemes.length; let i = 0; while (i < n - 1 && t >= start(i + 1) - 1e-6) i++; return [i, Math.min(1, (t - start(i)) / dur(i))]; };
-  const signature = () => JSON.stringify([S().schemes.map(s => [s.paint, s.items, s.hide]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
+  const signature = () => JSON.stringify([S().schemes.map(s => [s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
   const vid = i => S().schemes[i].vid || (S().schemes[i].vid = {});
-  function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; }
+  function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; before.clear(); if (R()) { R().hour = null; R().crop(null); } }
+  // What lies over the picture: the end of the step before while it gives way to this one, and the hour of the sun.
+  const before = new Map(), cover = el('canvas', { id: 'cover' }); $('#gl').after(cover);
+  const trans = i => { const t = i && vid(i).trans; return t && t.k !== 'none' ? { len: 1, ...t } : null; };
+  function lastOf(i) { // a picture of the end of step i, made once
+    if (before.has(i)) return before.get(i); const r = R(), c = el('canvas', { width: r.cv.width, height: r.cv.height }); r.mount(clips[i]); setTime(r, S(), i, clips[i], 1 - 1e-6); for (let k = 0; k < Math.min(24, r.samples); k++) r.step(true); r.present(); c.getContext('2d').drawImage(r.cv, 0, 0); before.set(i, c); r.mount(clips[shown]); return c;
+  }
+  function veil(i, f) {
+    const t = trans(i), p = t ? f * dur(i) / t.len : 1, w = R().cv.width, h = R().cv.height, clock = clips[i].clock, was = p < 1 && lastOf(i - 1); if (cover.width !== w || cover.height !== h) { cover.width = w; cover.height = h; } const x = cover.getContext('2d'); x.clearRect(0, 0, w, h);
+    if (was) {
+      const e = p * p * (3 - 2 * p); x.save(); if (t.k === 'dissolve') { x.globalAlpha = 1 - e; x.drawImage(was, 0, 0); }
+      if (t.k === 'wipe') { const a = w * (1 - e); x.beginPath(); x.rect(0, 0, a, h); x.clip(); x.drawImage(was, 0, 0); x.fillStyle = '#ffffff'; x.fillRect(a - w * .004, 0, w * .004, h); }
+      if (t.k === 'blur') { x.globalAlpha = 1 - e; x.filter = `blur(${Math.round(w * .02 * e)}px)`; x.drawImage(was, 0, 0); }
+      if (t.k === 'white') { if (p < .5) x.drawImage(was, 0, 0); x.globalAlpha = 1 - Math.abs(p * 2 - 1); x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); } x.restore();
+    }
+    if (clock !== null && clock !== undefined) { const m = Math.round(clock * 12) * 5, k = h / 700; x.save(); x.font = `700 ${26 * k}px "Segoe UI",Arial,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffffffe0'; x.fillRect(w - 118 * k, 20 * k, 98 * k, 42 * k); x.fillStyle = '#1f2a33'; x.fillText(`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, w - 69 * k, 42 * k); x.restore(); }
+  }
   function build() {
     drop(); const r = R(), subj = subject(r, S()); clips = S().schemes.map((_, i) => prepare(r, S(), i, subj));
     thumbs = clips.map((c, i) => { r.mount(c); setTime(r, S(), i, c, 1); for (let k = 0; k < 6; k++) r.step(true); r.present(); const t = el('canvas', { width: 300, height: 170 }), w = r.cv.width, h = r.cv.height, z = Math.min(w / 300, h / 170) * .8; t.getContext('2d').drawImage(r.cv, (w - 300 * z) / 2, (h - 170 * z) / 2, 300 * z, 170 * z, 0, 0, 300, 170); return t; });
     shown = -1; sign = signature(); // drawing gives the elements their order, so only now
   }
   function seek(t, keep) { T = Math.max(0, Math.min(total(), t)); if (!keep) pause(); place(); marks(); }
-  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming) r.setPick(); const first = shown < 0; shown = i; if (!first) { steps(); panel(); } } setTime(r, S(), i, clips[i], f); legend(); }
+  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming) r.setPick(); const first = shown < 0; shown = i; if (!first) { steps(); panel(); } } if (f < 1 && trans(i) && f * dur(i) < trans(i).len) lastOf(i - 1); setTime(r, S(), i, clips[i], f); veil(i, f); legend(); }
   const stretch = (i, from, to) => { T = start(i) + from * dur(i); play(start(i) + Math.min(1, to) * dur(i)); };
   function play(to = total()) { over = null; light(); if (T >= to - .01) T = 0; until = to; playing = true; last = 0; slow = 0; q = Math.min(12, R().samples); marks(); }
   function pause() { if (!playing) return; playing = false; marks(); light(); }
@@ -71,30 +87,62 @@ export function createVideo(app) {
   // Shows on the picture what the line under the pointer, or the picked one, stands for.
   function light() {
     const o = $('#over'); if (!on || shown < 0) return; o.replaceChildren(); const q = aim ? { aim } : over || (pick.id !== undefined ? pick : null), r = R(), c = clips[shown]; if (!q || playing || !r.cam) return; const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
+    if (q.aim && q.aim.pt) return;
     const all = q.aim ? [{ name: q.aim.it ? { it: q.aim.it } : { parts: [...new Set(q.aim.tris.map(t => r.m.faces[r.m.triFace[t]].part))] } }] : c.cast.filter(a => a.k === q.k && (q.id === undefined || a.id === q.id)), parts = new Set(all.flatMap(a => a.name.parts || [])), m = r.m;
     if (parts.size) { const tris = []; for (let t = 0; t < m.tris; t++) if (parts.has(m.faces[m.triFace[t]].part)) tris.push(t); s('filter', { id: 'ring', x: 0, y: 0, width: r.W, height: r.H, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' }).innerHTML = '<feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="linear" slope="8"/></feComponentTransfer><feMorphology in="a" operator="dilate" radius="2.5" result="b"/><feFlood flood-color="#0b84c4"/><feComposite operator="in" in2="b"/><feComposite operator="out" in2="a"/>'; s('path', { d: r.unitPath({ tris }), class: 'unit', filter: 'url(#ring)' }); }
+    for (const a of all) if (a.name.pt) { const [x, y] = r.project(r.toLocal(a.name.pt)); s('circle', { cx: x, cy: y, r: 6, class: 'dot' }); }
     for (const a of all) if (a.name.it) { const p = a.name.it.pts.map(v => r.project(r.toLocal(v))); if (p.length > 1) s('polyline', { points: p.map(v => v.join()).join(' '), class: 'guide' }); p.forEach(([x, y]) => s('circle', { cx: x, cy: y, r: 5, class: 'dot' })); }
   }
   // ---------- outlines: chosen in the picture, or for the picked layer. A click takes the outermost group; the same place again goes one level in.
-  let aiming = false, aim = null, fresh = null;
+  // The same way for what else is added to a step: what stays clear while the rest fades, a volume that opens into storeys, circles around a point.
+  let aiming = '', aim = null, fresh = null;
   const ringsOf = i => vid(i).rings || [];
+  const showNew = (k, id) => { const i = where(T)[0], c = clips[i], a = c.cast.find(q => q.k === k && q.id === id); unfolded.add(k); choose(k, id); if (a) { const [s, l] = span(a, timing(c, vid(i)), vid(i)); stretch(i, Math.max(0, s - .01), s + l); } };
   function addRing(key, instead) {
-    const i = where(T)[0]; change(() => { const l = ringsOf(i).filter(q => q.key !== instead); vid(i).rings = l.some(q => q.key === key) ? l : [...l, { key, color: '#111418', w: 1.6 }]; }, 'film');
-    unfolded.add('line'); choose('line', key); const c = clips[i], a = c.cast.find(q => q.k === 'line' && q.id === key); if (a) { const [s, l] = span(a, timing(c, vid(i)), vid(i)); stretch(i, Math.max(0, s - .01), s + l); }
+    const i = where(T)[0]; change(() => { const l = ringsOf(i).filter(q => q.key !== instead); vid(i).rings = l.some(q => q.key === key) ? l : [...l, { key, color: '#111418', w: 1.6 }]; }, 'film'); showNew('line', key);
+  }
+  function add(what, key, instead, pt) {
+    if (what === 'line') return addRing(key, instead); const i = where(T)[0], v = vid(i);
+    change(() => {
+      if (what === 'focus') { const l = ((v.focus || {}).keys || []).filter(k => k !== instead); v.focus = { w: .75, ...v.focus, keys: l.includes(key) ? l : [...l, key] }; }
+      if (what === 'explode') { const l = (v.explode || []).filter(q => q.key !== instead && q.key !== key && !q.key.startsWith(key + '/') && !key.startsWith(q.key + '/')); v.explode = [...l, { key, w: 2.4 }]; }
+      if (what === 'waves') v.waves = [...(v.waves || []), { key, pt, color: '#2f7f9e', w: Math.max(5, Math.round(R().unit * 14)) }];
+      if (what === 'sun') v.sun = { a: 8, b: 17, s: 'equal' }; if (what === 'cam') v.zoom = { to: 1.5 };
+    }, 'film'); showNew(what, what === 'focus' || what === 'sun' || what === 'cam' ? what : key);
   }
   function under(e) {
+    if (aiming === 'waves') { const r = R(), b = $('#frame').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, h = r.hit(x, y); if (!h) return []; return [{ key: Math.random().toString(36).slice(2, 9), pt: r.toModel(h.point) }]; }
     const r = R(), b = $('#frame').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, model = r.m, h = r.hit(x, y), tall = h && r.m.parts[h.part].y1 - r.m.parts[h.part].y0 > .5; if (tall) { const P = model.parts[h.part]; if (P.alias) return [looseBody(model, h.part)].map(u => ({ key: u.k, tris: u.tris })); const out = [unitAt(model, h)]; for (let n = P.key.indexOf('/', out[0].k.length + 1); out[out.length - 1].k !== P.key; n = P.key.indexOf('/', n + 1)) { out.push(group(model, n < 0 ? P.key : P.key.slice(0, n))); if (n < 0) break; } return out.map(u => ({ key: u.k, tris: u.tris })); }
-    const list = clips[shown].marks.children.filter(g => g.visible && g.userData.it && ['area', 'shape', 'arrow'].includes(g.userData.it.kind) && S().schemes[shown].items.includes(g.userData.it)), ray = r.aim(x, y), hit = list.reverse().find(g => g.children.some(o => o.isMesh && !o.isLineSegments2 && ray.intersectObject(o, false).length)); return hit ? [{ key: hit.userData.it.id, it: hit.userData.it }] : [];
+    const list = clips[shown].marks.children.filter(g => g.visible && g.userData.it && ['area', 'shape', 'arrow'].includes(g.userData.it.kind) && S().schemes[shown].items.includes(g.userData.it)), ray = r.aim(x, y), hit = list.reverse().find(g => g.children.some(o => o.isMesh && !o.isLineSegments2 && ray.intersectObject(o, false).length)); return hit && aiming !== 'explode' ? [{ key: hit.userData.it.id, it: hit.userData.it }] : [];
   }
   const nextOf = l => { const n = fresh ? l.findIndex(q => q.key === fresh) : -1; return l[(n + 1) % l.length]; };
-  function aimAt(v) { aiming = v; aim = fresh = null; document.body.classList.toggle('aiming', v); if (v) { pause(); R().setPick(); seek(start(where(T)[0]) + dur(where(T)[0]) - 1e-3); } panel(); light(); }
+  function aimAt(v) { aiming = v; aim = fresh = null; document.body.classList.toggle('aiming', !!v); if (v) { pause(); R().setPick(); seek(start(where(T)[0]) + dur(where(T)[0]) - 1e-3); } panel(); light(); }
   $('#frame').addEventListener('pointermove', e => { if (!on || !aiming || playing) return; aim = under(e)[0] || null; light(); });
-  $('#frame').addEventListener('pointerdown', e => { if (!on || !aiming || e.button) return; e.preventDefault(); e.stopPropagation(); if (playing) { pause(); return; } const l = under(e); if (!l.length) return; const q = nextOf(l), old = fresh && l.some(x => x.key === fresh) && l.length > 1 ? fresh : null; aim = null; addRing(q.key, old); fresh = q.key; }, true);
+  $('#frame').addEventListener('pointerdown', e => { if (!on || !aiming || e.button) return; e.preventDefault(); e.stopPropagation(); if (playing) { pause(); return; } const l = under(e); if (!l.length) return; const q = nextOf(l), old = fresh && l.some(x => x.key === fresh) && l.length > 1 ? fresh : null; aim = null; add(aiming, q.key, old, q.pt); if (aiming === 'waves') aimAt(''); else fresh = q.key; }, true);
+  const ADD = { line: 'קו מתאר', focus: 'מיקוד', explode: 'פירוק לקומות', waves: 'גלים מנקודה', sun: 'מסלול שמש', cam: 'זום' };
+  const HINT = { line: 'לוחצים בתמונה על נפח או צורה', focus: 'לוחצים על מה שיישאר בולט. אפשר לבחור כמה', explode: 'לוחצים על הנפח שייפתח לקומות', waves: 'לוחצים על הנקודה שממנה הגלים מתפשטים' };
   function ringPanel() {
-    const i = where(T)[0], q = pick.k === 'line' && ringsOf(i).find(x => x.key === pick.id), o = opts(), live = (k, v) => { q[k] = v; app.after('film', true); };
-    return [el('p', { className: 'dim', textContent: aiming ? 'לוחצים בתמונה על נפח או צורה. לחיצה נוספת באותו מקום עוברת לחלק הפנימי יותר.' : 'קו שנסגר סביב נפח או צורה בשלב הזה.' }), el('button', { textContent: aiming ? 'סיום הבחירה' : 'בחירת נפח או צורה בתמונה', 'aria-pressed': aiming, onclick: () => aimAt(!aiming) }),
-      ...(q ? [el('div', { className: 'paint' }, swatch('line', 'צבע הקו', q.color, v => live('color', v))), row('עובי', range(q.w, .6, 5, .2, v => live('w', v))), check('נשאר גם בשלבים הבאים', q.keep !== false, v => change(() => { ringsOf(i).find(x => x.key === q.key).keep = v; }, 'film')), el('button', { className: 'ghost', textContent: 'הסרת הקו', onclick: () => { fresh = null; change(() => { vid(i).rings = ringsOf(i).filter(x => x.key !== q.key); for (const k of ['fx', 't']) if (vid(i)[k]) delete vid(i)[k]['line/' + q.key]; }, 'film'); } })] : []),
-      check('קו מתאר סביב הפרויקט כולו בסוף הסרטון', o.line, v => change(() => { S().video = { ...S().video, line: v }; }, 'film'))];
+    const i = where(T)[0], v = vid(i), { k, id } = pick, o = opts(), hour = h => `${Math.floor(h)}:${h % 1 ? '30' : '00'}`;
+    const press = w => { if (aiming) return aimAt(aiming === w ? '' : w); if (w === 'sun' || w === 'cam') { if (v[w === 'cam' ? 'zoom' : w]) choose(w, w); else add(w); } else aimAt(w); };
+    // The settings of the picked one, whichever kind it is.
+    const list = { line: 'rings', explode: 'explode', waves: 'waves' }[k], q = id !== undefined && (list ? (v[list] || []).find(x => x.key === id) : { focus: v.focus, sun: v.sun, cam: v.zoom }[k]), live = (n, x) => { q[n] = x; app.after('film', true); }, now = (n, x) => change(() => { (list ? v[list].find(y => y.key === id) : v[k === 'cam' ? 'zoom' : k])[n] = x; }, 'film');
+    const drop = () => { fresh = null; change(() => { if (list) v[list] = v[list].filter(x => x.key !== id); else delete v[k === 'cam' ? 'zoom' : k]; for (const n of ['fx', 't']) if (v[n]) for (const x of [`${k}/${id}`, ...(list && (v[list] || []).length ? [] : [k])]) delete v[n][x]; }, 'film'); };
+    const own = !q ? [] : [el('p', { className: 'which', textContent: ADD[k] }), ...({
+      line: () => [el('div', { className: 'paint' }, swatch('line', 'צבע הקו', q.color, x => live('color', x))), row('עובי', range(q.w, .6, 5, .2, x => live('w', x))), check('נשאר גם בשלבים הבאים', q.keep !== false, x => now('keep', x))],
+      focus: () => [row('עוצמה', range(q.w, .2, 1, .05, x => live('w', x)))],
+      explode: () => [row('מרווח', range(q.w, .5, 8, .1, x => live('w', x)))],
+      waves: () => [el('div', { className: 'paint' }, swatch('line', 'צבע הגלים', q.color, x => live('color', x))), row('רדיוס', range(q.w, 5, Math.max(200, Math.round(R().unit * 60)), 5, x => { live('w', x); $('#far').textContent = `${x} מ'`; })), el('p', { id: 'far', className: 'dim', textContent: `${q.w} מ'` })],
+      sun: () => [row('משעה', range(q.a, 5, 19, .5, x => { live('a', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; })), row('עד שעה', range(q.b, 5, 19, .5, x => { live('b', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; })), el('p', { id: 'hours', className: 'dim', textContent: `${hour(q.a)} עד ${hour(q.b)}` }), seg({ summer: 'קיץ', equal: 'אביב וסתיו', winter: 'חורף' }, q.s, x => now('s', x)), check('להציג שעה בתמונה', q.clock !== false, x => now('clock', x)), el('p', { className: 'dim', textContent: 'מחושב לקו הרוחב של ישראל. הצפון הוא הציר הירוק של המודל.' })],
+      cam: () => [row('פי כמה', range(q.to, 1, 4, .1, x => live('to', x))), seg({ proj: 'אל הפרויקט', mid: 'אל מרכז התמונה' }, q.at || 'proj', x => now('at', x))],
+    })[k](), el('button', { className: 'ghost', textContent: { line: 'הסרת הקו', focus: 'הסרת המיקוד', explode: 'הסרת הפירוק', waves: 'הסרת הגלים', sun: 'הסרת מסלול השמש', cam: 'הסרת הזום' }[k], onclick: drop })];
+    return [...own, el('div', { className: 'adds' }, ...Object.entries(ADD).map(([w, t]) => el('button', { textContent: t, 'data-add': w, 'aria-pressed': aiming === w, onclick: () => press(w) }))),
+      ...(aiming ? [el('p', { className: 'dim', textContent: HINT[aiming] + (aiming === 'waves' ? '.' : '. לחיצה נוספת באותו מקום עוברת לחלק הפנימי יותר.') }), el('button', { textContent: 'סיום הבחירה', onclick: () => aimAt('') })] : []),
+      check('קו מתאר סביב הפרויקט כולו בסוף הסרטון', o.line, x => change(() => { S().video = { ...S().video, line: x }; }, 'film'))];
+  }
+  // How a step takes over from the one before it.
+  function transPanel(i) {
+    if (!i) return []; const t = vid(i).trans || { k: 'none' };
+    return [el('p', { textContent: 'כניסה לשלב' }), seg({ none: 'רצף', dissolve: 'המסה', wipe: 'מחיקה', blur: 'טשטוש', white: 'הבזק' }, t.k, k => change(() => { if (k === 'none') delete vid(i).trans; else vid(i).trans = { len: 1, ...vid(i).trans, k }; }, 'film')), ...(t.k !== 'none' ? [row('אורך המעבר', range(t.len, .3, 3, .1, x => { vid(i).trans.len = x; app.after('film', true); })), el('p', { className: 'dim', textContent: 'במעבר התמונה מתחלפת בבת אחת, והשינויים של השלב לא מונפשים בנפרד.' })] : [])];
   }
   // ---------- the library
   let cards = [];
@@ -104,10 +152,11 @@ export function createVideo(app) {
     change(() => { if (everywhere) S().schemes.forEach((_, n) => put(n, k, fx)); else put(i, key, fx); }, 'film'); const b = $(`.lib [data-fx=${fx}]`); if (b && !everywhere) b.focus();
     const c = clips[i], t = timing(c, vid(i)), a = id !== undefined && c.cast.find(q => q.k === k && q.id === id), [s, l] = a ? span(a, t, vid(i)) : t[k]; if (fx) stretch(i, Math.max(0, s - .01), s + l); // shows it at once
   }
+  const fits = (f, a) => !a || !a.name.it || !['type', 'count'].includes(f) || (a.name.it.kind === 'text' && (f === 'type' || /\d/.test(a.name.it.text)));
   function library() {
     const i = where(T)[0], c = clips[i], { k, id } = pick; cards = []; if (!k) return [el('p', { className: 'dim', textContent: 'אין שכבות בשלב הזה.' })];
     const now = effectOf(S(), i, k, id), fx = (S().schemes[i].vid || {}).fx || {}, a = id !== undefined && c.cast.find(q => q.k === k && q.id === id), name = a ? `${TRACKS[k][0]} › ${nameOf(a, c.cast.filter(q => q.k === k).indexOf(a))}` : TRACKS[k][0];
-    const grid = el('div', { className: 'lib', role: 'group', 'aria-label': `אפקט ל${name}` }, ...Object.entries(EFFECTS[k]).map(([f, t]) => { const cv = el('canvas', { width: 176, height: 132 }), b = el('button', { 'data-fx': f, 'aria-pressed': f === now, onclick: () => setEffect(f) }, cv, el('span', { textContent: t })); cards.push({ cv, k, fx: f, b }); return b; })); cards.forEach(q => sample(q.cv, q.k, q.fx, .6));
+    const grid = el('div', { className: 'lib', role: 'group', 'aria-label': `אפקט ל${name}` }, ...Object.entries(EFFECTS[k]).filter(([f]) => fits(f, a)).map(([f, t]) => { const cv = el('canvas', { width: 176, height: 132 }), b = el('button', { 'data-fx': f, 'aria-pressed': f === now, onclick: () => setEffect(f) }, cv, el('span', { textContent: t })); cards.push({ cv, k, fx: f, b }); return b; })); cards.forEach(q => sample(q.cv, q.k, q.fx, .6));
     return [el('p', { className: 'which', textContent: name }), grid,
       ...(a && fx[`${k}/${id}`] ? [el('button', { className: 'ghost', textContent: `כמו שאר השכבה: ${EFFECTS[k][effectOf(S(), i, k)]}`, onclick: () => setEffect(null) })] : []),
       ...(a && (k === 'vol' || k === 'size' || k === 'paint' || k === 'area' || (a.name.it && a.name.it.kind === 'shape')) && !ringsOf(i).some(q => q.key === id) ? [el('button', { textContent: 'להוסיף סביבו קו מתאר', onclick: () => addRing(id) })] : []),
@@ -119,14 +168,14 @@ export function createVideo(app) {
     const top = $('#panel').scrollTop, picked = S().schemes.some(s => s.vid && s.vid.fx); $('#panel').replaceChildren(
       sec('סגנון הסרטון', seg(Object.fromEntries(Object.entries(FILMS).map(([k, v]) => [k, v[0]])), o.style || 'build', v => { set('style', v); }), ...(picked ? [el('button', { className: 'ghost', textContent: 'ביטול כל האפקטים שנבחרו ביד', onclick: () => change(() => S().schemes.forEach(s => { if (s.vid) delete s.vid.fx; }), 'film') })] : [])),
       sec('ספריית אנימציות', ...library()),
-      sec('קו מתאר', ...ringPanel()),
-      sec(`השלב: ${sc.name || 'ללא שם'}`, row('משך', range(dur(i), 1, 12, .5, v => { const f = where(T)[1]; vid(i).dur = v; T = start(i) + Math.min(.999, f) * v; app.after('film'); $('#len').textContent = `${secs(v)} שניות`; })), el('p', { id: 'len', className: 'dim', textContent: `${secs(dur(i))} שניות` }), el('button', { textContent: 'ניגון השלב הזה', onclick: () => stretch(i, 0, 1) }),
+      sec('הוספת אפקט לשלב', ...ringPanel()),
+      sec(`השלב: ${sc.name || 'ללא שם'}`, row('משך', range(dur(i), 1, 12, .5, v => { const f = where(T)[1]; vid(i).dur = v; T = start(i) + Math.min(.999, f) * v; app.after('film'); $('#len').textContent = `${secs(v)} שניות`; })), el('p', { id: 'len', className: 'dim', textContent: `${secs(dur(i))} שניות` }), el('button', { textContent: 'ניגון השלב הזה', onclick: () => stretch(i, 0, 1) }), ...transPanel(i),
         ...((sc.vid || {}).t ? [el('button', { className: 'ghost', textContent: 'החזרת התזמון האוטומטי', onclick: () => { change(() => { delete sc.vid.t; }, 'film'); } })] : [])),
       sec('סדר הנפחים וחצים', seg({ seq: 'בזה אחר זה', all: 'כולם יחד' }, o.order, v => set('order', v)), check('חץ מלווה כל נפח שגדל או קטן', o.arrow, v => set('arrow', v)), ...(o.arrow ? [el('div', { className: 'paint' }, swatch('line', 'צבע החץ', o.color, v => { S().video = { ...S().video, color: v }; app.after('film', true); }))] : []),
         el('p', { className: 'dim', textContent: 'כדי שנפח יגבה או יונמך בין שלבים: במצב סטילס בוחרים אותו וקובעים תחת "צביעה" את הגובה שלו במבט הזה.' }))); $('#panel').scrollTop = top;
   }
   function refresh(live) { // after any change of the state, undo included
-    if (!on) return; if (signature() === sign) clips.forEach((c, i) => syncRings(R(), S(), i, c)); if (signature() !== sign) { if (live) { clearTimeout(refresh.t); refresh.t = setTimeout(() => refresh(), 250); return; } pause(); const at = T; build(); T = Math.min(at, total()); } T = Math.min(T, total()); place(); if (!live) { steps(); if (!document.activeElement || document.activeElement.type !== 'range') panel(); } else { ui.cards.querySelectorAll('small').forEach((s, j) => { s.textContent = `${secs(dur(j))} שנ'`; }); } marks();
+    if (!on) return; if (signature() === sign) { before.clear(); R().crop(null); clips.forEach((c, i) => syncRings(R(), S(), i, c)); } if (signature() !== sign) { if (live) { clearTimeout(refresh.t); refresh.t = setTimeout(() => refresh(), 250); return; } pause(); const at = T; build(); T = Math.min(at, total()); } T = Math.min(T, total()); place(); if (!live) { steps(); if (!document.activeElement || document.activeElement.type !== 'range') panel(); } else { ui.cards.querySelectorAll('small').forEach((s, j) => { s.textContent = `${secs(dur(j))} שנ'`; }); } marks();
   }
   function enter() {
     if (on || !S()) return; on = true; document.body.classList.add('film'); busy('מכין את הסרטון…');
@@ -134,7 +183,7 @@ export function createVideo(app) {
     $('#film').hidden = false; $('#panel').replaceChildren();
     setTimeout(() => { if (!on) return; const r = R(); seen = r.camData; app.angle(); app.fit(); still = r.bag(); try { build(); T = 0; place(); steps(); panel(); note(''); } catch (e) { leave(); note('הכנת הסרטון נכשלה: ' + e.message, true); throw e; } finally { busy(''); } }, 60);
   }
-  function leave() { if (!on) return; on = false; playing = false; aiming = false; aim = fresh = null; document.body.classList.remove('aiming'); clearTimeout(refresh.t); drop(); still = null; thumbs = []; ui.cards.replaceChildren(); ui.rows.replaceChildren(); $('#film').hidden = true; cards = []; over = null; document.body.classList.remove('film'); if (seen) R().setCamera(seen); seen = null; app.fit(); app.all(); R().setPick(); }
+  function leave() { if (!on) return; on = false; playing = false; aiming = ''; aim = fresh = null; document.body.classList.remove('aiming'); clearTimeout(refresh.t); drop(); still = null; thumbs = []; ui.cards.replaceChildren(); ui.rows.replaceChildren(); $('#film').hidden = true; cover.width = cover.width; cards = []; over = null; document.body.classList.remove('film'); R().hour = null; R().crop(null); if (seen) R().setCamera(seen); seen = null; app.fit(); app.all(); R().setPick(); }
   const key = e => { if (e.code !== 'Space' || /^(BUTTON|SELECT)$/.test(e.target.tagName)) return; e.preventDefault(); playing ? pause() : play(); };
   return { get on() { return on; }, light, enter, leave, refresh, tick, legend, key, seek, play, pause, resized() { if (shown >= 0) R().reset(); }, get debug() { return { T, playing, clips, start, total, q }; } };
 }

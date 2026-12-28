@@ -55,7 +55,7 @@ function startState() {
   d.schemes = [
     S('מצב קיים', { proj: { t: 'com' } }, []),
     S('פרוגרמה', { 'proj/plinth': { t: 'com' }, 'proj/tower': { t: 'res' }, 'proj/mid': { t: 'off' }, 'proj/side': { t: 'res' }, 'proj/public': { t: 'pub' } }, []),
-    S('תנועה', {}, [arrow('car', g(95, -120), g(95, 5)), arrow('car', g(-60, -50.5), g(70, -50.5)), arrow('ped', g(-50, 0), g(0, -4), g(30, -3), g(59, 7), g(70, 28)), pin('person', '#2f7f9e', g(-28, -2)), pin('car', '#e2553d', g(95, -70))]),
+    S('תנועה', {}, [arrow('car', g(95, -120), g(95, 5)), arrow('car', g(-60, -50.5), g(70, -50.5)), arrow('ped', g(-50, 0), g(0, -4), g(30, -3), g(59, 7), g(70, 28)), pin('person', '#2f7f9e', g(-28, -2)), pin('car', '#e2553d', g(95, -70)), row([95, -160], [95, 170], { what: 'car', gap: 22, h: 2.2, color: '#f4f5f6' })]),
     S('שטחים ירוקים', { park: { t: 'grn' }, 'proj/yard': { t: 'grn' }, 'f:proj/plinth:proj/plinth:0': { t: 'grn' }, 'f:proj/public:proj/public:0': { t: 'grn' }, 'f:proj/side:proj/side:0': { t: 'grn' } }, [row([14, -3], [54, -3]), pin('tree', '#5d9a5b', g(-40, 5))]),
   ];
   return d;

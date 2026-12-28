@@ -61,19 +61,24 @@ const seeded = id => { let h = 2166136261; for (const c of id) h = Math.imul(h ^
 
 // Trees stand on the line at even steps; people are spread loosely around it.
 export function scatter(it, pts) {
-  const r = seeded(it.seed || it.id), tree = it.what === 'tree', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
+  const r = seeded(it.seed || it.id), tree = it.what === 'tree', car = it.what === 'car', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
   const len = path ? path.getLength() : 0, n = len ? Math.min(1500, Math.max(1, Math.round(len / it.gap))) : 0;
   for (let i = 0; i <= n; i++) {
     const p = n ? path.getPointAt(i / n) : pts[0].clone(), k = n ? it.gap : 0;
+    if (car) { // in two lanes, each driving on its right
+      const t = path ? path.getTangentAt(Math.min(.9999, Math.max(1e-4, n ? i / n : .5))) : V(0, 0, 1), way = i % 2 ? -1 : 1, j = (r() - .5) * k * .35; p.addScaledVector(t, j).add(V(-t.z, 0, t.x).multiplyScalar(way * it.h * (path ? 1.15 : 0)));
+      out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.atan2(t.x * way, t.z * way)), V(1, 1, 1).multiplyScalar(it.h * (.95 + r() * .12)))); continue;
+    }
     if (tree) { p.x += (r() - .5) * k * .15; p.z += (r() - .5) * k * .15; } else { p.x += (r() - .5) * k * 1.6; p.z += (r() - .5) * k * 1.6; }
     out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), r() * 6.28), V(1, 1, 1).multiplyScalar(it.h * (tree ? .8 + r() * .4 : .93 + r() * .14))));
   }
   // Shapes are one metre tall: [geometry, use the item's colour]
   const ball = (x, y, z, s) => new T.IcosahedronGeometry(s, 2).translate(x, y, z);
   const limb = (x, y, a, b, h, tilt) => new T.CylinderGeometry(a, b, h, 7).rotateX(tilt * 3).translate(x, y, 0);
-  const parts = tree ? [[new T.CylinderGeometry(.022, .026, .5, 8).translate(0, .25, 0), false], [new T.SphereGeometry(.29, 22, 16).translate(0, .71, 0), true]]
+  const box = (w, h, d, y, z) => new T.BoxGeometry(w, h, d).translate(0, y, z), cabin = () => { const g = box(1.02, .42, 1.5, .78, -.12), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > .8) { P.setZ(i, P.getZ(i) * .68); P.setX(i, P.getX(i) * .86); } g.computeVertexNormals(); return g; };
+  const parts = car ? [[box(1.16, .4, 2.9, .4, 0), true], [cabin(), false], [box(1.18, .3, .46, .17, .88), false], [box(1.18, .3, .46, .17, -.88), false]] : tree ? [[new T.CylinderGeometry(.022, .026, .5, 8).translate(0, .25, 0), false], [new T.SphereGeometry(.29, 22, 16).translate(0, .71, 0), true]]
     : [[limb(-.055, .24, .032, .024, .48, .05), true], [limb(.055, .24, .032, .024, .48, -.05), true], [new T.CylinderGeometry(.1, .068, .37, 10).scale(1, 1, .62).translate(0, .645, 0), true], [ball(0, .845, 0, .082).scale(1, 1, .62).translate(0, -.03, 0), true], [ball(0, .93, 0, .062), true], [limb(-.118, .64, .026, .02, .36, -.06), true], [limb(.118, .64, .026, .02, .36, .06), true]];
-  const walk = !tree && walkway(path, pts[0], r, out, n); return parts.map(([g, own], j) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; if (!j && walk) m.userData.walk = walk; return m; });
+  const walk = !tree && walkway(path, pts[0], r, out, n); return parts.map(([g, own], j) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: own ? it.color : car ? '#2a3138' : '#5d524a' }), out.length); out.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; if (!j && walk) m.userData.walk = walk; return m; });
 }
 // Where people go in the film: along their line; one alone goes straight ahead through its place.
 function walkway(path, c, r, out, n) {
@@ -93,7 +98,10 @@ export function lettering(it, c, [x, y, n], height, Mat) {
     put(new T.ShapeGeometry(s, 6), new Mat({ color: it.bg, transparent: true, depthWrite: false }));
   }
   // The letters are the alpha channel, so their colour stays exact at the edges.
-  put(new T.PlaneGeometry(w, h), new Mat({ map: t, color: it.color, transparent: true, depthWrite: false })); return out;
+  put(new T.PlaneGeometry(w, h), new Mat({ map: t, color: it.color, transparent: true, depthWrite: false }));
+  // For the film: other letters in the same place; `typed` keeps them at the side where the writing starts.
+  const rtl = g.direction === 'rtl'; out[out.length - 1].userData.write = (s, typed) => { g.clearRect(0, 0, q.width, q.height); g.textAlign = typed ? (rtl ? 'right' : 'left') : 'center'; g.fillText(s, typed ? (rtl ? q.width - 20 : 20) : q.width / 2, q.height / 2, q.width); t.needsUpdate = true; };
+  return out;
 }
 
 const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };

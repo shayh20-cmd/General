@@ -9,22 +9,26 @@ import { layerTest, isHidden } from './layers.js';
 import { PATTERN, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { arrowGeometry } from './shapes.js';
 
-const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff'), WIDE = 1024, ROWS = 4;
+const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff'), WIDE = 1024, ROWS = 5;
 const clamp = x => Math.min(1, Math.max(0, x));
 export const ease = x => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 const pop = x => { x = clamp(x); const c = 1.4; return x <= 0 ? 0 : 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; }; // a little past the end and back
 const spring = x => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.cos(x * 14) * Math.exp(-5.5 * x) * (1 - x); };
 // In steps of about three metres, at least two and at most fourteen.
 const floors = (x, h) => { x = clamp(x); const n = Math.min(14, Math.max(2, Math.round(h / 3))), i = Math.floor(x * n); return x >= 1 ? 1 : (i + ease((x * n - i) * 1.5)) / n; };
-export const TRACKS = { out: ['מה שיורד', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2] };
-const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: it.what === 'tree' ? 'plant' : 'man' })[it.kind] || 'sign';
+export const TRACKS = { out: ['מה שיורד', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1] };
+// Not in the row of things that happen one after the other: about during the whole step, or added to it.
+export const APART = { man: [0, 1], car: [0, 1], waves: [0, 1], focus: [.1, .8], explode: [.1, .8], sun: [.05, .9], cam: [0, 1] };
+const EXTRA = ['line', 'focus', 'explode', 'waves', 'sun', 'cam'];
+const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: { tree: 'plant', car: 'car' }[it.what] || 'man' })[it.kind] || 'sign';
 
 // Row 0: height in the view before = x * y + y0; bottom and top of the group. Row 1: comes 1 / goes -1 / stays 0, how far it is, own bottom, part of the project.
 // Row 2: how far the painting is, effect of the volume, effect of the painting. Row 3: centre of the group, then what its effect needs: width and hop, or the number of storeys and of blocks.
+// Row 4: taken apart into storeys: metres up and aside for each, how many there are, and how far (0 to 1).
 // aK: the storey and the block a point belongs to; 1 for a face that only closes a piece, -1 for a line that shows when all is in place.
 const MOVE = `uniform highp sampler2D anim;uniform float far;uniform vec3 aside;in vec3 aK;bool aOff;float aFade;float aDraw;
 vec4 aRow(float i,int r){int k=int(i+.5)*${ROWS}+r;return texelFetch(anim,ivec2(k%${WIDE},k/${WIDE}),0);}
-vec3 aMove(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5;aFade=1.;aDraw=1.;
+vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5;aFade=1.;aDraw=1.;
   if(abs(b.x)<.5){p.y=mix(a.x*p.y+a.y,p.y,v);return p;}
   if(v<=0.){aOff=true;return p;}
   int f=int(aRow(i,2).y+.5);
@@ -40,23 +44,24 @@ vec3 aMove(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5
     vec2 g=p.xz-e.xy;p.xz=e.xy+vec2(g.x*cos(t)-g.y*sin(t),g.x*sin(t)+g.y*cos(t))+aside.xz*q*h*1.6;p.y+=q*far*.32;}
   else{aDraw=min(1.,v/.6);aFade=clamp((v-.5)*2.,0.,1.);}
   return p;}
+vec3 aMove(vec3 p,float i){p=aMove0(p,i);vec4 x=aRow(i,4);if(x.w>0.){vec4 b=aRow(i,1);if(abs(b.x)<.5||b.y>=1.){aOff=aK.z<-.5;float n=max(1.,x.z-1.),e=clamp(x.w*1.6-.6*(1.-aK.x/n),0.,1.);e=e*e*(3.-2.*e);p.y+=x.x*aK.x*e;p.xz+=aside.xz*x.y*(mod(aK.x,2.)<.5?-1.:1.)*e;}}return p;}
 `;
-const VOLUME = { rise: 0, floors: 0, sink: 0, drop: 1, fly: 1, stretch: 2, pop: 3, shrink: 3, slide: 4, fade: 5, draw: 6, popcorn: 7, cards: 8, unstack: 8, blocks: 9 }, COAT = { up: 0, down: 1, side: 2, center: 3, fade: 4 };
+const VOLUME = { rise: 0, floors: 0, sink: 0, drop: 1, fly: 1, stretch: 2, pop: 3, shrink: 3, slide: 4, fade: 5, draw: 6, popcorn: 7, cards: 8, unstack: 8, blocks: 9 }, COAT = { up: 0, down: 1, side: 2, center: 3, fade: 4, scan: 5 };
 // Fading is done by leaving out a share of the samples of each pixel, so shadows fade along.
 const GRAIN = 'uniform float seed;float aGrain(){return fract(seed+fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));}\n';
 const VERT = 'attribute vec3 aX;attribute float aZ;varying vec3 vX;varying vec2 vY;\n' + MOVE;
 // How far the new colour has come at this vertex: vX.x against the place vX.y. In a plain exchange (vY.y) all of it changes at once.
-const COATED = 'vec4 aR=aRow(aX.x,2);float aW=aR.z<.5?aX.y:aR.z<1.5?1.-aX.y:aR.z<2.5?aZ:aZ;vX=vec3(aR.x,aW,aX.z);vY=vec2(aFade,aR.z>3.5?2.:aR.z>2.5?1.:0.);';
-const SHOWN = 'float aP=vY.y>.5&&vY.y<1.5?abs(vX.y-.5)*2.:vX.y;float aShow=vX.x>=1.?1.:vX.x<=0.?0.:vY.y>1.5?vX.x:smoothstep(aP-.004,aP+.004,vX.x*1.01-.005);\n';
+const COATED = 'vec4 aR=aRow(aX.x,2);float aW=aR.z<.5||aR.z>4.5?aX.y:aR.z<1.5?1.-aX.y:aR.z<2.5?aZ:aZ;vX=vec3(aR.x,aW,aX.z);vY=vec2(aFade,aR.z>4.5?3.:aR.z>3.5?2.:aR.z>2.5?1.:0.);';
+const SHOWN = 'float aP=vY.y>.5&&vY.y<1.5?abs(vX.y-.5)*2.:vX.y;float aShow=vX.x>=1.?1.:vX.x<=0.?0.:vY.y>1.5&&vY.y<2.5?vX.x:smoothstep(aP-.004,aP+.004,vX.x*1.01-.005);\n';
 // `whole`: the passes that lines and shading are read from take a fading surface as there or not there.
-const CUT = whole => SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
+const CUT = whole => SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5&&vY.y<2.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
 function inject(s, u, look, tex, whole) {
   Object.assign(s.uniforms, u);
   s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
     .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
     .replace('#include <project_vertex>', '#include <project_vertex>\nif(aOff)gl_Position=vec4(2.,2.,2.,1.);');
   s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole));
-  if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);}');
+  if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);if(vY.y>2.5&&vX.x>0.&&vX.x<1.&&abs(vX.z)<.5){float d=(vX.y-vX.x)*15.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.25,1.4,1.5),exp(-d*d)*.95);}}');
 }
 const withKey = (m, f, key) => { m.onBeforeCompile = f; m.customProgramCacheKey = () => key; return m; };
 // Outline of the project alone, drawn around it from its lowest point on.
@@ -118,6 +123,7 @@ export function prepare(R, state, n, subj) {
     m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); });
     for (const g of [...rising, ...sinking]) { const q = g.l.map(boxOf).filter(Boolean), x = [0, 1, 2, 3].map(n => Math[n % 2 ? 'max' : 'min'](...q.map(v => v[n]))); for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; put(i, 3, (x[0] + x[1]) / 2, (x[2] + x[3]) / 2, 0, 0); } }
     const apart = new Map(); for (const g of [...rising, ...sinking]) { g.cut = divide(m, g.l, g.a, g.b); for (const i of g.l) apart.set(i, g.cut); }
+    clip.open = new Map(); for (const { key } of (B.vid || {}).explode || []) { const l = partsOf(m, key); if (!l.length) continue; const [a, b] = range(l), cut = divide(m, l, a, b); clip.open.set(key, { l, n: cut.floors }); for (const i of l) apart.set(i, cut); for (const g of [...rising, ...sinking]) if (g.l.every(i => l.includes(i))) g.cut = cut; }
     // What moves by itself: volumes write their progress into the table, drawn elements are changed directly.
     const cast = clip.cast = [], many = (l, k, set) => l.forEach((g, i) => cast.push({ k, id: g.k, name: { group: g.k, parts: g.l }, turn: g.turn || 0, gap: k === 'out' ? 0 : gap(l), set: set(g) }));
     const vol = g => (v, fx) => { const whole = VOLUME[fx] > 7, [sx, sy, hop] = fx === 'popcorn' ? corn(v) : whole ? [g.cut.floors, v, 0] : [0, 0, 0], w = fx === 'floors' ? floors(v, g.b - g.a) : fx === 'drop' ? land(v) : fx === 'pop' ? pop(v) : fx === 'popcorn' || whole ? sy : ease(v); for (const i of g.l) { D[(i * ROWS + 3) * 4 + 2] = sx; D[(i * ROWS + 3) * 4 + 3] = whole ? g.cut.blocks : hop * R.unit * 12; D[(i * ROWS + 1) * 4 + 1] = v <= 0 ? 0 : Math.max(1e-4, w); D[(i * ROWS + 2) * 4 + 1] = VOLUME[fx]; } data.needsUpdate = true; };
@@ -180,8 +186,8 @@ export function prepare(R, state, n, subj) {
     // ---------- drawn elements: the same one in both views stands still
     const left = itemsA.map(plain), stay = [], news = []; for (const it of itemsB) { const i = left.indexOf(plain(it)); if (i < 0) news.push(it); else { left[i] = null; stay.push(it); } }
     const olds = itemsA.filter((_, i) => left[i] !== null), state2 = new Map([...news.map(i => [i, 1]), ...olds.map(i => [i, -1])]); R.buildMarks(state, [...itemsB, ...olds]);
-    const turns = {}; for (const g of R.marks.children) { const it = g.userData.it, w = state2.get(it), person = trackOf(it) === 'man'; if (!w && !person) continue; const k = w < 0 ? 'out' : trackOf(it), l = turns[k] = turns[k] || [], a = { k, id: it.id, name: { it }, set: actor(R, g, u), stay: !w, same: k === 'man' && plain(it) }; l.push(a); cast.push(a); }
-    for (const k in turns) turns[k].forEach((a, i, l) => { a.gap = l.length > 1 && k !== 'out' && k !== 'man' ? .6 : 0; a.turn = l.length > 1 ? i / (l.length - 1) : 0; });
+    const turns = {}; for (const g of R.marks.children) { const it = g.userData.it, w = state2.get(it), tr = trackOf(it), going = tr === 'man' || tr === 'car'; if (!w && !going && tr !== 'arrow') continue; const k = w < 0 ? 'out' : trackOf(it), l = turns[k] = turns[k] || [], a = { k, id: it.id, name: { it }, set: actor(R, g, u), stay: !w, same: going && plain(it) }; l.push(a); cast.push(a); }
+    clip.idle = turns.arrow && turns.arrow.every(a => a.stay); for (const k in turns) turns[k].filter(a => !a.stay).forEach((a, i, l) => { a.gap = l.length > 1 && k !== 'out' && !APART[k] ? .6 : 0; a.turn = l.length > 1 ? i / (l.length - 1) : 0; });
     // ---------- an arrow above each volume that grows or shrinks
     clip.arrows = []; if (opts.arrow) for (const g of [...rising, ...sizing].sort((p, q) => q.b - q.a - p.b + p.a).slice(0, 12)) {
       const q = boxOf(g.top), i = g.top, now = m.parts[i].y1, before = mode[i] > 0 ? g.a : now * hA[i][0] / hB[i][0] + hA[i][1] - hB[i][1] * hA[i][0] / hB[i][0]; if (!q || Math.abs(now - before) < 1) continue; const h = R.unit * 9 / Math.max(.4, R.facing()[1].y), down = now < before, from = V(0, down ? h : 0, 0), to = V(0, down ? 0 : h, 0), col = C(opts.color);
@@ -191,7 +197,7 @@ export function prepare(R, state, n, subj) {
     clip.has = Object.keys(TRACKS).filter(k => ({ out: sinking.length || olds.length, vol: rising.length, size: sizing.length, paint: filling.length, line: 0 }[k] ?? turns[k]));
     clip.legend = [{ used: usedA, items: itemsA }, { used: usedB, items: itemsB }];
     clip.before = () => clip.rings.forEach(q => q.draw()); R.info = b0;
-    R.reset(); Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, before: clip.before, onStep: clip.onStep, subj, edge: st.edge, m }); syncRings(R, state, n, clip); return clip;
+    R.reset(); Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, before: clip.before, onStep: clip.onStep, open: clip.open, idle: clip.idle, subj, edge: st.edge, m, center: centerOf(R, m, subj) }); syncRings(R, state, n, clip); return clip;
   } finally { R.mount(was); }
 }
 
@@ -204,29 +210,51 @@ function moving(l, a, u, k) {
 }
 // Outlines: around the whole project at the end of the film, and around any volume or shape that was asked for in a step.
 // A kept one stays, complete, in the steps after its own. Called again whenever the choice changes; nothing else is rebuilt.
+const partsOf = (m, k) => m.parts.flatMap((P, i) => (P.key === k || (!P.alias && P.key.startsWith(k + '/')) ? [i] : []));
+// Where the project is in the whole picture, as shares of its size.
+function centerOf(R, m, subj) { const s = [Infinity, -Infinity, Infinity, -Infinity]; for (let t = 0; t < m.tris; t++) if (subj.has(m.faces[m.triFace[t]].part)) for (let v = 0; v < 9; v += 3) { const [x, y] = R.project(V().fromArray(m.pos, t * 9 + v)); s[0] = Math.min(s[0], x); s[1] = Math.max(s[1], x); s[2] = Math.min(s[2], y); s[3] = Math.max(s[3], y); } return s[0] < s[1] ? [(s[0] + s[1]) / 2 / R.W, (s[2] + s[3]) / 2 / R.H].map(clamp) : [.5, .5]; }
 export function syncRings(R, state, n, clip) {
-  const list = [], m = clip.m, keyed = k => m.parts.flatMap((P, i) => (P.key === k || (!P.alias && P.key.startsWith(k + '/')) ? [i] : []));
+  const list = [], m = clip.m, keyed = k => partsOf(m, k), vid = state.schemes[n].vid || {}, itemOf = k => state.schemes[n].items.find(i => i.id === k && !isHidden(i, state.schemes[n].hide));
   for (let j = 0; j <= n; j++) for (const r of (state.schemes[j].vid || {}).rings || []) {
     if (j < n && (r.keep === false || effectOf(state, j, 'line', r.key) === 'run')) continue; const own = state.schemes[j].items.find(i => i.id === r.key), it = own && (j === n ? own : state.schemes[n].items.find(i => plain(i) === plain(own))); if ((own && !it) || (it && isHidden(it, state.schemes[n].hide))) continue;
     const parts = own ? [] : keyed(r.key); if (!own && !parts.length) continue; const at = list.findIndex(q => q.id === r.key); if (at >= 0) list.splice(at, 1); list.push({ id: r.key, color: r.color, w: r.w || 1, parts, it, still: j < n });
   }
   if ((state.video || {}).line !== false && clip.subj.size && n === state.schemes.length - 1) list.push({ id: 'project', w: 1, parts: [...clip.subj], label: 'הפרויקט כולו' });
-  const sign = JSON.stringify(list); if (sign === clip.ringSign) return; clip.ringSign = sign; (clip.rings || []).forEach(q => q.free()); clip.rings = list.map(q => ring(R, clip, q));
-  const mine = clip.rings.filter(q => !q.still); clip.cast = clip.cast.filter(a => a.k !== 'line').concat(mine.map((q, i) => ({ k: 'line', id: q.id, name: { it: q.it, group: q.id, parts: q.parts, label: q.label }, turn: mine.length > 1 ? i / (mine.length - 1) : 0, gap: mine.length > 1 ? .5 : 0, set: q.set })));
-  clip.has = Object.keys(TRACKS).filter(k => (k === 'line' ? mine.length : clip.has.includes(k)));
+  const spots = ((vid.focus || {}).keys || []).map(k => ({ parts: itemOf(k) ? [] : keyed(k), it: itemOf(k) })).filter(q => q.it || q.parts.length); if (spots.length) list.push({ id: 'focus', veil: vid.focus.w || .75, parts: spots.flatMap(q => q.parts), its: spots.flatMap(q => (q.it ? [q.it] : [])) });
+  const more = [vid.explode, vid.waves, vid.sun, vid.zoom], sign = JSON.stringify([list, more]); if (sign === clip.ringSign) return; clip.ringSign = sign; (clip.rings || []).forEach(q => q.free()); clip.rings = list.map(q => ring(R, clip, q)); const veil = clip.rings.find(q => q.id === 'focus'), single = (k, name, set) => ({ k, id: k, name: { label: name, parts: [] }, turn: 0, gap: 0, set });
+  const extra = [...(veil ? [{ ...single('focus', 'מיקוד', veil.set), name: { label: 'מיקוד', parts: veil.parts } }] : []), ...(vid.explode || []).filter(q => clip.open.has(q.key)).map(q => ({ k: 'explode', id: q.key, name: { group: q.key, parts: clip.open.get(q.key).l }, turn: 0, gap: 0, set: open(clip, q) }))];
+  for (const q of vid.waves || []) { const w = wave(R, clip, q); clip.rings.push(w); extra.push({ k: 'waves', id: q.key, name: { label: 'גל', pt: q.pt, parts: [] }, turn: 0, gap: 0, set: w.set }); }
+  if (vid.sun) extra.push(single('sun', 'מסלול השמש', () => {})); if (vid.zoom) extra.push(single('cam', 'זום', () => {}));
+  const mine = clip.rings.filter(q => q.line && !q.still); clip.cast = clip.cast.filter(a => !EXTRA.includes(a.k)).concat(extra, mine.map((q, i) => ({ k: 'line', id: q.id, name: { it: q.it, group: q.id, parts: q.parts, label: q.label }, turn: mine.length > 1 ? i / (mine.length - 1) : 0, gap: mine.length > 1 ? .5 : 0, set: q.set })));
+  clip.has = Object.keys(TRACKS).filter(k => (EXTRA.includes(k) ? clip.cast.some(a => a.k === k) : clip.has.includes(k)));
 }
-function ring(R, clip, { id, color, w: wide, parts, it, label, still }) {
-  const m = clip.m, inside = new Set(parts), g = it && clip.marks.children.find(o => o.userData.it && o.userData.it.id === it.id), white = new T.MeshBasicMaterial({ color: '#ffffff', side: T.DoubleSide, depthTest: !(it && it.stand), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), copies = [];
-  if (g) g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && !o.isInstancedMesh && !copies.length) { const c = new T.Mesh(o.geometry, white); c.matrixAutoUpdate = false; c.frustumCulled = false; copies.push([c, o]); } });
-  const q = { mask: { value: null }, res: R.aoU.aoRes, mid: { value: new T.Vector2() }, tall: { value: new T.Vector2(0, 1) }, how: { value: 0 }, r: { value: 1 }, t: { value: 0 }, color: { value: color ? C(color) : C(clip.edge).lerp(C('#111418'), .85) } };
-  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: RING, uniforms: q, transparent: true, depthTest: false, depthWrite: false })); quad.frustumCulled = false; quad.renderOrder = it ? 60 : 6; quad.visible = false; clip.base.add(quad);
-  let rt = null; const box = () => { const s = [Infinity, -Infinity, Infinity, -Infinity], add = p => { const [x, y] = R.project(p); s[0] = Math.min(s[0], x); s[1] = Math.max(s[1], x); s[2] = Math.min(s[2], y); s[3] = Math.max(s[3], y); }; if (it) for (const [, o] of copies) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) add(V().fromBufferAttribute(P, i).applyMatrix4(o.matrix)); } else for (let t = 0; t < m.tris; t++) if (inside.has(m.faces[m.triFace[t]].part)) for (let v = 0; v < 9; v += 3) add(V().fromArray(m.pos, t * 9 + v)); return s; };
+// Takes a volume apart into its storeys, holds it open and puts it together again.
+const held = p => ease(clamp(Math.min(p, 1 - p) / .28));
+const open = (clip, q) => (p, fx) => { const { l, n } = clip.open.get(q.key), d = clip.u.anim.value, D = d.image.data, w = q.w || 2.4; for (const i of l) D.set([fx === 'drawer' ? w * .12 : w, fx === 'drawer' ? w * .22 : 0, n, p <= 0 || p >= 1 ? 0 : clamp(Math.min(p, 1 - p) / .3)], (i * ROWS + 4) * 4); d.needsUpdate = true; };
+// Circles that spread on the ground around a point.
+function wave(R, clip, q) {
+  const u = { t: { value: 0 }, secs: { value: 0 }, how: { value: 0 }, color: { value: C(q.color) }, thick: { value: R.unit * .5 / q.w } }, c = R.toLocal(q.pt); c.y += R.unit * .08;
+  const mat = R.flat(new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, vertexShader: 'varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 v;uniform float t,secs,how,thick;uniform vec3 color;
+void main() {float d=length(v),a=0.;if(d>1.||t<=0.)discard;if(how<.5){float s=fract(d*3.-secs*.75);a=(1.-smoothstep(.0,.05+thick*3.,min(s,1.-s)))*(1.-d)*1.3+.1*(1.-d);a*=smoothstep(0.,.12,t)*(1.-smoothstep(.88,1.,t));}
+else{float r=t;if(d>r)discard;a=.2+.75*smoothstep(r-thick*1.6,r-thick*.8,d);}
+gl_FragColor=vec4(color,min(1.,a));}` })), mesh = new T.Mesh(new T.PlaneGeometry(2 * q.w, 2 * q.w).rotateX(-Math.PI / 2), mat); mesh.position.copy(c); mesh.renderOrder = 9; mesh.visible = false; clip.base.add(mesh);
+  return { id: q.key, set(p, fx, secs) { p = clamp(p); mesh.visible = p > 0 && !(fx === 'radar' && p >= 1); u.how.value = fx === 'grow' ? 1 : 0; u.t.value = fx === 'grow' ? ease(p * 1.6) : p; u.secs.value = secs; }, draw() {}, free() { mesh.removeFromParent(); mesh.geometry.dispose(); mat.dispose(); } };
+}
+const VEIL = `uniform sampler2D mask;uniform vec2 res,mid;uniform float t,how,spot,power;uniform vec3 color;
+void main(){float m=texture2D(mask,gl_FragCoord.xy/res).r;if(how>1.5)m=max(m,1.-smoothstep(spot*.9,spot*1.12,length(gl_FragCoord.xy-mid)));float a=t*power*(1.-m);if(a<=0.)discard;gl_FragColor=vec4(color,a);}`;
+function ring(R, clip, { id, color, w: wide, parts, it, its = it ? [it] : [], label, still, veil }) {
+  const m = clip.m, inside = new Set(parts), white = new T.MeshBasicMaterial({ color: '#ffffff', side: T.DoubleSide, depthTest: !(it && it.stand), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), copies = [];
+  for (const x of its) { const had = copies.length, g = clip.marks.children.find(o => o.userData.it && o.userData.it.id === x.id); if (g) g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && !o.isInstancedMesh && copies.length === had) { const c = new T.Mesh(o.geometry, white); c.matrixAutoUpdate = false; c.frustumCulled = false; copies.push([c, o]); } }); }
+  const q = { mask: { value: null }, res: R.aoU.aoRes, mid: { value: new T.Vector2() }, tall: { value: new T.Vector2(0, 1) }, how: { value: 0 }, r: { value: 1 }, t: { value: 0 }, spot: { value: 1 }, power: { value: veil || 1 }, color: { value: color ? C(color) : C(clip.edge).lerp(C('#111418'), .85) } };
+  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: veil ? VEIL : RING, uniforms: q, transparent: true, depthTest: false, depthWrite: false })); quad.frustumCulled = false; quad.renderOrder = veil ? 70 : it ? 60 : 6; quad.visible = false; clip.base.add(quad);
+  let rt = null, at = null; const box = () => { const s = [Infinity, -Infinity, Infinity, -Infinity], add = p => { const [x, y] = R.project(p); s[0] = Math.min(s[0], x); s[1] = Math.max(s[1], x); s[2] = Math.min(s[2], y); s[3] = Math.max(s[3], y); }; for (const [, o] of copies) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) add(V().fromBufferAttribute(P, i).applyMatrix4(o.matrix)); } for (let t = 0; parts.length && t < m.tris; t++) if (inside.has(m.faces[m.triFace[t]].part)) for (let v = 0; v < 9; v += 3) add(V().fromArray(m.pos, t * 9 + v)); return s; };
   return {
-    id, parts, it, label, still,
-    set(p, fx) { p = clamp(p); quad.visible = p > 0 && !(fx === 'run' && p >= 1); q.how.value = Object.keys(EFFECTS.line).indexOf(fx); q.t.value = fx === 'flash' ? (p >= 1 ? 1 : .5 - .5 * Math.cos(p * 5 * Math.PI)) : p >= 1 ? 2 : ease(p); },
+    id, parts, it, label, still, line: !veil,
+    set(p, fx) { if (veil) { q.t.value = held(p); quad.visible = q.t.value > 0; q.how.value = Object.keys(EFFECTS.focus).indexOf(fx); q.color.value.set(fx === 'pale' ? '#ffffff' : '#0c1116'); return; } p = clamp(p); quad.visible = p > 0 && !(fx === 'run' && p >= 1); q.how.value = Object.keys(EFFECTS.line).indexOf(fx); q.t.value = fx === 'flash' ? (p >= 1 ? 1 : .5 - .5 * Math.cos(p * 5 * Math.PI)) : p >= 1 ? 2 : ease(p); },
     draw() {
-      if (!quad.visible) return; const w = R.pre.width, h = R.pre.height; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }); const b = box(); q.mid.value.set((b[0] + b[1]) / 2 / R.W * w, (1 - (b[2] + b[3]) / 2 / R.H) * h); q.tall.value.set((1 - b[3] / R.H) * h, (1 - b[2] / R.H) * h); }
-      if (clip.body) { const a = clip.body.on; a.fill(it ? 0 : -1); if (!it) for (const i of parts) a[i] = 1; const d = clip.u.anim.value, D = d.image.data; for (let i = 0; i < a.length; i++) D[(i * ROWS + 2) * 4 + 3] = a[i] > 0 ? 1 : 0; d.needsUpdate = true; }
+      if (!quad.visible) return; const w = R.pre.width, h = R.pre.height; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter }); const b = box(), [x, y, z] = R.view || [0, 0, 1]; at = [b[0] / z + x, b[1] / z + x, b[2] / z + y, b[3] / z + y]; }
+      { const [x, y, z] = R.view || [0, 0, 1], b = [(at[0] - x) * z, (at[1] - x) * z, (at[2] - y) * z, (at[3] - y) * z]; q.mid.value.set((b[0] + b[1]) / 2 / R.W * w, (1 - (b[2] + b[3]) / 2 / R.H) * h); q.tall.value.set((1 - b[3] / R.H) * h, (1 - b[2] / R.H) * h); q.spot.value = Math.hypot((b[1] - b[0]) / R.W * w, (b[3] - b[2]) / R.H * h) / 2; }
+      if (clip.body) { const a = clip.body.on; a.fill(0); for (const i of parts) a[i] = 1; const d = clip.u.anim.value, D = d.image.data; for (let i = 0; i < a.length; i++) D[(i * ROWS + 2) * 4 + 3] = a[i] > 0 ? 1 : 0; d.needsUpdate = true; }
       for (const [c, o] of copies) { o.updateWorldMatrix(true, false); c.geometry = o.geometry; c.matrix.copy(o.matrixWorld); clip.mask.add(c); }
       q.mask.value = rt.texture; q.r.value = Math.max(1, h * .0024 * wide); R.gl.setRenderTarget(rt); R.gl.setClearColor(0, 1); R.gl.render(clip.mask, R.cam); for (const [c] of copies) clip.mask.remove(c);
     },
@@ -241,9 +269,15 @@ function actor(R, g, u) {
   const shape = p => { const f = grow(p), done = new Map(); list.forEach(({ o }, j) => { const key = halo && list.length > 2 && !j ? 'halo' : 'arrow'; if (!done.has(key)) done.set(key, f(key === 'halo' ? halo : {})); const old = o.geometry; o.geometry = done.get(key) || old; if (o.geometry !== old) old.dispose(); }); };
   const scale = z => { z = Math.max(1e-4, z); g.scale.setScalar(z); g.position.copy(mid).multiplyScalar(1 - z); }, alpha = v => list.forEach(({ o, a, t, cast }) => { const m = o.material; m.opacity = a * v; if (m.transparent !== (t || v < 1)) { m.transparent = t || v < 1; m.needsUpdate = true; } o.castShadow = cast && v > .5; });
   const crowd = rows && list[0].o.userData.walk, hash = n => { const x = Math.sin(n * 78.233 + 1.7) * 43758.5453; return x - Math.floor(x); }, hop = 12 * R.unit;
+  const flow = (v, k) => list.forEach(({ o }) => { const u = o.material.userData.flow; if (u) { u.flow.value = v; u.glow.value = k; } }), pen = it.kind === 'text' && list.map(q => q.o.userData.write).find(Boolean), num = pen && /\d[\d,]*(\.\d+)?/.exec(it.text); let wrote = it.text;
+  const write = (s, typed) => { if (s !== wrote) { pen(s || ' ', typed && s !== it.text); wrote = s; } };
   let was = -1, last = '', far = -1;
   return (p, fx, secs = 0, on = false, stay = false) => {
-    p = clamp(p); if (p === was && fx === last && secs === far) return; far = secs; if (crowd && (fx === 'walk' || secs > 0)) { was = p; last = 'walk'; g.visible = p > 0; g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); return stride(crowd, list, rows, secs, on, it.h, n => (stay ? 1 : ease((p - hash(n) * .7) / .3))); } if (fx !== last) { g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); if (grow) shape(1); if (rows) each(x => x); last = fx; } was = p; g.visible = p > 0; if (!g.visible) return;
+    p = clamp(p); if (p === was && fx === last && secs === far) return; far = secs; if (fx !== 'flow' && last === 'flow') flow(0, 0); if (fx === 'flow') { if (last !== 'flow') { g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); } was = p; last = fx; g.visible = p > 0; if (g.visible && !stay) shape(Math.max(.02, ease(p))); flow(secs * 3.2, 1); return; }
+    if (crowd && (fx === 'walk' || fx === 'drive' || secs > 0)) { was = p; last = 'walk'; g.visible = p > 0; g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); return stride(crowd, list, rows, secs, on, it.h, it.what === 'car', n => (stay ? 1 : ease((p - hash(n) * .7) / .3))); } if (fx !== last) { g.scale.setScalar(1); g.position.set(0, 0, 0); alpha(1); if (grow) shape(1); if (rows) each(x => x); if (pen) write(it.text); last = fx; } was = p; g.visible = p > 0; if (!g.visible) return;
+    if (pen && fx === 'type') return write([...it.text].slice(0, Math.ceil(p * [...it.text].length)).join(''), true);
+    if (num && fx === 'count') { const d = (num[1] || '.').length - 1, v = (parseFloat(num[0].replace(/,/g, '')) * ease(p)).toFixed(d); return write(it.text.replace(num[0], p >= 1 ? num[0] : num[0].includes(',') ? (+v).toLocaleString('en', { minimumFractionDigits: d }) : v)); }
+    if (fx === 'type' || fx === 'count') fx = 'pop';
     if (fx === 'draw') shape(Math.max(.02, ease(p))); else if (fx === 'fade') alpha(ease(p)); else if (fx === 'slide') { alpha(ease(p)); g.position.copy(u.aside.value).multiplyScalar(1 - ease(p)); }
     else if (fx === 'fly') g.position.y = (1 - ease(p)) * u.far.value;
     else if (fx === 'drop') { if (rows) each((x, w, l) => t.multiplyMatrices(s.makeTranslation(0, p - w <= 0 ? u.far.value * 3 : (1 - land((p - w) / l)) * u.far.value, 0), x)); else g.position.y = (1 - land(p)) * u.far.value; }
@@ -254,39 +288,51 @@ function actor(R, g, u) {
 }
 
 // People on their way: each goes along the line in one of its directions at a pace of its own, legs and arms swinging, and starts over at the end.
-function stride({ path, at, off }, list, rows, secs, on, h, size) {
+function stride({ path, at, off }, list, rows, secs, on, h, car, size) {
   const len = path.getLength(), over = 3, all = len + 2 * over, M = new T.Matrix4(), L = new T.Matrix4(), K = new T.Matrix4(), q = new T.Quaternion(), up = V(0, 1, 0), S = V(), rnd = n => { const x = Math.sin(n * 127.1 + 3.3) * 43758.5453; return x - Math.floor(x); };
   rows[0].forEach((x, n) => {
-    const way = rnd(n) < .5 ? -1 : 1, pace = h * (.85 + .35 * rnd(n + .37)), gone = secs * pace, a = (((at[n] + over + way * gone) % all) + all) % all - over, c = Math.min(len, Math.max(0, a)), dir = path.getTangentAt(Math.min(.9999, Math.max(1e-4, c / len))), p = path.getPointAt(c / len).addScaledVector(dir, a - c).add(off[n]);
-    const edge = clamp(Math.min(a + over, len + over - a) / 1.2), k = S.setFromMatrixScale(x).x * edge * size(n), turn = gone / (h * .82) * Math.PI * 2 + rnd(n + .7) * 6.28, swing = on ? Math.sin(turn) * .5 : 0; p.y += on ? Math.abs(Math.cos(turn)) * .02 * h : 0;
+    const way = car ? (n % 2 ? -1 : 1) : rnd(n) < .5 ? -1 : 1, pace = car ? h * 5 : h * (.85 + .35 * rnd(n + .37)),  gone = secs * pace, a = (((at[n] + over + way * gone) % all) + all) % all - over, c = Math.min(len, Math.max(0, a)), dir = path.getTangentAt(Math.min(.9999, Math.max(1e-4, c / len))), p = path.getPointAt(c / len).addScaledVector(dir, a - c).add(off[n]);
+    const edge = clamp(Math.min(a + over, len + over - a) / 1.2), k = S.setFromMatrixScale(x).x * edge * size(n), turn = gone / (h * .82) * Math.PI * 2 + rnd(n + .7) * 6.28, swing = on && !car ? Math.sin(turn) * .5 : 0; p.y += on && !car ? Math.abs(Math.cos(turn)) * .02 * h : 0;
     M.compose(p, q.setFromAxisAngle(up, Math.atan2(dir.x * way, dir.z * way)), S.setScalar(Math.max(1e-4, k)));
-    list.forEach(({ o }, j) => { const b = [[1, .48], [-1, .48], 0, 0, 0, [-.8, .8], [.8, .8]][j]; if (!b) o.setMatrixAt(n, M); else o.setMatrixAt(n, L.copy(M).multiply(K.makeTranslation(0, b[1], 0)).multiply(K.makeRotationX(swing * b[0])).multiply(K.makeTranslation(0, -b[1], 0))); });
+    list.forEach(({ o }, j) => { const b = !car && [[1, .48], [-1, .48], 0, 0, 0, [-.8, .8], [.8, .8]][j]; if (!b) o.setMatrixAt(n, M); else o.setMatrixAt(n, L.copy(M).multiply(K.makeTranslation(0, b[1], 0)).multiply(K.makeRotationX(swing * b[0])).multiply(K.makeTranslation(0, -b[1], 0))); });
   });
   list.forEach(({ o }) => { o.instanceMatrix.needsUpdate = true; });
 }
 // Seconds a row of people has walked by now, over all steps it has been in without a break, so that nobody jumps when a step ends.
 function walked(state, step, a, f) {
   let s = 0; for (let j = 0; j <= step; j++) {
-    const B = state.schemes[j], v = B.vid || {}, it = j === step ? { id: a.id } : B.items.find(i => i.kind === 'scatter' && plain(i) === a.same && !isHidden(i, B.hide)); if (!it) { s = 0; continue; } if (effectOf(state, j, 'man', it.id) !== 'walk') continue;
-    const [b, l] = (v.t || {})['man/' + it.id] || (v.t || {}).man || [0, 1]; s += (v.dur || 4) * (j === step ? Math.min(l, Math.max(0, f - b)) : l);
+    const B = state.schemes[j], v = B.vid || {}, it = j === step ? { id: a.id } : B.items.find(i => i.kind === 'scatter' && plain(i) === a.same && !isHidden(i, B.hide)); if (!it) { s = 0; continue; } if (!['walk', 'drive'].includes(effectOf(state, j, a.k, it.id))) continue;
+    const [b, l] = (v.t || {})[a.k + '/' + it.id] || (v.t || {})[a.k] || [0, 1]; s += (v.dur || 4) * (j === step ? Math.min(l, Math.max(0, f - b)) : l);
   } return s;
 }
 
 // ---------- time
 // Where each part of a step begins and how long it takes, as shares of the step.
 export function timing(clip, vid = {}) {
-  const has = clip.has.filter(k => k !== 'man'), w = has.map(k => TRACKS[k][1]), out = {}; let t = 0; has.forEach((k, i) => { out[k] = [t, w[i]]; t += w[i] * (k === 'line' ? 1 : .72); });
+  const has = clip.has.filter(k => !APART[k] && !(k === 'arrow' && clip.idle)), w = has.map(k => TRACKS[k][1]), out = {}; let t = 0; has.forEach((k, i) => { out[k] = [t, w[i]]; t += w[i] * (k === 'line' ? 1 : .72); });
   const last = has[has.length - 1], end = last ? out[last][0] + out[last][1] : 1; for (const k in out) out[k] = [.03 + out[k][0] / end * .85, out[k][1] / end * .85];
-  if (clip.has.includes('man')) out.man = [0, 1]; // people are about during the whole step
+  for (const k of clip.has) if (!out[k]) out[k] = [...(APART[k] || [0, 1])];
   for (const k in vid.t || {}) if (out[k]) out[k] = vid.t[k]; return out;
 }
 // When one thing in a layer moves: its own timing, or its turn within the layer.
 export const span = (a, times, vid = {}) => { const own = (vid.t || {})[a.k + '/' + a.id], t = times[a.k]; return own || (t ? [t[0] + t[1] * a.turn * a.gap, t[1] * (1 - a.gap)] : [0, 1]); };
 export function setTime(R, state, step, clip, f) {
-  const vid = state.schemes[step].vid || {}, times = timing(clip, vid), way = new Map();
-  for (const a of clip.cast) { const [s, l] = span(a, times, vid), p = clamp((f - s) / l), fx = effectOf(state, step, a.k, a.id); if (a.k === 'man') { a.set(a.stay ? 1 : clamp(p * 3), fx, walked(state, step, a, f), fx === 'walk' && p > 0 && p < 1 || fx === 'walk' && s + l >= 1 && p > 0, a.stay); continue; } a.set(a.k === 'out' ? 1 - p : p, fx); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [p, fx]); }
+  const vid = state.schemes[step].vid || {}, times = timing(clip, vid), way = new Map(), secs = state.schemes.slice(0, step).reduce((s, q) => s + ((q.vid || {}).dur || 4), 0) + f * (vid.dur || 4), jump = step && vid.trans && vid.trans.k !== 'none', busy = k => jump && !APART[k] && k !== 'line';
+  for (const a of clip.cast) { const [s, l] = span(a, times, vid), p = clamp((f - s) / l), fx = effectOf(state, step, a.k, a.id); if (a.k === 'man' || a.k === 'car') { const go = fx === 'walk' || fx === 'drive'; a.set(a.stay || jump ? 1 : clamp(p * 3), fx, walked(state, step, a, f), go && p > 0 && (p < 1 || s + l >= 1), a.stay || jump); continue; } if (busy(a.k)) { a.set(a.k === 'out' ? 0 : 1, fx, fx === 'flow' ? secs : 0, false, true); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [1, fx]); continue; } a.set(a.stay ? 1 : a.k === 'out' ? 1 - p : p, fx, fx === 'flow' || a.k === 'waves' ? secs : 0, false, a.stay); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [p, fx]); }
   for (const { G, k, id, from, to, tall, gap } of clip.arrows) { const [x, fx] = way.get(k + id), s = k === 'vol' && !['rise', 'floors', 'stretch'].includes(fx) ? 0 : Math.min(1, x * 7, (1 - x) * 7), w = fx === 'floors' ? floors(x, k === 'size' ? 15 : tall) : fx === 'spring' ? spring(x) : ease(x); G.visible = s > 0; if (s > 0) { G.scale.setScalar(ease(s)); G.position.y = from + (to - from) * w + gap; } }
   for (const q of clip.rings) if (q.still) q.set(1, 'close');
+  R.hour = sunAt(state, step, f, vid, times); R.crop(zoomAt(R, state, step, f, times, clip)); clip.clock = R.hour && vid.sun && vid.sun.clock !== false ? R.hour[2] : null;
   R.reset();
+}
+// The sun over a day at 32 degrees north: height and bearing for an hour. Later steps keep the last hour of an earlier one.
+function sunAt(state, step, f, vid, times) {
+  let q = null, h = 0; for (let j = 0; j <= step; j++) { const v = (state.schemes[j].vid || {}).sun; if (!v) continue; q = v; h = v.b; if (j === step) { const [s, l] = times.sun, p = clamp((f - s) / l), n = Math.max(1, Math.round(Math.abs(v.b - v.a))); h = v.a + (v.b - v.a) * (effectOf(state, step, 'sun', 'sun') === 'steps' ? (p >= 1 ? 1 : (Math.floor(p * n) + ease((p * n % 1) * 2.5)) / n) : p); } }
+  if (!q) return null; const lat = 32 * Math.PI / 180, dec = ({ summer: 23.44, winter: -23.44 }[q.s] || 0) * Math.PI / 180, H = (h - 12) * Math.PI / 12, up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H), el = Math.max(.07, Math.asin(up));
+  return [el, Math.atan2(-Math.cos(dec) * Math.sin(H), Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(H)), h];
+}
+// The part of the picture that shows: closer to the project or to the middle. It stays there until another step moves it.
+function zoomAt(R, state, step, f, times, clip) {
+  let z = 1, c = [.5, .5]; for (let j = 0; j <= step; j++) { const v = (state.schemes[j].vid || {}).zoom; if (!v) continue; const to = v.at === 'mid' ? [.5, .5] : clip.center; let p = 1; if (j === step) { const [s, l] = times.cam; p = clamp((f - s) / l); if (effectOf(state, step, 'cam', 'cam') !== 'steady') p = ease(p); } if (z === 1) c = to; c = c.map((x, i) => x + (to[i] - x) * p); z = z * (v.to / z) ** p; }
+  if (z < 1.001) return null; return [clamp(c[0] - .5 / z) * R.W, clamp(c[1] - .5 / z) * R.H, z].map((v, i) => (i < 2 ? Math.min(v, (i ? R.H : R.W) * (1 - 1 / z)) : v));
 }
 export function free(R, clip) { clip.rings.forEach(q => q.free()); if (clip.body) clip.body.free(); clip.u.anim.value.dispose(); clip.base.traverse(o => { if (o.customDepthMaterial) o.customDepthMaterial.dispose(); }); R.drop(clip); }
