@@ -11,6 +11,7 @@ import { unitHeight, setHeight } from './heights.js';
 import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encoder';
 import plainWasm from './h264-plain.wasm'; // for Chromium 64, which can neither unpack the one inside the encoder nor run its threads
 import { createVideo } from './video.js';
+import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -36,12 +37,45 @@ function setScene(d) {
   try { model = loadModel(d); model.title = d.title || ''; } catch (e) { return AXO.error(e.message); }
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
-  layerList = modelLayers(model); if (fresh) free = d.cam; else if (scheme().cam || S.cam) look(seen); // a new model does not turn a view that has a saved angle
+  layerList = modelLayers(model); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
   draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
   const lost = orphans();
   if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
+}
+AXO.useState = json => { change(() => { S = restore(json); }); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); sel = null; all(); };
+AXO.sameState = json => JSON.stringify(restore(json)) === JSON.stringify(S);
+// ---------- moving around the model
+let slow = false, going = 0, beat = 0, pace = 0, queued = false;
+function go(c) {
+  if (R.camData && c.persp !== R.camData.persp) $('#persp').setAttribute('aria-pressed', !!c.persp);
+  R.quick = slow; R.setCamera({ ...angle(c), ...page }); hover = null; clearTimeout(going); going = setTimeout(rest, 160);
+  if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (exporting || film.on) return; R.buildMarks(S); drift(); overlay(); }); }
+}
+function rest() { going = 0; pace = 0; if (exporting) return; if (R.quick) { R.quick = false; R.reset(); } if (S.style.sketch && !film.on) R.buildBase(S); } // strokes lie in the plane of the picture
+const inches = p => p.map(v => v / .0254);
+function under2(x, y) { const h = R.hit(x, y); return inches(R.toWorld(h ? h.point : R.focus)); }
+function walk(o) {
+  let held = null;
+  o.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  o.addEventListener('pointerdown', e => { if (!S || exporting || (e.button !== 2 && e.button !== 1)) return; e.preventDefault(); const p = at(e); held = { x: e.clientX, y: e.clientY, at: under2(...p) }; o.setPointerCapture(e.pointerId); });
+  o.addEventListener('pointermove', e => {
+    if (!held || exporting) return; const dx = e.clientX - held.x, dy = e.clientY - held.y; if (!held.on && Math.hypot(dx, dy) < 4) return; held.on = true; held.x = e.clientX; held.y = e.clientY;
+    go(e.shiftKey ? pan(R.camData, held.at, dx, dy, R.H) : orbit(R.camData, held.at, dx, dy));
+  });
+  for (const n of ['pointerup', 'pointercancel']) o.addEventListener(n, () => { held = null; });
+  o.addEventListener('wheel', e => {
+    e.preventDefault(); if (!S || exporting) return; const c = R.camData, k = Math.exp(Math.max(-1, Math.min(1, e.deltaY * (e.deltaMode ? 33 : 1) / 100)) * .14), span = c.persp ? R.unit * 100 : c.height * .0254;
+    if (k < 1 ? span > .5 : span < Math.max(R.diag0, 10) * 8) go(zoom(c, under2(...at(e)), k));
+  }, { passive: false });
+}
+function whole() { if (!model.tris) return; const a = model.min, b = model.max, p = [[a[0], a[1], b[2]], [b[0], b[1], a[2]]].map(q => inches(R.toWorld({ x: q[0], y: q[1], z: q[2] }))); go(frameAll(R.camData, p[0], p[1], page.w / page.h)); }
+// One round of light in a frame, or a single sample where a round takes long: the mouse must never wait for the picture.
+function draw(now) {
+  const dt = now - beat; beat = now; if (going && dt < 1000) { pace = pace ? pace * .7 + dt * .3 : dt; if (pace > 45) slow = true; }
+  if (!slow || R.quick) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+  else { R.step(true); if (R.n && (R.n % 3 === 0 || R.n === R.max)) R.present(); }
 }
 let redraw = 0;
 function setView(c) {
@@ -62,7 +96,7 @@ function aim() {
   const s = scheme(), key = s.id + JSON.stringify(s.cam || S.cam || 0); if (key === aimed) return false; aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
-function drift() { const on = drifted(); camBar(on); }
+function drift() { const on = drifted(); $('#persp').setAttribute('aria-pressed', !!R.camData.persp); camBar(on); }
 function camBar(on) {
   const s = scheme(), n = s.name || 'ללא שם', b = $('#cam-view'); b.lastElementChild.textContent = n; b.title = on ? 'חזרה לזווית השמורה' : 'זו הזווית השמורה'; b.setAttribute('aria-label', `${n}, חזרה לזווית השמורה`); $('#cam-save').hidden = !on;
 }
@@ -86,8 +120,10 @@ function orphans() {
 // ---------- state
 const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
 function change(fn, what = 'all') { snap(); fn(); after(what); }
-function after(what, live) { if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
-function keep() { clearTimeout(timer); timer = setTimeout(() => call('save_state', JSON.stringify(S)), 250); }
+function after(what, live) { if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
+const store = () => { clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
+function keep() { clearTimeout(timer); timer = setTimeout(store, 250); }
+addEventListener('pagehide', () => { if (timer) store(); });
 // ---------- the film screen
 let film = null;
 function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
@@ -347,7 +383,7 @@ function panel() {
   else have.item = sec('אלמנט', el('p', { className: 'dim', textContent: units.length ? `${unitCount()}. עורכים תחת "צביעה". Shift מוסיף או מוריד, לחיצה כפולה נכנסת פנימה, Esc חוזר.` : 'לוחצים על גוף או על אלמנט בתמונה, או בוחרים כלי מהסרגל.' }), ...(clip && tool === 'select' ? [el('button', { textContent: `הדבקת "${itemName(clip.it)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
   if (isOpen('style')) have.style = (sec('סגנון', seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
-    s('כיוון הצל', 'az', 0, 360, 1), s('גובה השמש', 'el', 15, 80, 1), s('עוצמת צל', 'shadow', 0, 1, .02), s('רכות צל', 'blur', 0, 1, .02), s('הצללה בין נפחים', 'ao', 0, 1, .02), s('הצללה על הפאות', 'face', 0, 1, .02), s('טווח ההצללה', 'reach', 2, 24, .5), s('חום האור', 'warm', 0, 1, .02),
+    ...[['כיוון הצל', 'az', 0, 360, 1], ['גובה השמש', 'el', 15, 80, 1], ['עוצמת צל', 'shadow', 0, 1, .02], ['רכות צל', 'blur', 0, 1, .02], ['הצללה בין נפחים', 'ao', 0, 1, .02], ['הצללה על הפאות', 'face', 0, 1, .02], ['טווח ההצללה', 'reach', 2, 24, .5], ['חום האור', 'warm', 0, 1, .02]].map(q => s(...q, 'light')),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {
         const b = el('button', { className: 'swatch', 'data-tip': tip, 'aria-label': tip, id, 'aria-expanded': String(open === k), innerHTML: SWATCH[k], onclick: () => { open = open === k ? null : k; panel(); $('#' + b.id).focus(); } }); b.style.setProperty('--c', st[k]); return b;
@@ -694,7 +730,7 @@ function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; endBox(); }); o.addEventListener('pointercancel', () => { box = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; nearLine = null; overlay(); });
-  o.addEventListener('dblclick', e => { if (tool === 'clean') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o);
+  o.addEventListener('dblclick', e => { if (tool === 'clean') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
     if (film.on) return film.key(e);
@@ -705,13 +741,13 @@ function start() {
     if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') tool === 'clean' ? wipe() : point !== null ? dropPoint(point) : remove();
   });
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
-  $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view');
+  $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true); $('#film-export').onclick = () => exportFilm();
   film = createVideo({ drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
-  (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+  (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) draw(now);
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }

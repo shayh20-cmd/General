@@ -70,23 +70,18 @@ function load() {
 }
 
 // ---------- camera
-const HOME = { az: -28, el: 43, h: 215, t: [18, 0, 0], persp: false }; let view = { ...HOME, t: [...HOME.t] }, changed = false, current;
 function camera() {
-  const a = view.az * Math.PI / 180, e = view.el * Math.PI / 180, dist = view.persp ? view.h / 2 / Math.tan(17.5 * Math.PI / 180) : 700, d = [-Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)];
-  return { eye: view.t.map((v, i) => (v + d[i] * dist) * I), target: view.t.map(v => v * I), up: [0, 0, 1], persp: view.persp, fov: 35, height: view.h * I, w: 1500, h: 1000 };
+  const a = -28 * Math.PI / 180, e = 43 * Math.PI / 180, t = [18, 0, 0], d = [-Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)];
+  return { eye: t.map((v, i) => (v + d[i] * 700) * I), target: t.map(v => v * I), up: [0, 0, 1], persp: false, fov: 35, height: 215 * I, w: 1500, h: 1000 };
 }
+let changed = false, current;
 const send = (kind, data) => { AXO.begin(kind); AXO.chunk(JSON.stringify(data)); AXO.end(); };
-let queued = false; const moved = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; send('camera', camera()); }); } };
 
 let shots = [], movie = false;
 window.sketchup = {
   ready() { current = load(); send('scene', { ...city(changed), cam: camera(), state: JSON.stringify(current) }); },
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
-  follow_view(json) { // the page turned to the angle of another view: keep turning from there
-    const c = JSON.parse(json), d = c.eye.map((v, i) => (v - c.target[i]) / I), dist = Math.hypot(...d); view = { az: Math.atan2(-d[0], -d[1]) * 180 / Math.PI, el: Math.asin(d[2] / dist) * 180 / Math.PI, h: c.persp ? dist * 2 * Math.tan(17.5 * Math.PI / 180) : c.height / I, t: c.target.map(v => v / I), persp: !!c.persp };
-    const b = $('#persp'); if (b) b.setAttribute('aria-pressed', view.persp);
-  },
-  refresh_view() { view = { ...HOME, t: [...HOME.t], persp: view.persp }; moved(); },
+  refresh_view() { send('camera', camera()); },
   save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, preset: STYLES[current.style.preset] })); } catch (e) { /* private window */ } },
   export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; setTimeout(() => AXO.exportReady(true), 0); },
   export_file(name, o) { shots.push([name, '']); setTimeout(o.onCompleted, 0); },
@@ -104,23 +99,9 @@ addEventListener('DOMContentLoaded', () => {
   const button = (id, text, fn, before) => { const b = document.createElement('button'); b.id = id; b.textContent = text; b.onclick = fn; before.before(b); return b; };
   $('#view').textContent = 'איפוס זווית'; $('#view').title = ''; $('#refresh').textContent = 'הדמיית שינוי במודל'; $('#refresh').title = 'משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
   $('#one').textContent = 'תצוגת ייצוא'; $('#many').textContent = 'כל המבטים';
-  const pers = button('persp', 'פרספקטיבה', () => { view.persp = !view.persp; pers.setAttribute('aria-pressed', view.persp); moved(); }, $('#refresh')); pers.setAttribute('aria-pressed', false);
   button('copy', 'העתקת הסגנון', async () => {
     const t = JSON.stringify({ style: AXO.debug.S.style, arrowTypes: AXO.debug.S.arrowTypes, fillTypes: AXO.debug.S.fillTypes });
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }
   }, $('#note'));
-  button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } view = { ...HOME, t: [...HOME.t] }; changed = false; pers.setAttribute('aria-pressed', false); send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#note'));
-  const tip = document.createElement('span'); tip.textContent = 'זווית: גרירה ימנית, Shift להזזה, גלגלת לזום'; $('#copy').before(tip);
-
-  const o = $('#over'); let drag = null, turned = false;
-  o.addEventListener('pointerdown', e => { if (e.button !== 2 && e.button !== 1) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, pan: e.button === 1 || e.shiftKey }; turned = false; o.setPointerCapture(e.pointerId); });
-  o.addEventListener('pointermove', e => {
-    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!turned && Math.hypot(dx, dy) < 4) return; turned = true; drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.pan) { const k = view.h / o.clientHeight, a = view.az * Math.PI / 180, v = dy * k / Math.sin(view.el * Math.PI / 180); view.t[0] += -dx * k * Math.cos(a) + v * Math.sin(a); view.t[1] += dx * k * Math.sin(a) + v * Math.cos(a); }
-    else { view.az = (view.az + dx * .35) % 360; view.el = Math.min(88, Math.max(8, view.el + dy * .3)); }
-    moved();
-  });
-  o.addEventListener('pointerup', () => { drag = null; });
-  $('#frame').addEventListener('contextmenu', e => { if (turned) { e.preventDefault(); e.stopPropagation(); turned = false; } }, true);
-  o.addEventListener('wheel', e => { e.preventDefault(); view.h = Math.min(700, Math.max(30, view.h * Math.exp(Math.sign(e.deltaY) * .1))); moved(); }, { passive: false });
+  button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } changed = false; send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#note'));
 });

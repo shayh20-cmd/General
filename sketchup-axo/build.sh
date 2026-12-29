@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 # The film encoder in the basic instructions that Chromium 64 knows.
 npx wasm-opt node_modules/h264-mp4-encoder/dist/scalar.wasm --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --signext-lowering --llvm-memory-copy-fill-lowering --llvm-nontrapping-fptoint-lowering -O3 -o src/h264-plain.wasm
 npx esbuild src/app.js --bundle --loader:.wasm=binary --minify --format=iife --target=chrome64 --legal-comments=eof --outfile=plugin/axo_diagrams/ui/app.js --log-level=warning
+npx esbuild src/window.js --bundle --minify --format=iife --target=chrome80 --outfile=plugin/axo_diagrams/ui/window.js --log-level=warning
 mkdir -p dist
 python3 -c "import css;open('plugin/axo_diagrams/ui/index.html','w',encoding='utf-8').write(css.page(open('src/index.html',encoding='utf-8').read()))"
 cat node_modules/h264-mp4-encoder/{LICENSE,THIRD_PARTY_LICENSES}.md > plugin/axo_diagrams/ui/h264-mp4-encoder-LICENSE.txt

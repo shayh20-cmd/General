@@ -59,7 +59,7 @@ export const SAMPLES = 192;
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
-    this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true });
+    this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = OLD ? T.BasicShadowMap : T.PCFShadowMap; // comparing inside the texture unit gave no light at all in Chromium 64; the many samples soften the edges just the same
     this.scene = new T.Scene(); this.scene.background = WHITE.clone();
     this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
@@ -124,17 +124,21 @@ export class Renderer {
       const far = eye.distanceTo(mid) + this.diag0 * 2 + 10;
       this.cam = new T.PerspectiveCamera(c.fov, asp, Math.max(.1, far / 20000), far);
       this.cam.position.copy(eye);
-      const dist = this.m.tris ? Math.max(1, mid.clone().sub(eye).dot(dir)) : eye.distanceTo(tg);
-      this.unit = 2 * Math.tan(c.fov * Math.PI / 360) * dist / 100; this.focus = eye.clone().addScaledVector(dir, dist);
     } else {
       const h = c.height * I / 2, back = this.diag0 * 1.5 + 10;
       // Parallel views show everything along the line of sight, so step back past the model.
       const start = eye.clone().addScaledVector(dir, mid.clone().sub(eye).dot(dir) - back);
       this.cam = new T.OrthographicCamera(-h * asp, h * asp, h, -h, .01, back * 2);
-      this.cam.position.copy(start); this.unit = 2 * h / 100; this.focus = start.clone().addScaledVector(dir, back);
+      this.cam.position.copy(start); this.unit = 2 * h / 100;
     }
     this.cam.up.copy(up); this.cam.lookAt(this.cam.position.clone().add(dir)); this.cam.updateMatrixWorld(); this.cam.updateProjectionMatrix();
-    this.dir = dir; this.reset();
+    this.dir = dir;
+    // What the picture looks at, and how far around it the picture reaches: the shadows are worked out there. The middle of a large site may be far from it.
+    const d = [], at = []; if (this.pick) { this.ray.firstHitOnly = true; for (let i = 0; i < 25; i++) { this.ray.setFromCamera(new T.Vector2((i % 5 - 2) * .45, (Math.floor(i / 5) - 2) * .45), this.cam); const q = this.ray.intersectObject(this.pick)[0]; if (q) { at.push(q.point); d.push(q.point.clone().sub(this.cam.position).dot(dir)); } } this.ray.firstHitOnly = false; }
+    const dist = d.length ? Math.max(.1, d.sort((a, b) => a - b)[d.length >> 1]) : c.persp && !this.m.tris ? eye.distanceTo(tg) : Math.max(1, mid.clone().sub(this.cam.position).dot(dir));
+    if (c.persp) this.unit = 2 * Math.tan(c.fov * Math.PI / 360) * dist / 100;
+    this.focus = this.cam.position.clone().addScaledVector(dir, dist); this.reach = at.map(p => p.distanceTo(this.focus)).sort((a, b) => a - b)[Math.floor(at.length * .85)] || 0;
+    this.reset();
   }
   // unit = 1% of the picture height, in metres; widths and icons follow the page, not the site.
   resize(w, h, ratio) {
@@ -148,7 +152,9 @@ export class Renderer {
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
     this.reset();
   }
-  reset() { this.n = 0; }
+  reset() { this.n = 0; this.stale = true; }
+  // Another light on the same model: nothing to build.
+  relight(state) { this.style = state.style; this.reset(); }
 
   look(part, face, paint) {
     const P = this.m.parts[part]; let r = {};
@@ -161,25 +167,30 @@ export class Renderer {
   // What each face looks like in a view. `used` collects the types that show, for the legend.
   faceInfo(state, sc, used = this.used) {
     const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide), base = C(st.base);
+    const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
     return m.faces.map((f, i) => {
-      const L = this.look(f.part, i, sc.paint), t = paintOf(L.t, types);
+      const L = own[f.part] ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
       const mode = off(m.parts[f.part], f.layer) ? 'h' : L.m || ''; if (mode !== 'h' && L.t) used.add(L.t);
-      return { mode, top: t ? C(t.color) : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
+      return { mode, top: t ? T0.c : st.materials && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
     });
   }
   buildBase(state) {
     this.pose(state.schemes[state.cur].paint);
     const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
+    const parted = m.parts.map((_, i) => this.look(i, null, paint).m || ''), info = this.faceInfo(state, state.schemes[state.cur]), tex = info.some(q => q.tex && q.mode !== 'h');
+    // When only colours changed, only they are written again: in a big model that is the difference between at once and half a second.
+    const want = JSON.stringify([st.edge, st.edgeW, st.sil, st.ground, st.groundOn, state.cut, state.schemes[state.cur].hide]), was = this.built;
+    if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && !tex && !was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode)) { this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.reset(); return; }
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; if (this.cutScene) this.dispose(this.cutScene); this.cutScene = null; const table = lineTable(m), cuts = cutSets(state.cut), gone = []; this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
-    const base = C(st.base), info = this.faceInfo(state, state.schemes[state.cur]);
+    const base = C(st.base), place = new Int32Array(m.tris), made = [];
     this.info = info;
     const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
-    const tex = info.some(q => q.tex && q.mode !== 'h'), frames = tex && surfaceFrames(m), uv = [0, 0], fgs = new Map(), ink = c => { let v = fgs.get(c); if (!v) fgs.set(c, v = C(c)); return v; };
+    const frames = tex && surfaceFrames(m), uv = [0, 0], fgs = new Map(), ink = c => { let v = fgs.get(c); if (!v) fgs.set(c, v = C(c)); return v; };
     const buf = size.map(s => ({ p: new Float32Array(s * 9), c: new Float32Array(s * 9), n: new Float32Array(s * 9), i: 0, ...(tex ? { u: new Float32Array(s * 6), t: new Float32Array(s * 6).fill(-1), f: new Float32Array(s * 9) } : {}) }));
     const a = V(), b = V(), c = V(), low = base.clone().lerp(WHITE, .3), col = new T.Color();
     for (let i = 0; i < m.tris; i++) {
       const f = m.faces[m.triFace[i]], q = info[m.triFace[i]]; if (q.mode === 'h') continue;
-      const B = buf[q.mode === 'x' ? 1 : 0], P = m.parts[f.part], o = i * 9;
+      const B = buf[q.mode === 'x' ? 1 : 0], P = m.parts[f.part], o = i * 9; place[i] = B.i;
       a.fromArray(m.pos, o); b.fromArray(m.pos, o + 3).sub(a); c.fromArray(m.pos, o + 6).sub(a); b.cross(c).normalize();
       for (let v = 0; v < 3; v++) {
         for (let k = 0; k < 3; k++) B.p[B.i + k] = m.pos[o + v * 3 + k];
@@ -191,7 +202,7 @@ export class Renderer {
     }
     buf.forEach((B, x) => {
       if (!B.i) return;
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3)); if (tex) { g.setAttribute('aU', new T.BufferAttribute(B.u, 2)); g.setAttribute('aT', new T.BufferAttribute(B.t, 2)); g.setAttribute('aF', new T.BufferAttribute(B.f, 3)); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', made[x] = new T.BufferAttribute(B.c, 3)); g.setAttribute('normal', new T.BufferAttribute(B.n, 3)); if (tex) { g.setAttribute('aU', new T.BufferAttribute(B.u, 2)); g.setAttribute('aT', new T.BufferAttribute(B.t, 2)); g.setAttribute('aF', new T.BufferAttribute(B.f, 3)); }
       const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh);
       if (x && tex) { mesh.material.onBeforeCompile = s => this.textured(s); mesh.material.customProgramCacheKey = () => 'tex'; }
@@ -206,7 +217,15 @@ export class Renderer {
     if (st.edgeW > 0 && E[1].length) this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7));
     this.outlineOf(st, table, gone); this.groundOf(st);
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
-    this.style = st; this.reset();
+    this.style = st; this.built = { base: this.base, m, want, parted, info, tex, sketch: st.sketch, place, made, low: low.clone() }; this.reset();
+  }
+  recolour(info, low) {
+    const { m, info: was, place, made, low: old } = this.built, col = new T.Color(), all = !low.equals(old), changed = info.map((q, i) => q.mode !== 'h' && (!q.top.equals(was[i].top) || !!q.grad !== !!was[i].grad || (all && !!q.grad)));
+    for (let i = 0; i < m.tris; i++) {
+      const k = m.triFace[i]; if (!changed[k]) continue; const q = info[k], B = made[q.mode === 'x' ? 1 : 0], P = m.parts[m.faces[k].part], tall = P.y1 - P.y0; B.needsUpdate = true;
+      for (let v = 0; v < 3; v++) { col.copy(q.top); if (q.grad && tall > .3) col.lerpColors(low, q.top, (m.pos[i * 9 + v * 3 + 1] - P.y0) / tall); col.toArray(B.array, place[i] + v * 3); }
+    }
+    this.built.low = low.clone();
   }
   outlineOf(st, table, gone) {
     const m = this.m; this.goneOf = [];
@@ -351,34 +370,38 @@ export class Renderer {
   drop(bag) { this.dispose(bag.base); this.dispose(bag.marks); bag.solid.children.forEach(o => o.material.dispose()); if (bag.cutScene) this.dispose(bag.cutScene); }
 
   step(quiet) {
-    if (this.n >= this.max || !this.cam || !this.rt) return false;
+    if (this.quick) { if (!this.stale || !this.cam || !this.rt) return false; this.stale = false; this.n = 0; } else if (this.n >= this.max || !this.cam || !this.rt) return false;
+    const quick = this.quick; // on the move in a big model: one pass, with plain light in place of the sky
     const st = this.style, i = this.n + 1; if (this.onStep) this.onStep(i);
     // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
     let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
     // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.
-    const isSun = !skyE || i % 3 === 1, k = !skyE ? i : isSun ? (i + 2) / 3 : i - Math.floor((i + 2) / 3), u = hal(k, 2), w = 2 * Math.PI * hal(k, 3);
+    const isSun = quick || !skyE || i % 3 === 1, k = !skyE ? i : isSun ? (i + 2) / 3 : i - Math.floor((i + 2) / 3), u = hal(k, 2), w = 2 * Math.PI * hal(k, 3);
     const [el, az] = this.hour || [st.el * Math.PI / 180, st.az * Math.PI / 180], d = V(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     if (isSun) { // jitter across the disc of the sun
-      const a = d.clone().cross(V(0, 1, 0)).normalize(), b = a.clone().cross(d), r = st.blur * .16 * Math.sqrt(u); d.addScaledVector(a, r * Math.cos(w)).addScaledVector(b, r * Math.sin(w)).normalize();
+      const a = d.clone().cross(V(0, 1, 0)).normalize(), b = a.clone().cross(d), r = quick ? 0 : st.blur * .16 * Math.sqrt(u); d.addScaledVector(a, r * Math.cos(w)).addScaledVector(b, r * Math.sin(w)).normalize();
     } else { const y = .04 + .96 * u, r = Math.sqrt(1 - y * y); d.set(r * Math.cos(w), y, r * Math.sin(w)); }
-    const L = this.sun, asp = this.camData.w / this.camData.h, R = Math.min(this.diag / 2 + 1, this.unit * 100 * Math.max(1, asp)), mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
-    const center = R < this.diag / 2 ? this.focus : mid, D = this.diag + R + 10, c = L.shadow.camera, texel = 2 * R / L.shadow.mapSize.x;
+    const L = this.sun, asp = this.camData.w / this.camData.h, R = Math.min(this.diag / 2 + 1, Math.max(this.reach, this.unit * 100 * Math.max(1, asp)) * (quick ? 1.5 : 1)), mid = this.m.tris ? V(...[0, 1, 2].map(k => (this.m.min[k] + this.m.max[k]) / 2)) : V(0, 0, 0);
+    let center = R < this.diag / 2 ? this.focus : mid; const D = this.diag + R + 10, c = L.shadow.camera, texel = 2 * R / L.shadow.mapSize.x;
+    this.gl.shadowMap.autoUpdate = !quick; if (quick) { // the shadows are drawn again only when the picture leaves the part they cover
+      const h = this.held; if (h && h.base === this.base && h.st === `${st.el},${st.az}` && Math.abs(h.R / R - 1) < .25 && h.center.distanceTo(center) < R * .25) center = h.center; else { this.held = { base: this.base, st: `${st.el},${st.az}`, R, center: center.clone() }; this.gl.shadowMap.needsUpdate = true; }
+    } else this.held = null;
     L.target.position.copy(center); L.position.copy(center).addScaledVector(d, D);
     c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix();
     // Turning the shadow map a little every time averages its pixels away.
-    c.up.set(Math.cos(i * 2.4), .01, Math.sin(i * 2.4)); L.shadow.normalBias = texel * 2.6; L.shadow.bias = -texel * .6 / (D * 2);
+    c.up.set(Math.cos(quick ? 0 : i * 2.4), .01, Math.sin(quick ? 0 : i * 2.4)); L.shadow.normalBias = texel * 2.6; L.shadow.bias = -texel * .6 / (D * 2);
     const warm = st.warm || 0;
     L.color.setRGB(1, 1 - .05 * warm, 1 - .12 * warm); if (!isSun) L.color.setRGB(1 - .06 * warm, 1 - .06 * warm, 1);
-    L.intensity = Math.PI * (isSun ? sunE / (this.hour ? Math.max(.3, Math.sin(el)) : Math.sin(el)) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - skyE);
+    L.intensity = Math.PI * (quick ? sunE / Math.sin(el) : isSun ? sunE / (this.hour ? Math.max(.3, Math.sin(el)) : Math.sin(el)) * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE - (quick ? 0 : skyE));
     // Offsets along the line of sight keep the picture unchanged and only move depth.
     const off = (o, k) => { if (this.cam.isPerspectiveCamera) { const s = 1 + k * this.unit / this.focus.distanceTo(this.cam.position); o.scale.setScalar(s); o.position.copy(this.cam.position).multiplyScalar(1 - s); } else o.position.copy(this.dir).multiplyScalar(k * this.unit); };
     this.shift.forEach(([o, k, w]) => off(o, k - (w || 0) * 75 / this.H)); this.front.forEach(([o, k]) => off(o, -k));
-    { const [x, y, z] = this.view || [0, 0, 1]; this.cam.setViewOffset(this.W, this.H, x + (hal(i, 5) - .5) / z, y + (hal(i, 7) - .5) / z, this.W / z, this.H / z); }
-    this.aoU.aoK.value = st.face || 0;
+    { const [x, y, z] = this.view || [0, 0, 1]; this.cam.setViewOffset(this.W, this.H, x + (quick ? 0 : hal(i, 5) - .5) / z, y + (quick ? 0 : hal(i, 7) - .5) / z, this.W / z, this.H / z); }
+    this.aoU.aoK.value = quick ? 0 : st.face || 0;
     if (st.face || this.edgeU || this.marks.children.length) {
       this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
     }
-    if (st.face) {
+    if (st.face && !quick) {
       const q = this.aoMat.uniforms;
       q.dep.value = this.pre.depthTexture; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse; q.radius.value = st.reach * this.unit; q.seed.value = i; q.rows.value = this.ao.height;
       this.quad.material = this.aoMat; this.gl.setRenderTarget(this.ao); this.quad.render(this.gl);
@@ -392,7 +415,7 @@ export class Renderer {
     this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.look2();
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
-    this.n = i; if (!quiet) this.present(); return true;
+    this.n = quick ? 0 : i; if (!quiet) this.present(); return true;
   }
   // The part of the picture that fills the frame in the film: left, top and how many times larger. Everything measured on the screen follows.
   look2() { if (this.view) { const [x, y, z] = this.view; this.cam.setViewOffset(this.W, this.H, x, y, this.W / z, this.H / z); } else this.cam.clearViewOffset(); this.flatN = null; }

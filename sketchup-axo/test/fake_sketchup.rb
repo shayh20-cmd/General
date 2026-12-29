@@ -85,7 +85,7 @@ module Sketchup
   View = Struct.new(:camera, :vpwidth, :vpheight)
   Bounds = Struct.new(:center) { def empty? = false }
   class Model
-    attr_accessor :entities, :active_view, :bounds, :title, :attrs, :ops
+    attr_accessor :entities, :active_view, :bounds, :title, :attrs, :ops, :path
     def layers = (@layers ||= [Layer.new(true, nil, 'Untagged')])
     def initialize = (@attrs = {}; @ops = 0)
     def get_attribute(d, k) = @attrs[[d, k]]

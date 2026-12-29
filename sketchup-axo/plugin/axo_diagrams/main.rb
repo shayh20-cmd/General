@@ -10,7 +10,63 @@ module AxoDiagrams
   DIR = __dir__.dup.force_encoding('UTF-8')
 
   class << self
+    # The diagrams in a window of their own, drawn by the Chrome or Edge of this computer.
+    def open_window
+      require_relative 'server'
+      @server ||= Server.new(DIR) { |*a| answer(*a) }
+      @timer ||= UI.start_timer(0.05, true) { @server.tick }
+      close
+      launch(@server.url)
+    rescue StandardError, LoadError => e
+      puts "Axo Diagrams: #{e.class}: #{e.message}"
+      open
+    end
+
+    def launch(url)
+      args = ["--app=#{url}", '--window-size=1500,950']
+      if RUBY_PLATFORM.include?('darwin')
+        app = ['Google Chrome', 'Microsoft Edge'].find { |n| File.exist?("/Applications/#{n}.app") }
+        cmd = app && ['open', '-na', app, '--args', *args]
+      else
+        roots = %w[ProgramFiles ProgramFiles(x86) LOCALAPPDATA].map { |k| ENV[k] }.compact
+        exe = ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].flat_map { |f| roots.map { |r| File.join(r, f) } }.find { |f| File.exist?(f) }
+        cmd = exe && [exe, *args]
+      end
+      begin
+        return Process.detach(Process.spawn(*cmd)) if cmd
+      rescue SystemCallError => e
+        puts "Axo Diagrams: #{e.message}"
+      end
+      UI.openURL(url)
+    end
+
+    # A call from the window. Only the last window that opened may write.
+    def answer(name, client, body)
+      if name == 'ready'
+        @model = Sketchup.active_model
+        @client = client
+        @gone = 'moved'
+      end
+      return [409, @gone] unless client && client == @client
+
+      case name
+      when 'ready', 'refresh'
+        [200, JSON.generate(scene_data(name == 'ready')), { 'X-Kind' => 'scene', 'X-Doc' => [@model.path.to_s].pack('m0') }]
+      when 'refresh_view'
+        [200, JSON.generate(Extractor.new(@model, @model.active_view).camera), { 'X-Kind' => 'camera' }]
+      when 'set_view' then set_view(JSON.parse(body)); [200, '']
+      when 'save_state' then save_state(body); [200, '']
+      when 'alive' then [200, '']
+      else [404, '']
+      end
+    rescue StandardError => e
+      puts "Axo Diagrams: #{e.class}: #{e.message}", e.backtrace.first(8)
+      [500, "#{e.class}: #{e.message}"]
+    end
+
     def open
+      @client = nil
+      @gone = 'moved'
       if @dialog && @dialog.visible?
         @dialog.bring_to_front
         return
@@ -29,6 +85,12 @@ module AxoDiagrams
     def close
       @dialog.close if @dialog && @dialog.visible?
       @dialog = nil
+    end
+
+    def model_changed
+      close
+      @client = nil
+      @gone = 'other'
     end
 
     def callbacks(dlg)
@@ -72,13 +134,17 @@ module AxoDiagrams
     end
 
     def send_scene(with_state)
+      send_data('scene', scene_data(with_state))
+    end
+
+    def scene_data(with_state)
       data = Extractor.new(@model, @model.active_view).scene
       if with_state
         data[:state] = @model.get_attribute(DICT, 'state')
         saved = Sketchup.read_default(DICT, 'office')
         data[:office] = saved && saved.unpack1('m0').force_encoding('UTF-8')
       end
-      send_data('scene', data)
+      data
     end
 
     # Turns the SketchUp window to an angle saved in the diagrams. Only on request.
@@ -134,20 +200,22 @@ module AxoDiagrams
   # A dialog left open must not write one file's diagrams into another file.
   class Observer < Sketchup::AppObserver
     def onNewModel(_model)
-      AxoDiagrams.close
+      AxoDiagrams.model_changed
     end
 
     def onOpenModel(_model)
-      AxoDiagrams.close
+      AxoDiagrams.model_changed
     end
   end
 
   unless file_loaded?(__FILE__)
-    cmd = UI::Command.new('סכימות אקסונומטריות') { AxoDiagrams.open }
+    cmd = UI::Command.new('סכימות אקסונומטריות') { AxoDiagrams.open_window }
     cmd.tooltip = 'סכימות אקסונומטריות'
     cmd.small_icon = File.join(DIR, 'icon24.png')
     cmd.large_icon = File.join(DIR, 'icon48.png')
-    UI.menu('Extensions').add_item(cmd)
+    menu = UI.menu('Extensions')
+    menu.add_item(cmd)
+    menu.add_item('סכימות אקסונומטריות (בתוך סקצ\'אפ)') { AxoDiagrams.open }
     toolbar = UI::Toolbar.new('Axo Diagrams')
     toolbar.add_item(cmd)
     toolbar.restore
