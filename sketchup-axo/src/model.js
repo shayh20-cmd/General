@@ -24,7 +24,7 @@ export function loadModel(d) {
     q.fp.forEach((pid, i) => {
       const part = p0 + (comp ? comp.face[i] : 0);
       if (comp) parts[part].alias.push('r' + pid);
-      faces.push({ part, pid, layer: q.fl ? q.fl[i] : -1, color: q.fc[i] >= 0 ? q.fc[i] : ins.c });
+      faces.push({ part, pid, layer: q.fl ? q.fl[i] : -1, color: q.fc[i] >= 0 ? q.fc[i] : ins.c, alpha: q.fc[i] >= 0 ? (q.fa ? q.fa[i] : 1) : ins.a ?? 1 });
     });
     if (comp) for (let c = p0; c < parts.length; c++) { const a = parts[c].alias; parts[c].key = a.length ? a[0] : 'r-edges'; }
     for (let i = 0; i < q.f.length; i++, t++) {

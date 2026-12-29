@@ -13,6 +13,7 @@ const path = require('path'), assert = require('assert'), fs = require('fs'), OL
   await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=' + (part === 'still' ? 12 : 3)); try { await wait(() => window.AXO && AXO.debug.S && AXO.debug.R.n >= AXO.debug.R.max); } catch (e) { console.log(errs); throw e; }
   if (part === 'still') {
     for (let i = 0; i < 4; i++) { await p.evaluate(i => document.querySelectorAll('#tabs button')[i].click(), i); await new Promise(r => setTimeout(r, 300)); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('view' + (i + 1)); }
+    await p.evaluate(() => { const { S, R } = AXO.debug, q = S.schemes[0]; document.querySelector('#tabs button').click(); q.paint.proj = { t: '#e2893d', m: 'x', a: .5, o: { c: '#1f2a33', w: 4, d: 'dashed' } }; q.items.push({ id: 'z1', kind: 'shape', shape: 'circle', w: 30, d: 30, fill: 'tx:hatch:#2f5f8f:#ffffff:4', line: '#d2232a', lw: 3, dash: 'dashed', a: .8, n: [0, 0, 1], pts: [[-60, 5, .1]], z: 99 }); R.buildBase(S); R.buildMarks(S); }); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('paint');
     await p.evaluate(() => { document.querySelector('#tools [data-t=text]') && document.querySelector('#tools [data-t=text]').click(); }); await shot('tool');
   } else {
     if (part === 'mp4') await p.evaluate(() => { const { S } = AXO.debug; S.schemes.splice(2); S.schemes.forEach(s => { s.vid = { dur: .2 }; }); });

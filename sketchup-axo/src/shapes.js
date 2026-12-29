@@ -93,9 +93,10 @@ export function lettering(it, c, [x, y, n], height, Mat) {
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = /[\u0590-\u06ff]/.test(it.text) ? 'rtl' : 'ltr'; g.fillStyle = '#fff'; g.fillText(it.text, q.width / 2, q.height / 2, q.width);
   const t = new T.CanvasTexture(q), h = height * 1.4, w = h * q.width / q.height, out = []; t.anisotropy = 8;
   const put = (geo, m) => { const o = new T.Mesh(geo, m); o.matrixAutoUpdate = false; o.matrix.makeBasis(x, y, n).setPosition(c); o.matrixWorld.copy(o.matrix); o.receiveShadow = true; out.push(o); };
-  if (it.plate) {
+  {
     const a = w / 2 + h * .1, b = h / 2, r = h * .16, s = new T.Shape(); s.moveTo(r - a, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, r - b); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(r - a, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, r - b); s.quadraticCurveTo(-a, -b, r - a, -b);
-    put(new T.ShapeGeometry(s, 6), new Mat({ color: it.bg, transparent: true, depthWrite: false }));
+    if (it.plate) put(new T.ShapeGeometry(s, 6), new Mat({ color: it.bg, transparent: true, opacity: it.a ?? 1, depthWrite: false }));
+    const at = s.getPoints(6).map(p => c.clone().addScaledVector(x, p.x).addScaledVector(y, p.y).toArray()); out.frame = at.flatMap((p, i) => (i ? [...at[i - 1], ...p] : []));
   }
   // The letters are the alpha channel, so their colour stays exact at the edges.
   put(new T.PlaneGeometry(w, h), new Mat({ map: t, color: it.color, transparent: true, depthWrite: false }));
@@ -144,9 +145,9 @@ export function iconColors(it, solid) {
   const fill = it.fill || (solid ? it.color : '#ffffff'), line = it.line || (solid ? '#ffffff' : it.color), dark = [!it.noFill && fill, !it.noLine && line, it.color, '#1f2a33'].find(c => c && !light(c));
   return { fill, line, sign: it.noFill || light(fill) ? (!it.noLine && !light(line) ? line : dark) : '#ffffff', stem: dark };
 }
-export function drawIcon(c, kind, { fill, line, sign, letter }) {
+export function drawIcon(c, kind, { fill, line, sign, letter, w = 1.6, dash, a = 1 }) {
   c.save(); c.translate(c.canvas.width / 2, c.canvas.height / 2); c.scale(c.canvas.width / 128, c.canvas.width / 128);
-  c.beginPath(); c.arc(0, 0, 57, 0, 7); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.lineWidth = 4; c.strokeStyle = line; c.stroke(); }
+  const lw = w * 2.5; c.beginPath(); c.arc(0, 0, 59 - lw / 2, 0, 2 * Math.PI); if (fill) { c.globalAlpha = a; c.fillStyle = fill; c.fill(); c.globalAlpha = 1; } if (line) { c.lineWidth = lw; c.strokeStyle = line; if (dash === 'dashed') c.setLineDash([lw * 3, lw * 2]); else if (dash === 'dotted') c.setLineDash([lw, lw * 1.3]); c.stroke(); c.setLineDash([]); }
   c.fillStyle = c.strokeStyle = sign; c.lineWidth = 5; c.lineCap = 'round'; if (ICONS[kind]) ICONS[kind][1](c, { letter }); else if (pictures[kind]) picture(c, pictures[kind], sign); c.restore();
 }
 
@@ -167,9 +168,9 @@ export function plane(n) {
 }
 // Face and outline of a shape around `c` in the plane [x, y, n]; `low` is how far it reaches below its middle.
 export function shapeGeometry(it, c, [x, y, n]) {
-  const a = (it.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), O = SHAPES[it.shape][1].map(([u, v]) => { u *= it.w; v *= it.d; return [u * cos - v * sin, u * sin + v * cos]; });
+  const a = (it.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), O = SHAPES[it.shape][1].map(([u, v]) => { u *= it.w; v *= it.d; return [u * cos - v * sin, u * sin + v * cos, u, v]; }), flat = [];
   const at = i => { const p = O[i % O.length]; return c.clone().addScaledVector(x, p[0]).addScaledVector(y, p[1]); }, P = [], N = [], L = [];
-  for (const t of T.ShapeUtils.triangulateShape(O.map(p => new T.Vector2(...p)), [])) for (const i of t) { P.push(...at(i).toArray()); N.push(n.x, n.y, n.z); }
+  for (const t of T.ShapeUtils.triangulateShape(O.map(p => new T.Vector2(...p)), [])) for (const i of t) { P.push(...at(i).toArray()); N.push(n.x, n.y, n.z); flat.push(O[i][2], O[i][3]); }
   O.forEach((_, i) => L.push(...at(i).toArray(), ...at(i + 1).toArray()));
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); return { body: g, lines: L, low: -Math.min(...O.map(p => p[1])) };
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); return { body: g, lines: L, flat, low: -Math.min(...O.map(p => p[1])) };
 }

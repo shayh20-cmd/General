@@ -18,7 +18,7 @@ module AxoDiagrams
     end
 
     def scene
-      walk(@model.entities, Geom::Transformation.new, '', -1, 'root', [])
+      walk(@model.entities, Geom::Transformation.new, '', nil, 'root', [])
       b = @model.bounds
       { v: 1, title: @model.title.to_s, origin: b.empty? ? [0, 0, 0] : xyz(b.center),
         cam: camera, defs: @defs, inst: @inst, layers: @layers, names: @names }
@@ -78,10 +78,18 @@ module AxoDiagrams
       (c.red << 16) | (c.green << 8) | c.blue
     end
 
-    def walk(entities, tr, path, color, cache_key, layers)
+    # 1 is solid, 0 is clear.
+    def alpha_of(material)
+      return 1 unless material
+
+      material.alpha.to_f.round(3)
+    end
+
+    # `material`: of the group around it, for faces that have none of their own.
+    def walk(entities, tr, path, material, cache_key, layers)
       index = @cache[cache_key] ||= pack(entities)
       unless index == :empty
-        @inst << { d: index, t: tr.to_a.map(&:to_f), k: path, c: color, l: layers }
+        @inst << { d: index, t: tr.to_a.map(&:to_f), k: path, c: color_of(material), a: alpha_of(material), l: layers }
       end
       entities.each do |e|
         next unless e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)
@@ -89,12 +97,11 @@ module AxoDiagrams
 
         d = e.definition
         local = d.behavior.always_face_camera? ? facing(e.transformation, tr) : e.transformation
-        c = e.material ? color_of(e.material) : color
         own = layer_of(e)
         key = path.empty? ? e.persistent_id.to_s : "#{path}/#{e.persistent_id}"
         name = name_of(e)
         @names[key] = name unless name.empty?
-        walk(d.entities, tr * local, key, c, d.entityID, own.negative? ? layers : layers | [own])
+        walk(d.entities, tr * local, key, e.material || material, d.entityID, own.negative? ? layers : layers | [own])
       end
     end
 
@@ -126,6 +133,7 @@ module AxoDiagrams
       tri_face = []
       pids = []
       colors = []
+      alphas = []
       edges = []
       face_layers = []
       edge_layers = []
@@ -145,6 +153,7 @@ module AxoDiagrams
           end
           pids << e.persistent_id
           colors << color_of(e.material)
+          alphas << alpha_of(e.material)
           face_layers << layer_of(e)
         elsif e.is_a?(Sketchup::Edge)
           next if e.soft? || e.smooth? || !shown?(e)
@@ -159,7 +168,7 @@ module AxoDiagrams
       # Points are stored relative to a local origin so that models drawn at
       # map coordinates keep their precision in 32-bit floats.
       o = (pos.empty? ? edges : pos)[0, 3]
-      @defs << { o: o, p: b64(shift(pos, o), 'e*'), f: b64(tri_face, 'V*'), fp: pids, fc: colors, fl: face_layers, el: edge_layers, ep: edge_ids, e: b64(shift(edges, o), 'e*') }
+      @defs << { o: o, p: b64(shift(pos, o), 'e*'), f: b64(tri_face, 'V*'), fp: pids, fc: colors, fa: alphas, fl: face_layers, el: edge_layers, ep: edge_ids, e: b64(shift(edges, o), 'e*') }
       @defs.length - 1
     end
 

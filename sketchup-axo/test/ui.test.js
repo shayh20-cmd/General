@@ -64,7 +64,7 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   await tool('חץ'); await p.click('[aria-label="בחירת הולכי רגל"]'); await click(9, -33, 0); await click(9, -8, 0); await click(6, 6, 0); await click(6, 30, 0); await p.keyboard.press('Enter');
   await p.click('[aria-label="בחירת רכב"]'); await click(-50, -40, 0); await click(48, -40, 0); await p.keyboard.press('Enter');
   s = await S(); const ar = s.schemes[0].items[0]; assert.equal(ar.pts.length, 4); for (const q of ar.pts) assert(Math.abs(q[2]) < .1, 'arrow height ' + q[2]); assert(Math.abs(ar.pts[3][0] - 180006) < .3 && Math.abs(ar.pts[3][1] - 660030) < .3, 'behind building ' + ar.pts[3]);
-  await tool('חץ אנכי'); await click(-22, 15, 34); await click(-22, 15, 46); await tool('צביעת פוליגון'); await p.click('[aria-label="בחירת שטח ירוק"]'); for (const q of [[12, 0], [6, 7], [-15, 7], [-15, -6], [6, -6]]) await click(...q, 0); await p.keyboard.press('Enter');
+  await tool('חץ אנכי'); await click(-22, 15, 34); await click(-22, 15, 46); await tool('ציור פוליגון'); await p.click('[aria-label="בחירת שטח ירוק"]'); for (const q of [[12, 0], [6, 7], [-15, 7], [-15, -6], [6, -6]]) await click(...q, 0); await p.keyboard.press('Enter');
   await tool('אייקון'); await p.click('[aria-label="אדם"]'); await click(9, -28, 0);
   await tool('טקסט'); await p.fill('#panel input[type=text]', 'רחוב הרצל'); await click(-45, -30, 0); await click(-45, 20, 0);
   await tool('עצים ואנשים'); await click(-36, -30, 0); await click(26, -30, 0); await p.keyboard.press('Enter'); await btn('אנשים'); await click(40, -25, 0); await p.keyboard.press('Enter');

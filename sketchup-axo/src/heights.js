@@ -23,13 +23,3 @@ export function deform(model, how) {
   const parts = model.parts.map((P, i) => { const [a, b] = how[i]; return a === 1 && !b ? P : { ...P, y0: P.y0 * a + b, y1: P.y1 * a + b, edges: P.edges.map((v, j) => (j % 3 === 1 ? v * a + b : v)) }; });
   return { ...model, pos, parts, min, max, tree: null, lines: null, frames: null };
 }
-// Height of a picked unit, in metres: as built, and in the view.
-export function unitHeight(model, paint, u) {
-  const how = heights(model, paint); let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
-  for (const i of u.parts) { const P = model.parts[i], [k, m] = how[i]; if (P.y1 < P.y0) continue; a = Math.min(a, P.y0); b = Math.max(b, P.y1); c = Math.min(c, P.y0 * k + m); d = Math.max(d, P.y1 * k + m); }
-  return { built: Math.max(0, b - a), now: Math.max(0, d - c) };
-}
-export function setHeight(model, paint, u, h) {
-  const { built, now } = unitHeight(model, paint, u); if (built < .05) return; const was = (paint[u.k] && paint[u.k].k) || 1, k = Math.round(was * h / now * 1e5) / 1e5, q = { ...paint[u.k], k };
-  if (Math.abs(k - 1) < 1e-4) delete q.k; if (Object.keys(q).length) paint[u.k] = q; else delete paint[u.k];
-}

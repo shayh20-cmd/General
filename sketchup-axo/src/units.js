@@ -2,12 +2,13 @@
 // Clicking picks the outermost one; opening a unit (`ctx`) makes its parts the ones to pick, as in SketchUp.
 import { faceKey } from './render.js';
 
-export function unitAt(model, h, ctx = '') {
-  const P = model.parts[h.part], face = () => unit(model, faceKey(P, model.faces[h.face]), 'face', [h.face]);
+// `had`: the unit from the last time, given back when it is still the one.
+export function unitAt(model, h, ctx = '', had = null) {
+  const P = model.parts[h.part], keep = (k, make) => (had && had.k === k && had.m === model ? had : Object.assign(make(), { m: model })), face = () => { const k = faceKey(P, model.faces[h.face]); return keep(k, () => unit(model, k, 'face', [h.face])); };
   if (P.alias) return face();
   const inside = ctx && (P.key === ctx || P.key.startsWith(ctx + '/')); if (inside && P.key === ctx) return face();
   const from = inside ? ctx.length + 1 : 0, next = P.key.indexOf('/', from), k = next < 0 ? P.key : P.key.slice(0, next);
-  return group(model, k);
+  return keep(k, () => group(model, k));
 }
 export const looseBody = (model, part) => unit(model, model.parts[part].key, 'body', model.faces.flatMap((f, i) => (f.part === part ? [i] : [])), [part]);
 export function group(model, k) {
@@ -24,11 +25,20 @@ const within = (model, u, q) => {
   if (u.kind === 'face') return q === u.k; if (u.kind === 'group') return q === u.k || q.startsWith(u.k + '/') || q.startsWith(`f:${u.k}:`) || q.startsWith(`f:${u.k}/`);
   const P = model.parts[u.part]; return P.alias.includes(q) || u.faces.some(i => faceKey(P, model.faces[i]) === q);
 };
-// brush: 'type' with a value, 'x' see-through, 'h' hidden, 'solid' neither, 'none' as in the model.
+// brush: 'type' changes the colour only, 'fill' also how much shows through ({ t, a }), 'alpha' only that. 'solid', 'x' see-through, 'h' hidden, 'none' as in the model.
+// `seen`: how a face shows with a given entry; `look`: what the entries around it say together.
 export function paintUnit(model, paint, u, brush, value, look) {
-  const own = paint, drop = { type: ['t'], x: ['m'], h: ['m'], solid: ['m'], none: ['t', 'm'] }[brush];
+  const own = paint, clear = brush === 'alpha' || (brush === 'fill' && value.a < 1), drop = { type: ['t'], fill: ['t', 'm', 'a'], alpha: ['m', 'a'], x: ['m', 'a'], h: ['m'], solid: ['m', 'a'], none: ['t', 'm', 'a', 'k', 'o'] }[brush];
   for (const q of Object.keys(own)) if (within(model, u, q)) { own[q] = { ...own[q] }; for (const d of drop) delete own[q][d]; if (!Object.keys(own[q]).length) delete own[q]; }
-  if (brush === 'type') own[u.k] = { ...own[u.k], t: value }; else if (brush === 'x' || brush === 'h') own[u.k] = { ...own[u.k], m: brush };
-  // What a wider unit gives is overridden here only; its other parts keep it.
-  else { const left = look(u.part, u.kind === 'face' ? u.faces[0] : null, own); for (const d of drop) if (left[d]) own[u.k] = { ...own[u.k], [d]: '' }; }
+  const put = v => { own[u.k] = { ...own[u.k], ...v }; }, left = look(u.part, u.kind === 'face' ? u.faces[0] : null, own);
+  if (brush === 'type') return put({ t: value }); if (brush === 'fill') put({ t: value.t }); if (brush === 'h') return put({ m: 'h' }); if (brush === 'x') return put({ m: 'x' }); if (clear) return put({ m: 'x', a: brush === 'fill' ? value.a : value });
+  // What a wider unit gives is overridden here only; its other parts keep it. Solid paint on a thing of glass covers the glass; on a building it leaves the windows.
+  const glass = u.faces.some(f => model.faces[f].alpha < .995); if (brush === 'none') { if (left.t) put({ t: '' }); if (left.m) put({ m: 'n' }); } else if (left.m || (glass && (brush === 'solid' || u.faces.every(f => model.faces[f].alpha < .995)))) put({ m: '' });
+}
+// The box around a unit, turned the way most of its lines run, as its twelve edges.
+export function boxOf(model, tris) {
+  const p = model.pos; let c = 0, s = 0; for (const t of tris) for (let v = 0; v < 3; v++) { const a = t * 9 + v * 3, b = t * 9 + (v + 1) % 3 * 3, x = p[b] - p[a], z = p[b + 2] - p[a + 2], l = Math.hypot(x, z); if (l < 1e-4 || Math.abs(p[b + 1] - p[a + 1]) > l * .02) continue; const w = Math.atan2(z, x) * 4; c += Math.cos(w) * l * l; s += Math.sin(w) * l * l; }
+  const w = Math.atan2(s, c) / 4, C = Math.cos(w), Z = Math.sin(w), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const t of tris) for (let i = t * 9; i < t * 9 + 9; i += 3) { const q = [p[i] * C + p[i + 2] * Z, p[i + 1], p[i + 2] * C - p[i] * Z]; for (let k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; } }
+  const at = n => { const x = n & 1 ? hi[0] : lo[0], y = n & 2 ? hi[1] : lo[1], z = n & 4 ? hi[2] : lo[2]; return [x * C - z * Z, y, x * Z + z * C]; }, out = []; for (let n = 0; n < 8; n++) for (const b of [1, 2, 4]) if (!(n & b)) out.push([at(n), at(n | b)]); return out;
 }

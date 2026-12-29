@@ -36,7 +36,7 @@ end
 module Sketchup
   class AppObserver; end
   Color = Struct.new(:red, :green, :blue)
-  Material = Struct.new(:color)
+  Material = Struct.new(:color, :opacity) { def alpha = opacity || 1.0 }
   Layer = Struct.new(:shown, :folder, :name) { def visible? = shown }
   class Entity
     @@id = 100
@@ -167,6 +167,11 @@ def sample_model(persp: false)
   # Layers: on a group, on a nested group inside it, and on a loose edge; one entity on the default layer.
   tag = ->(n) { Sketchup::Layer.new(true, nil, n) }
   tower.layer = tag.('מגדל'); tower.definition.entities.last.layer = tag.('גג'); site.layer = tag.('מגרש'); loose.grep(Sketchup::Edge).first.layer = tag.('קווי עזר')
+  # Glass on a group, and on one loose face; only where a test asks for it.
+  if ENV['GLASS']
+    parts[4].material = Sketchup::Material.new(Sketchup::Color.new(120, 180, 200), 0.35)
+    loose.first.material = Sketchup::Material.new(Sketchup::Color.new(120, 180, 200), 0.5)
+  end
   tree = Sketchup::Definition.new([Sketchup::Face.new([pt(-2, 0, 0), pt(2, 0, 0), pt(2, 0, 6), pt(-2, 0, 6)])], true)
   tree_i = Sketchup::ComponentInstance.new(tree, mv.(ox + 6, oy + 2))
   m = Sketchup::Model.new

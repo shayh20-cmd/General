@@ -4,7 +4,8 @@ import * as T from 'three';
 import { EFFECTS, effectOf, land, corn } from './effects.js';
 import { divide, pieces, caps } from './pieces.js';
 import { heights, deform, tree, chain } from './heights.js';
-import { lineTable, cutSets, owner } from './lines.js';
+import { cutSets, owner } from './lines.js';
+import { ringSets, farFirst } from './render.js';
 import { layerTest, isHidden } from './layers.js';
 import { PATTERN, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { arrowGeometry } from './shapes.js';
@@ -55,13 +56,13 @@ const COATED = 'vec4 aR=aRow(aX.x,2);float aW=aR.z<.5||aR.z>4.5?aX.y:aR.z<1.5?1.
 const SHOWN = 'float aP=vY.y>.5&&vY.y<1.5?abs(vX.y-.5)*2.:vX.y;float aShow=vX.x>=1.?1.:vX.x<=0.?0.:vY.y>1.5&&vY.y<2.5?vX.x:smoothstep(aP-.004,aP+.004,vX.x*1.01-.005);\n';
 // `whole`: the passes that lines and shading are read from take a fading surface as there or not there.
 const CUT = whole => SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5&&vY.y<2.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
-function inject(s, u, look, tex, whole) {
+function inject(s, u, look, tex, whole, glass) {
   Object.assign(s.uniforms, u);
-  s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
-    .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
+  s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (glass ? 'attribute vec2 aO;varying vec2 vO;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
+    .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (glass ? 'vO=aO;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
     .replace('#include <project_vertex>', '#include <project_vertex>\nif(aOff)gl_Position=vec4(2.,2.,2.,1.);');
-  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole));
-  if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);if(vY.y>2.5&&vX.x>0.&&vX.x<1.&&abs(vX.z)<.5){float d=(vX.y-vX.x)*15.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.25,1.4,1.5),exp(-d*d)*.95);}}');
+  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (glass ? 'varying vec2 vO;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole));
+  if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (glass ? 'diffuseColor.a=mix(vO.x,vO.y,aShow);' : '') + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);if(vY.y>2.5&&vX.x>0.&&vX.x<1.&&abs(vX.z)<.5){float d=(vX.y-vX.x)*15.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.25,1.4,1.5),exp(-d*d)*.95);}}');
 }
 const withKey = (m, f, key) => { m.onBeforeCompile = f; m.customProgramCacheKey = () => key; return m; };
 // Outline of the project alone, drawn around it from its lowest point on.
@@ -107,7 +108,7 @@ export function prepare(R, state, n, subj) {
     // Rising volumes come up in the colour of the model and are painted after.
     const bare = R.faceInfo(state, { ...B, paint: {}, hide: {} }, new Set());
     // ---------- colours that change
-    const same = (p, q) => p.mode === q.mode && p.top.equals(q.top) && !p.grad === !q.grad && JSON.stringify(p.tex || 0) === JSON.stringify(q.tex || 0), faces = new Uint8Array(m0.faces.length), up = new Uint8Array(N), low = new Float32Array(faces.length).fill(Infinity), high = new Float32Array(faces.length).fill(-Infinity), y0 = low.slice(), y1 = high.slice();
+    const same = (p, q) => p.mode === q.mode && p.a === q.a && p.top.equals(q.top) && !p.grad === !q.grad && JSON.stringify(p.tex || 0) === JSON.stringify(q.tex || 0), faces = new Uint8Array(m0.faces.length), up = new Uint8Array(N), low = new Float32Array(faces.length).fill(Infinity), high = new Float32Array(faces.length).fill(-Infinity), y0 = low.slice(), y1 = high.slice();
     m0.faces.forEach((f, i) => { const k = mode[f.part]; if (k > 0) a0[i] = { ...bare[i], mode: b0[i].mode }; else if (k < 0) b0[i] = a0[i]; if (!same(a0[i], b0[i]) && (a0[i].mode !== 'h' || b0[i].mode !== 'h')) faces[i] = 1; });
     const changed = new Set(); m0.faces.forEach((f, i) => { if (faces[i]) changed.add(f.part); });
     for (let t = 0; t < m.tris; t++) { const f = m.triFace[t]; if (!faces[f]) continue; for (let v = t * 9; v < t * 9 + 9; v += 3) { const x = m.pos[v] * right.x + m.pos[v + 1] * right.y + m.pos[v + 2] * right.z, y = m.pos[v + 1]; if (x < low[f]) low[f] = x; if (x > high[f]) high[f] = x; if (y < y0[f]) y0[f] = y; if (y > y1[f]) y1[f] = y; } }
@@ -131,6 +132,8 @@ export function prepare(R, state, n, subj) {
     many(filling, 'paint', g => (v, fx) => { for (const i of g.l) { D[(i * ROWS + 2) * 4] = ease(v); D[(i * ROWS + 2) * 4 + 2] = COAT[fx]; } data.needsUpdate = true; });
     data.needsUpdate = true;
     const u = clip.u = { anim: { value: data }, seed: { value: 0 }, far: { value: R.unit * 95 / Math.max(.4, R.facing()[1].y) }, aside: { value: right.clone().multiplyScalar(R.unit * 16) } }; clip.onStep = i => { u.seed.value = i * .61803399 % 1; };
+    // ---------- outlines around single groups: which pieces belong to which
+    const oA = first ? {} : A.paint, oB = B.paint, rimKeys = [...new Set([...Object.keys(oA), ...Object.keys(oB)])].filter(k => (oA[k] || {}).o || (oB[k] || {}).o), rim = rimKeys.length ? ringSets(m, rimKeys) : null;
     // ---------- surfaces
     const tex = [...a0, ...b0].some(q => q.tex && q.mode !== 'h'), frames = tex && surfaceFrames(m), uv = [0, 0], buf = [0, 1].map(() => ({ n: 0 })), plan = new Uint8Array(faces.length); // bits: solid 1, see-through 2, both ways 4 / 8
     m0.faces.forEach((f, i) => { const p = a0[i].mode, q = b0[i].mode; plan[i] = (p === '' || q === '' ? 1 : 0) | (p === 'x' || q === 'x' ? 2 : 0); });
@@ -141,7 +144,7 @@ export function prepare(R, state, n, subj) {
     }
     for (const [P, l] of perPart) { const own = l.filter(q => plan[q[1]] & 1); if (!own.length) continue; const top = own.reduce((s, q) => (Math.min(...q[0].map(v => v[1])) > Math.min(...s[0].map(v => v[1])) ? q : s))[1]; caps(apart.get(P), own.map(q => q[0]), (p, fl, bl) => { for (let v = 2; v < p.length; v++) bits.push([top, -1, [...p[0], ...p[v - 1], ...p[v]], fl, bl, 1]); }); }
     for (const [f, , , , , cap] of bits) { if (plan[f] & 1) buf[0].n++; if (plan[f] & 2 && !cap) buf[1].n++; }
-    buf.forEach(q => { const k = q.n * 3; Object.assign(q, { i: 0, position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3), aK: new Float32Array(k * 3), aZ: new Float32Array(k) }); if (tex) Object.assign(q, { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) }); });
+    buf.forEach((q, x) => { const k = q.n * 3; Object.assign(q, { i: 0, ...(x ? { aO: new Float32Array(k * 2) } : {}), position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3), aK: new Float32Array(k * 3), aZ: new Float32Array(k), ...(rim ? { aN: new Float32Array(k) } : {}) }); if (tex) Object.assign(q, { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) }); });
     const p = V(), q = V(), r = V(), c = new T.Color(), pale = C(st.base).lerp(WHITE, .3), inks = new Map(), ink = v => { let x = inks.get(v); if (!x) inks.set(v, x = C(v)); return x; };
     const shade = (l, P, y, out, j) => { c.copy(l.top); if (l.grad && P.y1 - P.y0 > .3) c.lerpColors(pale, l.top, (y - P.y0) / (P.y1 - P.y0)); c.toArray(out, j); };
     const lay = (f, t, pos, o, floor, block, cap) => {
@@ -149,7 +152,7 @@ export function prepare(R, state, n, subj) {
       for (let x = 0; x < 2; x++) {
         if (!(k & (1 << x)) || (x && cap)) continue; const Q = buf[x], own = x ? 'x' : '', inA = a.mode === own, inB = b.mode === own, dir = inA && inB ? 0 : inB ? 1 : -1, la = inA ? a : b, lb = inB ? b : a;
         for (let v = 0; v < 3; v++) {
-          const j = Q.i * 3, X = pos[o + v * 3], Y = pos[o + v * 3 + 1], Z = pos[o + v * 3 + 2]; Q.aK[j] = floor; Q.aK[j + 1] = block; Q.aK[j + 2] = cap; Q.position[j] = X; Q.position[j + 1] = Y; Q.position[j + 2] = Z; q.toArray(Q.normal, j); shade(lb, P, Y, Q.color, j); shade(la, P, Y, Q.aC, j);
+          const j = Q.i * 3, X = pos[o + v * 3], Y = pos[o + v * 3 + 1], Z = pos[o + v * 3 + 2]; Q.aK[j] = floor; Q.aK[j + 1] = block; Q.aK[j + 2] = cap; if (rim) Q.aN[Q.i] = rim.num[f]; Q.position[j] = X; Q.position[j + 1] = Y; Q.position[j + 2] = Z; q.toArray(Q.normal, j); shade(lb, P, Y, Q.color, j); shade(la, P, Y, Q.aC, j); if (x) { Q.aO[Q.i * 2] = la.a; Q.aO[Q.i * 2 + 1] = lb.a; }
           // Filled from the bottom of its group up; flat surfaces from one side to the other.
           const w = !faces[f] ? 0 : up[F.part] ? (Y - g.a) / Math.max(.01, g.b - g.a) : (X * right.x + Y * right.y + Z * right.z - low[f]) / Math.max(.01, high[f] - low[f]); Q.aX[j] = F.part; if (faces[f]) { const n = g.side; Q.aZ[Q.i] = clamp((X * right.x + Y * right.y + Z * right.z - n[0]) / Math.max(.01, n[1] - n[0])); } Q.aX[j + 1] = clamp(w); Q.aX[j + 2] = dir;
           if (tex && t >= 0 && (la.tex || lb.tex)) { const e = Q.i * 2; placeOn(frames, F.part, t, X, Y, Z, P.y0, uv); Q.aU[e] = uv[0]; Q.aU[e + 1] = uv[1]; for (const [l, T1, F1] of [[lb, Q.aT, Q.aF], [la, Q.aT0, Q.aF0]]) if (l.tex) { T1[e] = patternNumber(l.tex.p); T1[e + 1] = l.tex.s; ink(l.tex.fg).toArray(F1, j); } }
@@ -161,20 +164,21 @@ export function prepare(R, state, n, subj) {
     for (const [f, t, pos, fl, bl, cap] of bits) lay(f, t, pos, 0, fl, bl, cap);
     clip.mask = new T.Scene(); const off = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     buf.forEach((Q, x) => {
-      if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
-      const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, opacity: x ? .22 : 1, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
-      if (x) withKey(mat, s => inject(s, u, true, tex), key + 'x'); else {
+      if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
+      const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
+      if (x) { withKey(mat, s => inject(s, u, true, tex, false, true), key + 'x'); farFirst(g, R.cam, R.dir); } else {
         R.shaded(mat, s => inject(s, u, true, tex), key); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u), 'filmdepth');
         const nm = new T.Mesh(g, withKey(new T.MeshNormalMaterial({ side: T.DoubleSide, ...off }), s => inject(s, u, false, false, true), 'filmnormal')); nm.frustumCulled = false; clip.solid.add(nm);
         const mb = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vS=aRow(aX.x,2).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vS;' + GRAIN + 'void main(){' + CUT(true) + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mb);
         body.frustumCulled = false; clip.mask.add(body); clip.body = { on: new Float32Array(N), free: () => mb.dispose() };
       }
+      if (rim) rimBody(clip, g, u, x);
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
     });
     // ---------- lines
-    const E = [0, 1].map(() => ({ p: [], a: [], k: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
+    const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
     m.parts.forEach((P, i) => {
-      const own = P.edgeLayers, cut = cuts[owner(P)], a = mode[i] > 0 ? 'h' : (first && subj.has(i) ? 'h' : R.look(i, null, A.paint).m || ''), b = R.look(i, null, B.paint).m || '';
+      const own = P.edgeLayers, cut = cuts[owner(P)], a = mode[i] > 0 || (first && subj.has(i)) ? 'h' : pmA[i], b = pmB[i];
       for (let e = 0; e < P.edges.length; e += 6) {
         const l = own ? own[e / 6] : -1, on = (w, o) => w !== 'h' && !(own ? o(P, l) : o(P)), ia = on(a, offA), ib = on(b, offB); if (!ia && !ib) continue; if (cut && cut.has(P.edgeIds[e / 6])) { clip.seenCut.push(P.e0 + e / 6); continue; } clip.seen.push(P.e0 + e / 6);
         const add = (w, show) => { const Q = E[w === 'x' ? 1 : 0], put = (l, fl, bl) => { Q.p.push(...l[0], ...l[1]); Q.a.push(i, show); Q.k.push(fl, bl, 0); }, l = [[P.edges[e], P.edges[e + 1], P.edges[e + 2]], [P.edges[e + 3], P.edges[e + 4], P.edges[e + 5]]]; if (apart.has(i)) pieces(apart.get(i), l, put); else put(l, 0, 0); };
@@ -182,7 +186,7 @@ export function prepare(R, state, n, subj) {
       }
     });
     if (st.edgeW > 0) { if (E[0].p.length) clip.shift.push([moving(R.line(clip.base, E[0].p, st.edge, st.edgeW), E[0].a, u, E[0].k), 0, st.edgeW]); if (E[1].p.length) moving(R.line(clip.base, E[1].p, C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7)), E[1].a, u, E[1].k); }
-    const gone = []; R.seen = clip.seen; R.seenCut = clip.seenCut; R.shift = clip.shift; R.outlineOf(st, lineTable(m), gone); if (R.cutScene) moving(R.cutScene.children[0], R.goneOf.flatMap(i => [i, 0]), u); R.groundOf(st);
+    R.seen = clip.seen; R.seenCut = clip.seenCut; R.shift = clip.shift; R.groundOf(st); if (rim) R.rim = clip.rim = rimsOf(R, clip, rimKeys, rim.on, oA, oB);
     // ---------- drawn elements: the same one in both views stands still
     const left = itemsA.map(plain), stay = [], news = []; for (const it of itemsB) { const i = left.indexOf(plain(it)); if (i < 0) news.push(it); else { left[i] = null; stay.push(it); } }
     const olds = itemsA.filter((_, i) => left[i] !== null), state2 = new Map([...news.map(i => [i, 1]), ...olds.map(i => [i, -1])]); R.buildMarks(state, [...itemsB, ...olds]);
@@ -207,6 +211,14 @@ function moving(l, a, u, k) {
   l.geometry.setAttribute('aL', new T.InstancedBufferAttribute(new Float32Array(a), 2)); const m = l.material; Object.assign(m.uniforms, u);
   let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x),aE=aMove(instanceEnd,aL.x);bool aNo=aOff||aDraw<=0.;vL=aDraw<1.?1.:aFade;aE=mix(aS,aE,aDraw);if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
   const e = s.lastIndexOf('}'); m.vertexShader = s.slice(0, e) + 'if(aNo)gl_Position=vec4(2.,2.,2.,1.);\n}'; m.fragmentShader = 'varying float vL;\n' + GRAIN + m.fragmentShader.replace('void main() {', 'void main() {\nif(vL<1.&&vL<=aGrain())discard;'); m.needsUpdate = true; return l;
+}
+// The outer outlines of single groups. One that is in both views stays; a new one draws itself towards the end of the step, one that goes draws back at its start.
+function rimBody(clip, g, u, x) {
+  const mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'attribute float aN;varying float vN;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vN=aN;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vN;' + GRAIN + 'void main(){' + CUT(true) + (x ? 'if(vN<.5)discard;' : '') + 'gl_FragColor=vec4(vN/255.,0.,0.,1.);}' }), b = new T.Mesh(g, mat); b.frustumCulled = false; (clip.rimScene = clip.rimScene || new T.Scene()).add(b);
+}
+function rimsOf(R, clip, keys, on, A, B) {
+  const scene = clip.rimScene || new T.Scene(), lines = new T.Group(), list = keys.map((k, j) => ({ ...((B[k] || {}).o || A[k].o), on: on[j], way: (B[k] || {}).o ? ((A[k] || {}).o ? 0 : 1) : -1 })); clip.base.add(lines);
+  return { film: true, keys, scene, lines, list, at: '', draw: rt => { R.gl.setRenderTarget(rt); R.gl.render(scene, R.cam); }, set(f, jump) { this.at = ''; for (const l of list) l.share = jump ? (l.way < 0 ? 0 : 1) : l.way > 0 ? ease((f - .5) / .42) : l.way < 0 ? 1 - ease(f / .4) : 1; } };
 }
 // Outlines: around the whole project at the end of the film, and around any volume or shape that was asked for in a step.
 // A kept one stays, complete, in the steps after its own. Called again whenever the choice changes; nothing else is rebuilt.
@@ -321,6 +333,7 @@ export function setTime(R, state, step, clip, f) {
   for (const a of clip.cast) { const [s, l] = span(a, times, vid), p = clamp((f - s) / l), fx = effectOf(state, step, a.k, a.id); if (a.k === 'man' || a.k === 'car') { const go = fx === 'walk' || fx === 'drive'; a.set(a.stay || jump ? 1 : clamp(p * 3), fx, walked(state, step, a, f), go && p > 0 && (p < 1 || s + l >= 1), a.stay || jump); continue; } if (busy(a.k)) { a.set(a.k === 'out' ? 0 : 1, fx, fx === 'flow' ? secs : 0, false, true); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [1, fx]); continue; } a.set(a.stay ? 1 : a.k === 'out' ? 1 - p : p, fx, fx === 'flow' || a.k === 'waves' ? secs : 0, false, a.stay); if (a.k === 'vol' || a.k === 'size') way.set(a.k + a.id, [p, fx]); }
   for (const { G, k, id, from, to, tall, gap } of clip.arrows) { const [x, fx] = way.get(k + id), s = k === 'vol' && !['rise', 'floors', 'stretch'].includes(fx) ? 0 : Math.min(1, x * 7, (1 - x) * 7), w = fx === 'floors' ? floors(x, k === 'size' ? 15 : tall) : fx === 'spring' ? spring(x) : ease(x); G.visible = s > 0; if (s > 0) { G.scale.setScalar(ease(s)); G.position.y = from + (to - from) * w + gap; } }
   for (const q of clip.rings) if (q.still) q.set(1, 'close');
+  if (clip.rim) clip.rim.set(f, jump);
   R.hour = sunAt(state, step, f, vid, times); R.crop(zoomAt(R, state, step, f, times, clip)); clip.clock = R.hour && vid.sun && vid.sun.clock !== false ? R.hour[2] : null;
   R.reset();
 }

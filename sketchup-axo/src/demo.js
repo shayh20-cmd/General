@@ -18,7 +18,7 @@ function city(changed) {
       c.forEach((a, i) => { const d = c[(i + 1) % 4]; const L = [Z]; if (floors) for (let f = z + 3; f < h - 1; f += 3) L.push(f * I); L.push(H); for (let n = 0; n < L.length - 1; n++) quad([[...a, L[n]], [...d, L[n]], [...d, L[n + 1]], [...a, L[n + 1]]]); E.push(...(extra.split && i % 2 === 0 ? [x0, ...extra.split, x1].slice(1).flatMap((x, n) => [[x0, ...extra.split, x1][n], x].flatMap(v => [...rot(v, i ? y1 : y0).map(q => q * I), H])) : [...a, H, ...d, H]), ...L.slice(1).flatMap((h1, n) => [...a, L[n], ...a, h1]), ...a, Z, ...d, Z); for (const f of L.slice(1, -1)) E.push(...a, f, ...d, f); });
     }
     for (const [a, b] of extra.stray || []) E.push(...[a, b].flatMap(([x, y, z]) => [...rot(x, y), z].map(v => v * I)));
-    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), e: b64(new Float32Array(E)), ep: Array.from({ length: E.length / 6 }, (_, i) => i) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: -1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
+    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), fa: fp.map(() => 1), e: b64(new Float32Array(E)), ep: Array.from({ length: E.length / 6 }, (_, i) => i) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: extra.c ?? -1, a: extra.a ?? 1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
   };
   const X = [-330, -250, -175, -88, 0, 84, 175, 250, 330], Y = [-330, -265, -190, -120, -45, 30, 105, 170, 250, 330]; let k = 0;
   solid('roads', [[86, 104, -340, 340, .05], [-340, 340, -57, -44, .06], [-104, -90, -340, 340, .05]]);
@@ -27,7 +27,7 @@ function city(changed) {
     if (!(i === 3 && j === 4)) solid(`pave${i}-${j}`, [[x0 - 1, x1 + 1, y0 - 1, y1 + 1, .1]]); // every block has its pavement, as a group
     if (i === 4 && j === 4) {
       solid('proj/plinth', [[8, 56, -38, -14, 6]], true); solid('proj/tower', [[10, 32, -36, -17, changed ? 60 : 45, 6]], true); solid('proj/mid', [[34, 54, -36, -17, changed ? 21 : 30, 6]], true);
-      solid('proj/side', [[62, 80, -38, 4, 15]], true, { split: [66, 71.5, 74], stray: [[[60, -30, 15], [66, -24, 15]], [[78, -10, 15.02], [84, -4, 15.02]], [[70, -20, 15.02], [70.6, -20, 15.02]], [[70, -19, 15.02], [70.6, -19.300, 15.02]], [[68, -30, 15], [68, -30, 19]]] }); solid('proj/public', [[8, 40, 8, 24, 10]], true); solid('proj/yard', [[8, 60, -12, 6, .19]]); continue;
+      solid('proj/side', [[62, 80, -38, 4, 15]], true, { split: [66, 71.5, 74], stray: [[[60, -30, 15], [66, -24, 15]], [[78, -10, 15.02], [84, -4, 15.02]], [[70, -20, 15.02], [70.6, -20, 15.02]], [[70, -19, 15.02], [70.6, -19.300, 15.02]], [[68, -30, 15], [68, -30, 19]]] }); solid('proj/public', [[8, 40, 8, 24, 10]], true); solid('proj/yard', [[8, 60, -12, 6, .19]]); solid('proj/glass', [[45, 58, 10, 23, 7]], true, { c: 0x9fc7d8, a: .4 }); continue;
     }
     if (i === 3 && j === 4) { solid('park', [[x0, x1, y0, y1, .04]]); continue; }
     const base = 9 + r() * 10, dep = 11 + r() * 4;
@@ -41,7 +41,7 @@ function city(changed) {
     }
     for (let q = 0; q < 2; q++) { const cx = x0 + dep + 5 + r() * Math.max(1, x1 - x0 - 2 * dep - 20), cy = y0 + dep + 4 + r() * Math.max(1, y1 - y0 - 2 * dep - 16); solid('b' + k++, [[cx, cx + 8, cy, cy + 8, 4 + r() * 4]]); }
   }
-  return { v: 1, title: 'demo', names: { proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
+  return { v: 1, title: 'demo', names: { proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', 'proj/glass': 'ביתן זכוכית', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
 }
 
 // ---------- ready-made schemes, so there is something to judge at once
