@@ -47,13 +47,13 @@ function setScene(d) {
 AXO.useState = json => { change(() => { S = restore(json); }); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); sel = null; all(); };
 AXO.sameState = json => JSON.stringify(restore(json)) === JSON.stringify(S);
 // ---------- moving around the model
-let slow = false, going = 0, beat = 0, pace = 0, queued = false;
+let slow = false, going = 0, busyAt = 0, queued = false; addEventListener('pointermove', () => { busyAt = performance.now(); }, true); addEventListener('pointerdown', () => { busyAt = performance.now(); }, true);
 function go(c) {
   if (R.camData && c.persp !== R.camData.persp) $('#persp').setAttribute('aria-pressed', !!c.persp);
   R.quick = slow; R.setCamera({ ...angle(c), ...page }); hover = null; clearTimeout(going); going = setTimeout(rest, 160);
   if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (exporting || film.on) return; R.buildMarks(S); drift(); overlay(); }); }
 }
-function rest() { going = 0; pace = 0; if (exporting) return; if (R.quick) { R.quick = false; R.reset(); } if (S.style.sketch && !film.on) R.buildBase(S); } // strokes lie in the plane of the picture
+function rest() { going = 0; if (exporting) return; if (R.quick) { R.quick = false; R.reset(); } if (S.style.sketch && !film.on) R.buildBase(S); } // strokes lie in the plane of the picture
 const inches = p => p.map(v => v / .0254);
 function under2(x, y) { const h = R.hit(x, y); return inches(R.toWorld(h ? h.point : R.focus)); }
 function walk(o) {
@@ -73,9 +73,11 @@ function walk(o) {
 function whole() { if (!model.tris) return; const a = model.min, b = model.max, p = [[a[0], a[1], b[2]], [b[0], b[1], a[2]]].map(q => inches(R.toWorld({ x: q[0], y: q[1], z: q[2] }))); go(frameAll(R.camData, p[0], p[1], page.w / page.h)); }
 // One round of light in a frame, or a single sample where a round takes long: the mouse must never wait for the picture.
 function draw(now) {
-  const dt = now - beat; beat = now; if (going && dt < 1000) { pace = pace ? pace * .7 + dt * .3 : dt; if (pace > 45) slow = true; }
-  if (!slow || R.quick) do R.step(); while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
-  else { R.step(true); if (R.n && (R.n % 3 === 0 || R.n === R.max)) R.present(); }
+if (!R.ready()) return; if (R.cost > 55 && !R.quick) slow = true; if (R.quick) R.scale = R.cost > 45 ? Math.max(.45, R.scale * .85) : R.cost < 18 ? Math.min(1, R.scale * 1.05) : R.scale;
+  if (slow && !R.quick && R.n >= 3 && now - busyAt < 250) return; // the hand comes first, the picture is finished when it rests
+  let did = false; if (!slow || R.quick) do did = R.step() || did; while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+  else if (did = R.step(true)) { if (R.n % 3 === 0 || R.n === R.max) R.present(); }
+  if (did) R.sent();
 }
 let redraw = 0;
 function setView(c) {
@@ -121,7 +123,7 @@ function orphans() {
 const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
 function change(fn, what = 'all') { snap(); fn(); after(what); }
 function after(what, live) { if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
-const store = () => { clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
+const store = () => { if (exporting) return keep(); /* the export walks through the views */ clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
 function keep() { clearTimeout(timer); timer = setTimeout(store, 250); }
 addEventListener('pagehide', () => { if (timer) store(); });
 // ---------- the film screen
@@ -635,19 +637,15 @@ function move(e) {
     if (it.vertical) p = i ? R.onVertical(x, y, R.toLocal(it.pts[0])) : R.onPlane(x, y, old.y); else if (it.kind === 'pin') { const h = R.hit(x, y); p = h ? h.point : R.onPlane(x, y, old.y); } else if (it.kind === 'text' && it.n) p = R.onSurface(x, y, it.n, old); else p = R.onPlane(x, y, old.y);
     if (p) { const q = R.toWorld(p); if (it.vertical && !i) it.pts[1] = [q[0], q[1], it.pts[1][2]]; it.pts[i] = [...q, ...it.pts[i].slice(3)]; after('marks'); } return;
   }
-  hover = ['area', 'arrow', 'vert', 'text', 'scatter'].includes(tool) ? locate(x, y) : null; overlay();
+  if (tool === 'select') return; hover = ['area', 'arrow', 'vert', 'text', 'scatter'].includes(tool) ? locate(x, y) : null; overlay();
 }
 function overlay() {
-  const o = $('#over'); if (!S || !R.cam) return; o.replaceChildren(); o.dataset.tool = tool;
+  const o = $('#over'); if (!S || !R.cam) return; R.pickRing(exporting || film.on ? [] : units); o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
   if (tool === 'clean') return drawLines(s);
   if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach(q => s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' })); }
   else if (hover && tool !== 'select') { const q = R.project(hover); s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' }); }
-  if (units.length) { // only a line around each one, so its real colour stays in view
-    const f = s('filter', { id: 'ring', x: 0, y: 0, width: R.W, height: R.H, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' });
-    f.innerHTML = '<feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="linear" slope="8"/></feComponentTransfer><feMorphology in="a" operator="dilate" radius="2.5" result="b"/><feFlood flood-color="#0b84c4"/><feComposite operator="in" in2="b"/><feComposite operator="out" in2="a"/>';
-    for (const u of units) s('path', { d: R.unitPath(u), class: 'unit', filter: 'url(#ring)' });
-  }
+  for (const u of units) s('g', { class: 'unit', 'data-k': u.k }); // the line around them is part of the drawing
   const it = sel && item(sel); if (!it) return;
   if (it.pts.length > 1 && !it.vertical) s(it.kind === 'area' ? 'polygon' : 'polyline', { points: it.pts.map(p => R.project(R.toLocal(p)).join()).join(' '), class: 'guide' });
   for (const g of grips(it)) {

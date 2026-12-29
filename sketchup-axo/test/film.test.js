@@ -13,7 +13,7 @@ async function main() {
   const top = () => p.evaluate(() => { const { R, model } = AXO.debug; return [Math.max(...R.m.parts.filter(q => q.key === 'proj/tower').map(q => q.y1)), Math.max(...model.parts.map(q => q.y1))].map(Math.round); }); assert.deepEqual(await top(), [84, 45]);
   const hit = await at(20, -26, 84); assert.equal(await p.evaluate(([x, y]) => { const { R, model } = AXO.debug, h = R.hit(x, y); return model.parts[h.part].key; }, [hit[0] - bx.x, hit[1] - bx.y]), 'proj/tower', 'picked at its new height');
   await p.click('button:text-is("חזרה לגובה המקורי")'); assert.equal((await paint(1))['proj/tower'].k, undefined); await p.click('#undo'); assert.equal((await paint(1))['proj/tower'].k, 2); await p.click('#tabs button:nth-child(1)'); assert.deepEqual(await top(), [45, 45]);
-  await p.waitForFunction(() => AXO.debug.R.n >= 3); const still = await p.evaluate(() => AXO.debug.R.cv.toDataURL()), was = await S();
+  await p.waitForFunction(() => AXO.debug.R.n >= 3); const still = await p.evaluate(() => { AXO.debug.R.pickRing([]); return AXO.debug.R.cv.toDataURL(); }), was = await S();
   // The film: a separate screen, one step for each view; what all views share does not move.
   await film(p); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#over')).pointerEvents), 'none'); for (const q of ['#tools', '#bar', '#one']) assert(!await p.isVisible(q), q); assert.equal(await p.locator('.step').count(), 4);
   assert.deepEqual(await has(p, 0), ['vol', 'paint', 'man']); assert.deepEqual(await has(p, 1), ['size', 'paint', 'man']); assert.deepEqual(await has(p, 2), ['size', 'paint', 'arrow', 'man', 'car', 'sign']); assert.deepEqual(await has(p, 3), ['out', 'paint', 'plant', 'man', 'sign', 'line']);

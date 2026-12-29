@@ -56,6 +56,11 @@ void main(){
 const hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 export const SAMPLES = 192;
 
+// Half the faces of a real model look away from the sun: ground drawn flat in SketchUp looks down. Moving the point that asks for
+// shade along such a normal would bury it, and the whole ground would lie in its own shadow. So it always moves towards the light.
+{ const a = 'shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias', c = T.ShaderChunk; if (!c.shadowmap_vertex.includes(a)) throw new Error('shadow shader');
+  c.shadowmap_vertex = c.shadowmap_vertex.replace(a, a + ' * ( dot( shadowWorldNormal, vec3( directionalShadowMatrix[ i ][ 0 ].z, directionalShadowMatrix[ i ][ 1 ].z, directionalShadowMatrix[ i ][ 2 ].z ) ) > 0. ? - 1. : 1. )'); }
+
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
@@ -73,7 +78,8 @@ export class Renderer {
     this.out = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, uniforms: { a: { value: null }, fade: { value: 1 } }, fragmentShader: 'varying vec2 v;uniform sampler2D a;uniform float fade;void main(){float s=1.42-1.12*fade,f=fade>0.?smoothstep(s,s+.18+.24*fade,length((v-.5)*2.)):0.;gl_FragColor=vec4(mix(min(texture2D(a,v).rgb,1.),vec3(1.),f),1.);\n#include <colorspace_fragment>\n}' });
     this.solid = new T.Scene(); this.aoU = { aoMap: { value: null }, aoRes: { value: new T.Vector2(1, 1) }, aoK: { value: 0 } }; this.solidU = { solidMap: { value: null }, solidRes: this.aoU.aoRes };
     this.aoMat = new T.ShaderMaterial({ depthTest: false, vertexShader: vs, fragmentShader: AO_SHADER, uniforms: { dep: { value: null }, nor: { value: null }, P: { value: null }, Pi: { value: null }, radius: { value: 1 }, seed: { value: 0 }, rows: { value: 1 } } });
-    this.quad = new FullScreenQuad(this.blend); this.acc = [];
+    this.quad = new FullScreenQuad(this.blend); this.acc = []; this.cost = 0; this.scale = 1; this.ring = null;
+    this.ringMat = new T.ShaderMaterial({ depthTest: false, depthWrite: false, transparent: true, vertexShader: vs, uniforms: { m: { value: null }, px: { value: new T.Vector2() } }, fragmentShader: 'varying vec2 v;uniform sampler2D m;uniform vec2 px;void main(){if(texture2D(m,v).r>.5)discard;float a=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;a+=texture2D(m,v+vec2(cos(t),sin(t))*px*(i/2*2==i?2.4:1.4)).r;}if(a<.5)discard;gl_FragColor=vec4(.043,.518,.769,min(1.,a*.3));}'.replace('i/2*2==i', 'mod(float(i),2.)<.5') });
   }
   dispose(g) { g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (!o.isSprite && o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); g.clear(); }
 
@@ -150,9 +156,10 @@ export class Renderer {
     this.cutRT = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthTexture: this.pre.depthTexture }); // where a removed line was: no outline there
     this.ao = new T.WebGLRenderTarget(s.x, s.y, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }); this.aoU.aoMap.value = this.ao.texture; this.aoU.aoRes.value.copy(s);
     this.rt = new T.WebGLRenderTarget(s.x, s.y, o); this.acc = [0, 1].map(() => new T.WebGLRenderTarget(s.x, s.y, { ...o, depthBuffer: false }));
+    if (this.mask) this.mask.dispose(); this.mask = new T.WebGLRenderTarget(s.x, s.y, { depthBuffer: false }); if (this.qrt) this.qrt.dispose(); this.qrt = null; this.full = s;
     this.reset();
   }
-  reset() { this.n = 0; this.stale = true; }
+  reset() { this.n = 0; this.stale = true; this.ringOld = true; }
   // Another light on the same model: nothing to build.
   relight(state) { this.style = state.style; this.reset(); }
 
@@ -372,7 +379,7 @@ export class Renderer {
   step(quiet) {
     if (this.quick) { if (!this.stale || !this.cam || !this.rt) return false; this.stale = false; this.n = 0; } else if (this.n >= this.max || !this.cam || !this.rt) return false;
     const quick = this.quick; // on the move in a big model: one pass, with plain light in place of the sky
-    const st = this.style, i = this.n + 1; if (this.onStep) this.onStep(i);
+    this.lighten(quick); const st = this.style, i = this.n + 1; if (this.onStep) this.onStep(i);
     // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
     let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
     // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.
@@ -398,7 +405,8 @@ export class Renderer {
     this.shift.forEach(([o, k, w]) => off(o, k - (w || 0) * 75 / this.H)); this.front.forEach(([o, k]) => off(o, -k));
     { const [x, y, z] = this.view || [0, 0, 1]; this.cam.setViewOffset(this.W, this.H, x + (quick ? 0 : hal(i, 5) - .5) / z, y + (quick ? 0 : hal(i, 7) - .5) / z, this.W / z, this.H / z); }
     this.aoU.aoK.value = quick ? 0 : st.face || 0;
-    if (st.face || this.edgeU || this.marks.children.length) {
+    if (quick) for (const [l, t] of this.thin.pairs) { t.position.copy(l.position); t.scale.copy(l.scale); }
+    if (quick ? this.marks.children.length : st.face || this.edgeU || this.marks.children.length) {
       this.gl.setRenderTarget(this.pre); this.gl.setClearColor(0, 0); this.gl.render(this.solid, this.cam);
     }
     if (st.face && !quick) {
@@ -406,22 +414,52 @@ export class Renderer {
       q.dep.value = this.pre.depthTexture; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse; q.radius.value = st.reach * this.unit; q.seed.value = i; q.rows.value = this.ao.height;
       this.quad.material = this.aoMat; this.gl.setRenderTarget(this.ao); this.quad.render(this.gl);
     }
-    if (this.edgeU) {
+    if (this.edgeU && !quick) {
       const q = this.edgeU, k = this.pre.height / this.H; q.nor.value = this.pre.texture; q.P.value = this.cam.projectionMatrix; q.Pi.value = this.cam.projectionMatrixInverse;
       q.cuts.value = this.cutScene ? 1 : 0; q.cut.value = this.cutRT.texture; if (this.cutScene) { const g = this.gl; g.autoClear = false; g.setRenderTarget(this.cutRT); g.setClearColor(0, 1); g.clear(true, false, false); g.render(this.cutScene, this.cam); g.autoClear = true; }
       q.r.value = Math.max(1, st.sil * .25 * k); q.seed.value = hal(i, 2); q.wob.value = (st.sketch || 0) * this.H * .009 * k; q.cell.value = this.H * .08 * k;
     }
     if (this.before) this.before();
-    this.gl.setRenderTarget(this.rt); this.gl.render(this.scene, this.cam); this.look2();
+    this.gl.setRenderTarget(quick ? this.qrt : this.rt); this.gl.render(this.scene, this.cam); this.look2(); if (quick) { this.n = 0; if (!quiet) this.present(); return true; }
     const b = this.blend.uniforms; b.a.value = this.acc[0].texture; b.b.value = this.rt.texture; b.k.value = 1 / i;
     this.quad.material = this.blend; this.gl.setRenderTarget(this.acc[1]); this.quad.render(this.gl); this.acc.reverse();
-    this.n = quick ? 0 : i; if (!quiet) this.present(); return true;
+    this.n = i; if (!quiet) this.present(); return true;
+  }
+  // While moving in a big model: lines one pixel wide, no outline, and a picture with fewer pixels when that is not enough.
+  lighten(on) {
+    if (on) {
+      if (!this.thin || this.thin.base !== this.base) this.thin = { base: this.base, pairs: this.base.children.filter(l => l.isLineSegments2).map(l => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(l.geometry.attributes.instanceStart.data.array, 3)); const t = new T.LineSegments(g, new T.LineBasicMaterial({ color: l.material.color })); t.frustumCulled = false; t.visible = false; this.base.add(t); return [l, t]; }) };
+      const k = this.scale / Math.max(1, this.gl.getPixelRatio()), w = Math.max(2, Math.round(this.full.x * k)), h = Math.max(2, Math.round(this.full.y * k)); if (!this.qrt) this.qrt = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType }); else if (this.qrt.width !== w) this.qrt.setSize(w, h);
+      this.aoU.aoRes.value.set(w, h);
+    } else { if (!this.light) return; this.aoU.aoRes.value.copy(this.full); }
+    this.light = on; if (this.thin && this.thin.base === this.base) for (const [l, t] of this.thin.pairs) { l.visible = !on; t.visible = on; } const o = this.base.children.find(q => q.name === 'outline'); if (o) o.visible = !on;
+  }
+  // Has the graphics card finished what it was given? Nothing more is sent before, or the mouse would wait behind a queue of pictures.
+  ready() {
+    const f = this.fence, c = this.gl.getContext(); if (!f) return true; const t = performance.now() - f.t; if (t < 3000 && c.getSyncParameter(f.s, c.SYNC_STATUS) !== c.SIGNALED) return false;
+    c.deleteSync(f.s); this.fence = null; this.cost = this.cost ? this.cost * .6 + t * .4 : t; return true;
+  }
+  sent() { const c = this.gl.getContext(); if (this.fence) c.deleteSync(this.fence.s); this.fence = { s: c.fenceSync(c.SYNC_GPU_COMMANDS_COMPLETE, 0), t: performance.now() }; c.flush(); }
+  // The line around picked volumes, drawn by the graphics card: it costs the same for one wall and for a whole tower.
+  pickRing(units) {
+    const key = units.map(u => u.k).join('|'); if (this.ring && this.ring.key === key && this.ring.m === this.m) return; if (!this.ring && !units.length) return;
+    if (this.ring) { this.ring.mesh.geometry.dispose(); this.ring = null; }
+    if (units.length) {
+      if (!this.where || this.where.array !== this.m.pos) this.where = new T.BufferAttribute(this.m.pos, 3);
+      let n = 0; for (const u of units) n += u.tris.length; const ix = new Uint32Array(n * 3); let i = 0; for (const u of units) for (const t of u.tris) { ix[i++] = t * 3; ix[i++] = t * 3 + 1; ix[i++] = t * 3 + 2; }
+      const g = new T.BufferGeometry(); g.setAttribute('position', this.where); g.setIndex(new T.BufferAttribute(ix, 1)); const mesh = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, depthTest: false, depthWrite: false })); mesh.frustumCulled = false; const scene = new T.Scene(); scene.add(mesh); this.ring = { key, m: this.m, mesh, scene };
+    }
+    this.ringOld = true; if (this.style && this.acc.length) this.present();
   }
   // The part of the picture that fills the frame in the film: left, top and how many times larger. Everything measured on the screen follows.
   look2() { if (this.view) { const [x, y, z] = this.view; this.cam.setViewOffset(this.W, this.H, x, y, this.W / z, this.H / z); } else this.cam.clearViewOffset(); this.flatN = null; }
   crop(v) { this.view = v; if (this.cam) this.look2(); }
   present() { // the finished picture, with the edges fading into the page
-    this.out.uniforms.a.value = this.acc[0].texture; this.out.uniforms.fade.value = +this.style.vignette; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
+    this.out.uniforms.a.value = (this.light ? this.qrt : this.acc[0]).texture; this.out.uniforms.fade.value = +this.style.vignette; this.quad.material = this.out; this.gl.setRenderTarget(null); this.quad.render(this.gl);
+    if (this.ring) {
+      if (this.ringOld) { this.ringOld = false; this.gl.setRenderTarget(this.mask); this.gl.setClearColor(0, 1); this.gl.render(this.ring.scene, this.cam); }
+      const q = this.ringMat.uniforms, k = this.gl.getPixelRatio(); q.m.value = this.mask.texture; q.px.value.set(k / this.full.x, k / this.full.y); this.quad.material = this.ringMat; this.gl.setRenderTarget(null); this.gl.autoClear = false; this.quad.render(this.gl); this.gl.autoClear = true;
+    }
   }
 
   aim(x, y) { this.ray.setFromCamera(new T.Vector2(x / this.W * 2 - 1, 1 - y / this.H * 2), this.cam); return this.ray; }

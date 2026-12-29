@@ -1,5 +1,5 @@
 // Moving around the model, and what must stay right on a wide site and in a big model.
-const { chromium } = require('playwright'), assert = require('assert'), path = require('path');
+const { chromium } = require('playwright'), assert = require('assert'), path = require('path'), site = require('./site.js');
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1000, height: 640 } }), errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=1'); await p.waitForFunction(() => window.AXO && AXO.debug.S); await p.evaluate(() => { AXO.debug.R.max = 3; }); // the picture is not looked at here
@@ -38,5 +38,13 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // In a big model the picture is light while it moves, and complete after.
   await p.evaluate(() => { AXO.debug.R.max = 6; }); await p.waitForFunction(() => AXO.debug.R.n === 6); await p.evaluate(() => { AXO.debug.R.quick = true; AXO.debug.R.reset(); }); await p.waitForTimeout(300); assert.equal(await p.evaluate(() => AXO.debug.R.n), 0); await p.screenshot({ path: path.join(__dirname, 'out/nav-quick.png') });
   await p.mouse.move(...on); await p.mouse.wheel(0, 100); await p.waitForFunction(() => !AXO.debug.R.quick && AXO.debug.R.n === 6, null, { timeout: 15000 }); await p.screenshot({ path: path.join(__dirname, 'out/nav-rest.png') });
+  // Ground that looks down, as SketchUp draws it, is lit and takes shadows.
+  await p.evaluate(() => { AXO.debug.R.max = 9; }); await p.evaluate(`(${site})(3)`); await p.waitForFunction(() => AXO.debug.R.n === 9); await p.screenshot({ path: path.join(__dirname, 'out/nav-site.png') });
+  const light = await p.evaluate(() => { const { R } = AXO.debug, c = document.createElement('canvas'); c.width = R.cv.width; c.height = R.cv.height; const x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); let lit = 0, dark = 0; const d = x.getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) d[i] > 205 ? lit++ : d[i] < 175 && dark++; return [lit, dark].map(v => v / d.length * 4); });
+  assert(light[0] > .6 && light[1] > .02, `lit and shaded parts ${light}`);
+  // Picking a whole tower costs the pointer nothing, and the line around it goes along when the picture turns.
+  await p.evaluate(`(${site})(20)`); await idle(); const o = await p.locator('#over').boundingBox(); await p.mouse.click(o.x + o.width / 2, o.y + o.height / 2); assert.equal(await p.evaluate(() => AXO.debug.units()[0].k), 'house');
+  const cost = await p.evaluate(() => { const o = document.querySelector('#over'), b = o.getBoundingClientRect(), t = performance.now(); for (let i = 0; i < 100; i++) o.dispatchEvent(new PointerEvent('pointermove', { clientX: b.x + 100 + i, clientY: b.y + 100, bubbles: true })); return (performance.now() - t) / 100; }); assert(cost < 3, `a move of the pointer takes ${cost} ms`);
+  await p.evaluate(() => { const { R } = AXO.debug; R.quick = true; R.reset(); }); await p.waitForTimeout(500); await p.screenshot({ path: path.join(__dirname, 'out/nav-tower.png') }); await p.mouse.wheel(0, 100); await p.waitForFunction(() => !AXO.debug.R.quick && AXO.debug.R.n > 3, null, { timeout: 20000 }); await p.screenshot({ path: path.join(__dirname, 'out/nav-tower2.png') });
   assert.deepEqual(errs, []); await b.close(); console.log('nav ok');
 })().catch(e => { console.error(e); process.exit(1); });

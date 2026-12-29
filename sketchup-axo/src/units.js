@@ -11,12 +11,12 @@ export function unitAt(model, h, ctx = '') {
 }
 export const looseBody = (model, part) => unit(model, model.parts[part].key, 'body', model.faces.flatMap((f, i) => (f.part === part ? [i] : [])), [part]);
 export function group(model, k) {
-  const parts = model.parts.flatMap((P, i) => (!P.alias && (P.key === k || P.key.startsWith(k + '/')) ? [i] : [])), on = new Set(parts);
-  return unit(model, k, 'group', model.faces.flatMap((f, i) => (on.has(f.part) ? [i] : [])), parts);
+  const parts = [], on = new Uint8Array(model.parts.length), faces = []; model.parts.forEach((P, i) => { if (!P.alias && (P.key === k || P.key.startsWith(k + '/'))) { parts.push(i); on[i] = 1; } });
+  model.faces.forEach((f, i) => { if (on[f.part]) faces.push(i); }); return unit(model, k, 'group', faces, parts);
 }
 // `tris` is what the outline on the screen is drawn from.
 function unit(model, k, kind, faces, parts = []) {
-  const on = new Set(faces), tris = []; for (let t = 0; t < model.tris; t++) if (on.has(model.triFace[t])) tris.push(t);
+  const on = new Uint8Array(model.faces.length), tris = []; for (const f of faces) on[f] = 1; for (let t = 0; t < model.tris; t++) if (on[model.triFace[t]]) tris.push(t);
   return { k, kind, faces, parts, part: model.faces[faces[0]] ? model.faces[faces[0]].part : parts[0], tris };
 }
 // Keys painted inside a unit.
