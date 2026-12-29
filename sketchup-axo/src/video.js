@@ -79,7 +79,7 @@ export function createVideo(app) {
     // One line of the timeline: a layer, or one thing in it (`a`).
     const line = (k, a) => {
       const key = a ? `${k}/${a.id}` : k, get = () => (a ? span(a, t, sc[i].vid) : t[k]), name = a ? nameOf(a, cast(k).indexOf(a)) : TRACKS[k][0], inner = a ? [] : cast(k), many = inner.length > 0, own = effectOf(S(), i, k, a && a.id), mixed = inner.some(q => effectOf(S(), i, k, q.id) !== own), on = pick.k === k && pick.id === (a ? a.id : undefined);
-      const bar = el('i', { tabIndex: 0, 'data-bar': key, role: 'slider', 'aria-label': `תזמון: ${name}` }), show = () => { const [s0, len] = get(); bar.style.insetInlineStart = s0 * 100 + '%'; bar.style.width = len * 100 + '%'; bar.setAttribute('aria-valuemin', 0); bar.setAttribute('aria-valuemax', secs(dur(i))); bar.setAttribute('aria-valuenow', secs(s0 * dur(i))); bar.setAttribute('aria-valuetext', `מתחיל ב-${secs(s0 * dur(i))}, נמשך ${secs(len * dur(i))} שניות`); }; show(); bar.style.background = COLORS[k]; if (a) bar.style.opacity = .75; shows.push(show);
+      const bar = el('i', { tabIndex: 0, 'data-bar': key, role: 'slider', 'aria-label': `תזמון: ${name}` }), show = () => { const [s0, len] = get(); bar.style.right = s0 * 100 + '%'; bar.style.width = len * 100 + '%'; bar.setAttribute('aria-valuemin', 0); bar.setAttribute('aria-valuemax', secs(dur(i))); bar.setAttribute('aria-valuenow', secs(s0 * dur(i))); bar.setAttribute('aria-valuetext', `מתחיל ב-${secs(s0 * dur(i))}, נמשך ${secs(len * dur(i))} שניות`); }; show(); bar.style.background = COLORS[k]; if (a) bar.style.opacity = .75; shows.push(show);
       const put = (x, y) => { const n = Math.max(.04, Math.min(1, y)), m = Math.max(0, Math.min(1 - n, x)), q = [m, n].map(v => Math.round(v * 1e4) / 1e4); if (!a) t[k] = q; vid(i).t = { ...vid(i).t, [key]: q }; shows.forEach(f => f()); place(); };
       bar.onpointerdown = e => { // the ends stretch it, the middle moves it; time runs from right to left
         const b = bar.getBoundingClientRect(), w = bar.parentElement.getBoundingClientRect().width, x0 = e.clientX, [s0, n] = get(), end = b.width < 30 ? 6 : 9, what = b.right - x0 < end ? 'from' : x0 - b.left < end ? 'to' : 'all'; let live = false; pause(); bar.setPointerCapture(e.pointerId);
@@ -160,7 +160,7 @@ export function createVideo(app) {
   }
   // ---------- the library
   let cards = [];
-  function samples(now) { if (now - drawn < 33) return; drawn = now; const p = (now / 1000) % 2.6 / 1.5; for (const { cv, k, fx, b } of cards) { const move = !calm || b.matches(':hover,:focus-visible'), v = move ? Math.min(1, p) : k === 'out' ? .4 : .6; if (cv.was !== v) { cv.was = v; sample(cv, k, fx, v); } } }
+  function samples(now) { if (now - drawn < 33) return; drawn = now; const p = (now / 1000) % 2.6 / 1.5; for (const { cv, k, fx, b } of cards) { const move = !calm || b.matches(':hover,:focus'), v = move ? Math.min(1, p) : k === 'out' ? .4 : .6; if (cv.was !== v) { cv.was = v; sample(cv, k, fx, v); } } }
   function setEffect(fx, everywhere) {
     const { k, id } = pick, i = where(T)[0], key = id === undefined ? k : `${k}/${id}`, put = (n, key, fx) => { const q = { ...vid(n).fx }; if (fx) q[key] = fx; else delete q[key]; if (id === undefined) for (const x in q) if (x.startsWith(k + '/')) delete q[x]; vid(n).fx = q; if (!Object.keys(q).length) delete vid(n).fx; };
     change(() => { if (everywhere) S().schemes.forEach((_, n) => put(n, k, fx)); else put(i, key, fx); }, 'film'); const b = $(`.lib [data-fx=${fx}]`); if (b && !everywhere) b.focus();

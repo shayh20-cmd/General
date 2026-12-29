@@ -1,13 +1,14 @@
 {
   "name": "axo-diagrams",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.25.1",
   "scripts": {
     "build": "bash build.sh",
     "test": "bash test/run.sh"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
+    "binaryen": "134.0.0",
+    "esbuild": "^0.25.1",
     "h264-mp4-encoder": "2.0.0",
     "three": "0.188.0",
     "three-mesh-bvh": "0.10.1"

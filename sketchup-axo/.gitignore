@@ -1,2 +1,4 @@
 node_modules/
 test/out/
+__pycache__/
+src/h264-plain.wasm

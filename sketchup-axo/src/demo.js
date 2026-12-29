@@ -1,5 +1,6 @@
 // Stands in for SketchUp in the browser demo: a made-up city, mouse navigation,
 // local saving and an export preview. The tool itself (app.js) is the plugin's, unchanged.
+import './old.js';
 import { defaults, STYLES } from './state.js';
 
 const I = 39.3701, KEY = 'axo-demo-v1', $ = s => document.querySelector(s);

@@ -1,3 +1,4 @@
+import { OLD } from './old.js';
 import * as T from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -59,7 +60,7 @@ export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
     this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true });
-    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
+    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = OLD ? T.BasicShadowMap : T.PCFShadowMap; // comparing inside the texture unit gave no light at all in Chromium 64; the many samples soften the edges just the same
     this.scene = new T.Scene(); this.scene.background = WHITE.clone();
     this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
     const big = this.gl.capabilities.maxTextureSize >= 8192 ? 4096 : 2048; this.sun.shadow.mapSize.set(big, big);

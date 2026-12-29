@@ -4,7 +4,7 @@
 הגיאומטריה של המודל לא משתנה. הסכימות נשמרות בתוך קובץ ה־SKP.
 
 ## התקנה
-1. ב־SketchUp Desktop (2021 ומעלה): Extensions ← Extension Manager ← Install Extension, ובוחרים את `dist/axo_diagrams.rbz`.
+1. ב־SketchUp Desktop (2021 ומעלה; הדף נבדק גם ב־Chromium 64, הדפדפן שבתוך הגרסאות הישנות, ב־`test/old.js`): Extensions ← Extension Manager ← Install Extension, ובוחרים את `dist/axo_diagrams.rbz`.
 2. אם מופיעה אזהרה על תוסף לא חתום, מאשרים. אם הטעינה חסומה, משנים את ה־Loading Policy ב־Extension Manager.
 3. פותחים מתפריט Extensions ← סכימות אקסונומטריות.
 

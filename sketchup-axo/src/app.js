@@ -1,3 +1,4 @@
+import { OLD } from './old.js';
 import { loadModel } from './model.js';
 import { restore, uid, STYLES, isPlain } from './state.js';
 import { Renderer, faceKey } from './render.js';
@@ -8,6 +9,7 @@ import { unitAt, looseBody, group, paintUnit } from './units.js';
 import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
 import { unitHeight, setHeight } from './heights.js';
 import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encoder';
+import plainWasm from './h264-plain.wasm'; // for Chromium 64, which can neither unpack the one inside the encoder nor run its threads
 import { createVideo } from './video.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
@@ -667,7 +669,7 @@ const breath = () => new Promise(r => { const c = new MessageChannel(); c.port1.
 // The encoder comes with the page and needs no network. In threads where they are allowed, otherwise here.
 async function encoder(width, height) {
   const o = { width, height, frameRate: FPS, speed: 2, quantizationParameter: 24 };
-  try { return await createH264MP4WorkerEncoder(o); } catch (e) { const q = Object.assign(await createH264MP4Encoder(), o); q.initialize(); return { addFrame: async c => q.addFrameCanvas(c), finalize: async () => q.finalize(), delete: () => q.delete() }; }
+  try { if (OLD) throw 0; return await createH264MP4WorkerEncoder(o); } catch (e) { const q = Object.assign(await createH264MP4Encoder(OLD ? { wasm: plainWasm } : {}), o); q.initialize(); return { addFrame: async c => q.addFrameCanvas(c), finalize: async () => q.finalize(), delete: () => q.delete() }; }
 }
 const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode.apply(null, b.subarray(i, i + 30000)); return btoa(s); };
 async function exportFilm(kind = $('#film-size').value) {
