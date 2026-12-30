@@ -11,6 +11,7 @@ import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encod
 import plainWasm from './h264-plain.wasm'; // for Chromium 64, which can neither unpack the one inside the encoder nor run its threads
 import { createVideo } from './video.js';
 import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
+import { hiddenItems, hiddenThings, unhide } from './bulb.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
@@ -140,7 +141,7 @@ function keep() { clearTimeout(timer); timer = setTimeout(store, 250); }
 addEventListener('pagehide', () => { if (timer) store(); });
 // ---------- the film screen
 let film = null;
-function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
+function setMode(on) { if (on === film.on || exporting) return; if (on) { setBulb(false); closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
 function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
@@ -177,7 +178,7 @@ const TOOL_ICONS = {
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
 const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף גופים · לחיצה כפולה: כניסה לתוך קבוצה, או עריכת טקסט · קליק ימני פותח תפריט'], paint: ['דלי צבע', 'לחיצה צובעת את הקבוצה שמתחת לסמן · לחיצה כפולה נכנסת רמה אחת פנימה וצובעת שם · Shift ולחיצה: דגימת צבע · Esc: רמה החוצה'], area: ['ציור פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
-function setTool(t) { if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; reveal(t === 'paint' ? 'paint' : 'item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; aimed2 = null; panel(); overlay(); if (t === 'paint') $('[data-part=paint]').scrollIntoView({ block: 'nearest' }); }
+function setTool(t) { if (bulb && t !== 'select') setBulb(false); if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') { if (lent) { parts.shut.paint = true; keepParts(); } lent = false; reveal(t === 'paint' ? 'paint' : 'item'); } draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; aimed2 = null; panel(); overlay(); if (t === 'paint') $('[data-part=paint]').scrollIntoView({ block: 'nearest' }); }
 
 // ---------- side panel
 const row = (label, ...c) => el('label', { className: 'row' }, el('span', { textContent: label }), ...c);
@@ -446,7 +447,7 @@ function filterBar() {
       el('button', { className: 'grab', innerHTML: GRAB, title: 'גרירה לשינוי הסדר', 'aria-label': `שינוי המיקום של ${PARTS[k]}, חצים למעלה ולמטה`, onpointerdown: e => dragPart(e, k), onkeydown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); shiftPart(k, e.key === 'ArrowUp' ? -1 : 1); } } }))))] : []));
 }
 function panel() {
-  document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = TOOLS[tool][1];
+  document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = bulb ? 'לחיצה על אלמנט ורוד מסמנת אותו, ולחיצה נוספת מבטלת · "החזרת המסומנים" מציגה אותם שוב במבט הזה · Esc: סיום' : TOOLS[tool][1];
   if (units.length && (sel || tool !== 'select')) { const c = ctx; dropUnits(); if (tool === 'paint') ctx = c; } else if (!units.length && tool !== 'paint') ctx = '';
   const st = S.style, have = {}, it = sel && item(sel), sc = scheme();
   if (isOpen('views')) have.views = layers();
@@ -488,7 +489,7 @@ function panel() {
     ...(open === 'ground' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'רקע' }, el('div', { className: 'paint' }, swatch('ground', 'צבע הרקע', st.ground, v => { st.ground = v; $('#ground').style.setProperty('--c', v); after('base'); })),
       check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks')))] : []),
   ));
-  const top = $('#panel').scrollTop; $('#panel').replaceChildren(filterBar(), ...parts.order.filter(k => !parts.gone[k]).map(k => partView(k, have[k] || sec(PARTS[k])))); $('#panel').scrollTop = top;
+  const top = $('#panel').scrollTop; $('#panel').replaceChildren(...(bulb ? [bulbPanel()] : []), filterBar(), ...parts.order.filter(k => !parts.gone[k]).map(k => partView(k, have[k] || sec(PARTS[k])))); $('#panel').scrollTop = top;
 }
 const standOpts = (o, set, turn) => [seg({ lie: 'על המשטח', stand: 'מול הצופה' }, o.stand ? 'stand' : 'lie', v => { if ((v === 'stand') !== !!o.stand) set(() => { o.stand = v === 'stand'; if (o.id) turn(); delete o.z; }); }), ...(o.stand ? [check('קו שמחבר לקרקע', o.stem !== false, v => set(() => { o.stem = v; }))] : [])];
 // A text box that counts from the first letter, with no need for Enter. `saved`: every stay in the box is one step to undo. `empty`: what to say when nothing was left; the old text then comes back.
@@ -557,7 +558,7 @@ function itemName(it) {
   return { pin: () => it.icon === 'letter' ? `אות ${it.letter || 'א'}` : ICONS[it.icon] ? ICONS[it.icon][0] : (S.icons.find(q => q.id === it.icon) || { name: 'אייקון' }).name, text: () => it.text, arrow: () => type(S.arrowTypes), area: () => type(S.fillTypes), shape: () => SHAPES[it.shape][0], scatter: () => it.pts.length > 1 ? 'שורה' : 'בודד' }[it.kind]();
 }
 function goTo(i, id = null) { leave(() => shift(i, id)); }
-function shift(i, id) { S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }
+function shift(i, id) { if (id) setBulb(false); S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 19.500l1-4.500L16 4.500l3.500 3.500L9 18.500zM13.500 7l3.500 3.500"/></svg>', BIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9 7V4.500h6V7M6.500 7l1 13h9l1-13M10 10.500v6M14 10.500v6"/></svg>';
 let renaming = null;
 function rename(k) { renaming = k; panel(); const f = $('.rename'); f.focus(); f.select(); }
@@ -612,7 +613,7 @@ function cut() { if (!copy()) return false; const name = itemName(clip.it); remo
 // The menu of the right button. On an element: its actions. Elsewhere: paste, when there is something to paste.
 function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
 function openMenu(e) {
-  if (tool === 'clean') return;
+  if (tool === 'clean' || bulb) return;
   closeMenu(); if (!S || exporting) return; if (draft) return finish();
   const [x, y] = at(e), was = sel && item(sel), g = was && grip(was, x, y), id = g ? sel : R.markAt(x, y, scheme().items.filter(i => !isHidden(i, scheme().hide)));
   if (id) { if (tool !== 'select') setTool('select'); point = g && !g.add ? g.i : null; sel = id; panel(); overlay(); }
@@ -674,6 +675,40 @@ const icons = (cur, fn) => el('div', { className: 'icons' }, ...[...Object.keys(
 const areaOf = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z; }, 0)) / 2;
 function remove() { if (!sel) return; const id = sel; sel = null; change(() => { scheme().items = scheme().items.filter(i => i.id !== id); }, 'marks'); panel(); }
 
+// ---------- the bulb: what is hidden in this view, in pink. A click chooses, and the chosen come back.
+let bulb = null; // { chosen: keys, list, at, info, m, sig }
+const anyHidden = sc => !!(Object.keys(sc.hide || {}).length || sc.items.some(q => q.off) || Object.values(sc.paint).some(q => q.m === 'h'));
+function setBulb(on) {
+  if (!!bulb === !!on) return; if (on && (exporting || film.on)) return;
+  if (on) { if (tool !== 'select') setTool('select'); sel = null; point = null; dropUnits(); bulb = { chosen: new Set() }; }
+  else { bulb = null; R.setGhosts(null); R.ghostItems = null; R.buildMarks(S); }
+  document.body.classList.toggle('bulb', !!on); $('#bulb').setAttribute('aria-pressed', !!on); panel(); overlay();
+}
+// Keeps what the bulb shows in step with the view, whatever changed it.
+function bulbSync() {
+  $('#bulb').classList.toggle('some', anyHidden(scheme())); if (!bulb || !R.info) return; const sc = scheme();
+  if (bulb.info !== R.info || bulb.m !== R.m) { Object.assign(bulb, hiddenThings(model, sc, R.info, layerList, model.names), { info: R.info, m: R.m, sig: '' }); }
+  const its = hiddenItems(sc), all = [...bulb.list.map(t => t.k), ...its.map(i => i.id)]; for (const k of bulb.chosen) if (!all.includes(k)) bulb.chosen.delete(k);
+  const sig = JSON.stringify([S.cur, all, [...bulb.chosen]]); if (sig === bulb.sig) return; bulb.sig = sig; bulb.items = its;
+  const val = new Uint8Array(model.faces.length); for (let i = 0; i < val.length; i++) if (bulb.at[i]) val[i] = bulb.chosen.has(bulb.list[bulb.at[i] - 1].k) ? 2 : 1;
+  R.setGhosts(bulb.list.length ? val : null); R.ghostItems = new Map(its.map(i => [i.id, bulb.chosen.has(i.id)])); R.buildMarks(S); panel();
+}
+function choose(k) { if (bulb.chosen.has(k)) bulb.chosen.delete(k); else bulb.chosen.add(k); overlay(); }
+function bulbClick(x, y) {
+  const id = R.markAt(x, y, hiddenItems(scheme())), f = id ? null : R.hitHidden(x, y), k = id || (f !== null && bulb.at[f] ? bulb.list[bulb.at[f] - 1].k : null);
+  if (k) choose(k); else note('כאן אין אלמנט מוסתר. בוחרים מה שמסומן בוורוד');
+}
+function bringChosen() {
+  const n = bulb.chosen.size, sc = scheme(), things = bulb.list.filter(t => bulb.chosen.has(t.k)), ids = bulb.items.filter(i => bulb.chosen.has(i.id)).map(i => i.id); if (!n) return;
+  change(() => unhide(model, sc, things, ids, (...a) => R.look(...a)), 'all'); note(n > 1 ? `${n} אלמנטים חזרו למבט "${sc.name}"` : `אלמנט אחד חזר למבט "${sc.name}"`); if (!bulb.list.length && !hiddenItems(sc).length) setBulb(false); else panel();
+}
+function bulbPanel() {
+  const rows = [...(bulb.list || []).map(t => [t.k, t.name]), ...(bulb.items || []).map(i => [i.id, `${DRAWN[drawnKey(i).slice(2)] || 'סימון'}: ${itemName(i)}`])], n = bulb.chosen.size, focus = f => { f(); const b = $('.hid .bringback'); if (b) b.focus({ preventScroll: true }); };
+  const same = new Map(), seen = new Map(); rows.forEach(q => same.set(q[1], (same.get(q[1]) || 0) + 1)); rows.forEach(q => { const t = q[1]; if (same.get(t) > 1) { seen.set(t, (seen.get(t) || 0) + 1); q[1] = `${t} ${seen.get(t)}`; } }); // two of one name are told apart by a number
+  return el('section', { className: 'hid' }, el('h2', { textContent: `מוסתרים במבט "${scheme().name}"` }), el('p', { className: 'dim', textContent: rows.length ? 'לוחצים בתמונה או ברשימה על מה שרוצים להחזיר. לחיצה נוספת מבטלת את הסימון.' : 'במבט הזה אין דבר מוסתר.' }),
+    ...(rows.length ? [el('div', { className: 'list', role: 'group', 'aria-label': 'אלמנטים מוסתרים' }, ...rows.map(([k, name]) => el('button', { textContent: name, 'data-k': k, 'aria-pressed': bulb.chosen.has(k), onclick: () => { const top = $('.hid .list').scrollTop; choose(k); $('.hid .list').scrollTop = top; const b = [...document.querySelectorAll('.hid .list button')].find(q => q.dataset.k === k); if (b) b.focus({ preventScroll: true }); } }))),
+      ] : []), el('div', { className: 'acts' }, ...(rows.length ? [el('button', { className: 'main bringback', textContent: n ? `החזרת המסומנים (${n})` : 'החזרת המסומנים', disabled: !n, onclick: bringChosen }), el('button', { textContent: n === rows.length ? 'ביטול הסימון' : 'סימון הכול', onclick: () => focus(() => { bulb.chosen = new Set(n === rows.length ? [] : rows.map(q => q[0])); overlay(); }) })] : []), el('button', { textContent: 'סיום', title: 'Esc', onclick: () => setBulb(false) })));
+}
 // ---------- drawing on the model
 const at = e => { const b = $('#over').getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
 function locate(x, y) {
@@ -705,7 +740,7 @@ function grips(it) {
   return out;
 }
 const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x, g.at[1] - y) })).filter(g => g.d < 11).sort((a, b) => a.d - b.d)[0];
-function escape() { if ($('#note').classList.contains('bad')) note('');
+function escape() { if ($('#note').classList.contains('bad')) note(''); if (bulb) { if (bulb.chosen.size) { bulb.chosen.clear(); return overlay(); } return setBulb(false); }
   if (drag && drag.saved) { S = JSON.parse(past.pop()); drag = null; point = null; after('marks'); return panel(); } // a drag that is given up goes back to where it began
   if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; }
   if (tool === 'paint' && ctx) { ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; aimed2 = null; panel(); return overlay(); }
@@ -714,7 +749,7 @@ let last = {}; // the last press of a drawing tool
 // Is the pointer on the first corner of the polygon that is being drawn? Then a click closes it.
 const closing = (x, y) => { if (tool !== 'area' || !draft || draft.pts.length < 3) return false; const q = R.project(draft.pts[0]); return Math.hypot(q[0] - x, q[1] - y) < 11; };
 function down(e) {
-  if (!S || exporting || e.button) return; const [x, y] = at(e), typed = document.activeElement; if (typed && typed.type === 'text') typed.blur();
+  if (!S || exporting || e.button) return; const [x, y] = at(e), typed = document.activeElement; if (typed && typed.type === 'text') typed.blur(); if (bulb) return bulbClick(x, y);
   if (tool === 'clean') { const twice = e.timeStamp - tap.t < 400 && tap.at && Math.hypot(tap.at[0] - x, tap.at[1] - y) < 6; tap = { at: [x, y], t: twice ? 0 : e.timeStamp }; box = { x, y, x1: x, y1: y, off: e.shiftKey, twice }; $('#over').setPointerCapture(e.pointerId); return; }
   if (tool === 'select') {
     const it = sel && item(sel), g = it && grip(it, x, y), begin = d => { drag = { x, y, before: JSON.stringify(S), ...d }; $('#over').setPointerCapture(e.pointerId); };
@@ -760,7 +795,7 @@ const dipping = on => $('#over').classList.toggle('dip', on);
 function drawBox(s, u, cls) { const q = R.m; if (u.boxed !== q) { u.boxed = q; u.box = boxOf(q, u.tris).map(e => e.map(p => ({ x: p[0], y: p[1], z: p[2] }))); } const l = u.box.map(e => e.map(p => R.project(R.toLocal(R.toWorld(p))))); s('path', { d: l.map(([a, b]) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`).join(''), class: cls }); }
 let openUnit2 = null;
 function overlay() {
-  const o = $('#over'); if (!S || !R.cam) return; const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : 1); o.replaceChildren(); o.dataset.tool = tool;
+  const o = $('#over'); if (!S || !R.cam) return; bulbSync(); const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : 1); o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
   if (tool === 'clean') return drawLines(s);
   if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach((q, i) => s('circle', { cx: q[0], cy: q[1], r: !i && hover === draft.pts[0] ? 8 : 4, class: 'dot' })); }
@@ -806,7 +841,7 @@ async function render(width, stopped) {
   const c = el('canvas', { width: R.cv.width, height: R.cv.height }), x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); drawLegend(x, c.width, c.height, legendRows()); return c.toDataURL('image/png').split(',')[1];
 }
 // While a file is made nothing else can be pressed, only the button that gives it up.
-function hold(first) {
+function hold(first) { setBulb(false);
   let stop = false; const text = el('span'), quit = el('button', { textContent: 'ביטול', onclick: () => { stop = true; } }), keys = e => { if (e.key === 'Escape') stop = true; if (e.target !== quit || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); } };
   document.body.classList.add('making'); addEventListener('keydown', keys, true); busy(' '); $('#busy').replaceChildren(text, quit); quit.focus(); text.textContent = first;
   return { say: t => { text.textContent = t; }, stopped: () => stop || !exporting, last: () => { quit.disabled = true; }, end: () => { removeEventListener('keydown', keys, true); document.body.classList.remove('making'); busy(''); } };
@@ -869,7 +904,7 @@ function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; endBox(); }); o.addEventListener('pointercancel', () => { box = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; aimed2 = null; nearLine = null; overlay(); });
-  o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
+  o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint' || bulb) return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(e.shiftKey); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && e.target.type !== 'text') { e.preventDefault(); return undo(true); }
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); return measure(); }
@@ -885,6 +920,7 @@ function start() {
   addEventListener('keydown', e => { if (e.key === 'Tab' || /^Arrow/.test(e.key)) byKeys = true; }, true); addEventListener('pointerdown', () => { byKeys = false; }, true);
   addEventListener('keyup', e => { if (e.key === 'Shift' || e.key === 'Alt') dipping(false); });
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
+  $('#bulb').onclick = () => { if (S) setBulb(!bulb); };
   $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true); $('#film-export').onclick = () => exportFilm();

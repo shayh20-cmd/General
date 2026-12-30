@@ -43,6 +43,14 @@ export const SAMPLES = 192;
 // Widths of lines are given for a picture this high and follow its size, so a small window, a large one and an exported file all show the same drawing.
 const PAGE = 700;
 const EVERYWHERE = () => new T.Sphere(new T.Vector3(), 1e9); // for what is never left out: saves going over all its points
+const PINK = 0xe6007e, PALE = 0xff6bb5, DEEP = 0x8f004e;
+// A drawn element that is hidden, shown in pink.
+function pinken(o, on, kind) {
+  const m = o.material, a = on ? 1 : .6; if (!m) return; if (o.isSprite) { m.color.set(on ? PINK : PALE); m.opacity = a; return; } if (o.isLineSegments2) { m.vertexColors = false; m.color.set(on ? DEEP : PINK); return; }
+  o.castShadow = o.receiveShadow = false; if (o.isInstancedMesh) o.instanceColor = null;
+  const q = new T.MeshBasicMaterial({ color: on ? PINK : PALE, map: m.map, side: T.DoubleSide, transparent: true, opacity: (m.depthFunc === T.GreaterDepth ? .3 : 1) * (kind === 'text' && !m.map ? .3 : a), depthTest: m.depthTest, depthWrite: m.depthWrite, depthFunc: m.depthFunc, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+  o.material = q; m.dispose();
+}
 const shares = (g, ...names) => { for (const n of names) g.deleteAttribute(n); g.dispose(); }; // the points stay on the graphics card for the others that use them
 
 export class Renderer {
@@ -337,7 +345,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     const pile = stack(list || state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
     const make = (it, n) => {
-      if (!list && isHidden(it, hide)) return;
+      const faint = !list && this.ghostItems && this.ghostItems.get(it.id); if (!list && isHidden(it, hide) && faint === undefined) return;
       const z = 10 + n * .1, had = this.marks.children.length, own = {};
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
@@ -384,8 +392,8 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
         const mesh = new T.Mesh(body, m); mesh.receiveShadow = !it.stand; mesh.renderOrder = z; mesh.userData.id = it.id; this.marks.add(mesh);
         if (!it.noLine) { const l = this.line(this.marks, lines, it.line, it.lw, it.dash); if (it.stand) { l.material.transparent = true; l.material.depthTest = false; } else this.flat(l.material); l.renderOrder = z + .02; }
       } else if (it.kind === 'scatter') {
-        const same = JSON.stringify([where, it]); if (spare.has(same)) { for (const m of spare.get(same)) { m.renderOrder = z; this.marks.add(m); } spare.delete(same); return; }
-        for (const m of scatter(it, pts, p => this.groundAt(p))) { if (!list) m.userData.same = same; m.userData.id = it.id; m.material.transparent = true; m.material.opacity = it.a ?? 1; m.renderOrder = z; this.marks.add(m); }
+        const same = JSON.stringify([where, it]); if (faint === undefined && spare.has(same)) { for (const m of spare.get(same)) { m.renderOrder = z; this.marks.add(m); } spare.delete(same); return; }
+        for (const m of scatter(it, pts, p => this.groundAt(p))) { if (!list && faint === undefined) m.userData.same = same; m.userData.id = it.id; m.material.transparent = true; m.material.opacity = it.a ?? 1; m.renderOrder = z; this.marks.add(m); }
       } else if (it.kind === 'text') {
         if (!it.text) return; let list;
         if (it.stand) { // faces the viewer on a stem, like the icons
@@ -405,7 +413,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       }
       if (list) { const g = new T.Group(); g.userData = { it, ...own }; g.add(...this.marks.children.slice(had)); this.marks.add(g); }
     };
-    pile.forEach((it, n) => { try { make(it, n); } catch (e) { console.warn('skipped', it.kind, it.id, e.message); } }); // one damaged element does not take the picture with it
+    pile.forEach((it, n) => { const had = this.marks.children.length; try { make(it, n); if (!list && this.ghostItems && this.ghostItems.has(it.id)) this.marks.children.slice(had).forEach(o => pinken(o, this.ghostItems.get(it.id), it.kind)); } catch (e) { console.warn('skipped', it.kind, it.id, e.message); } }); // one damaged element does not take the picture with it
     for (const l of spare.values()) this.dispose(new T.Group().add(...l));
     if (this.pics.size > 60) for (const [k, q] of this.pics) if (q.round < round - 40) { q.t.dispose(); this.pics.delete(k); }
     this.reset();
@@ -636,6 +644,22 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / Math.max(Math.min(...[...this.lands.values()].map(l => l.step)) * .5, .2))), out = []; let a = null;
     for (let i = 0; i <= Math.min(n, 400); i++) { const b = p.clone().lerp(q, i / Math.min(n, 400)), y = this.landAt(b.x, b.z); b.y = y === null ? b.y + up : y + up; if (a) out.push(a.x, a.y, a.z, b.x, b.y, b.z); a = b; } return out;
   }
+  // Hidden parts of the model, in pink over the picture: `val` says for each face 1 hidden, 2 chosen. They are not part of the model that is drawn, so nothing is built anew.
+  setGhosts(val) {
+    if (this.ghosts) { this.scene.remove(this.ghosts); for (const g of this.ghosts.userData.own) shares(g, 'position'); this.ghosts.traverse(o => { if (o.material) o.material.dispose(); if (o.isLineSegments2) o.geometry.dispose(); }); this.ghosts = null; this.reset(); }
+    if (!val) return; const m = this.m, G = new T.Group(), of = new Uint8Array(m.parts.length), seen = new Uint8Array(m.parts.length); G.userData.own = [];
+    m.faces.forEach((f, i) => { if (val[i]) of[f.part] = Math.max(of[f.part], val[i]); else seen[f.part] = 1; });
+    for (const v of [1, 2]) {
+      const ix = []; for (let t = 0; t < m.tris; t++) if (val[m.triFace[t]] === v) ix.push(t * 3, t * 3 + 1, t * 3 + 2); if (!ix.length) continue;
+      const g = new T.BufferGeometry(); g.boundingSphere = EVERYWHERE(); g.setAttribute('position', this.spots()); g.setIndex(new T.BufferAttribute(new Uint32Array(ix), 1)); G.userData.own.push(g);
+      const add = (mat, order) => { const o = new T.Mesh(g, mat); o.frustumCulled = false; o.renderOrder = order; G.add(o); }, side = T.DoubleSide, color = v === 2 ? PINK : PALE;
+      add(new T.MeshBasicMaterial({ color, side, transparent: true, opacity: v === 2 ? .3 : .13, depthFunc: T.GreaterDepth, depthWrite: false }), 200); // behind something: still there, faint
+      add(new T.MeshBasicMaterial({ side, transparent: true, colorWrite: false }), 201); add(new T.MeshLambertMaterial({ color, side, flatShading: true, transparent: true, opacity: v === 2 ? .92 : .6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 202);
+      const E = []; m.parts.forEach((P, i) => { if (of[i] === v && !seen[i]) for (const e of P.edges) E.push(e); }); if (E.length) { const l = this.line(G, E, v === 2 ? DEEP : PINK, v === 2 ? 2 : 1.1); l.material.transparent = true; l.renderOrder = 203; }
+    }
+    this.ghosts = G; this.scene.add(G); this.reset();
+  }
+  hitHidden(x, y) { if (this.pick) for (const h of this.aim(x, y).intersectObject(this.pick)) { const f = this.m.triFace[Math.floor(this.pick.geometry.index.getX(h.faceIndex * 3) / 3)]; if (this.info[f].mode === 'h') return f; } return null; }
   onPlane(x, y, height) { return this.aim(x, y).ray.intersectPlane(new T.Plane(V(0, 1, 0), -height), V()); }
   onVertical(x, y, p) {
     const n = this.dir.clone().setY(0); if (n.lengthSq() < 1e-6) return null;
