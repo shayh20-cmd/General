@@ -32,6 +32,7 @@ export const defaults = () => ({
   style: { az: null, materials: false, edgeTone: true, legendTitle: true, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
   schemes: [{ id: uid(), name: 'מצב קיים', paint: {}, items: [] }],
   icons: [], // pictures the user added: { id, name, src, tint }
+  styles: [], // looks of a view: { id, name, style }; a view points at one by `look`, and keeps what was changed since in `st`
   angles: [], // angles to look from: { id, name, cam }; a view points at one by `ang`
   cur: 0,
 });
@@ -42,10 +43,12 @@ export function restore(json, office) {
   const read = s => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
   const s = read(json), o = read(office), src = s || o;
   if (src) for (const k of ['arrowTypes', 'fillTypes']) if (Array.isArray(src[k])) { const l = src[k].filter(t => isObject(t) && t.id && t.color); if (l.length) d[k] = l; }
-  if (src && src.style) {
-    Object.assign(d.style, src.style);
-    const p = STYLES[d.style.preset] || {}; for (const k in p) if (src.style[k] === undefined) d.style[k] = p[k]; // settings added since
-    d.style.vignette = d.style.vignette === true ? .5 : +d.style.vignette || 0; // was on / off
+  const whole = v => { // a style with every setting there is
+    const t = { ...defaults().style, ...v }, p = STYLES[t.preset] || {}; for (const k in p) if (v[k] === undefined) t[k] = p[k]; // settings added since
+    t.vignette = t.vignette === true ? .5 : +t.vignette || 0; return t; // was on / off
+  };
+  if (src && isObject(src.style)) {
+    d.style = whole(src.style);
     if (src.v !== 2) { // 0.1 used a weaker light model: keep the user's colours and lines, take the new light
       const n = STYLES[d.style.preset] || STYLES.soft; for (const k of ['shadow', 'ao', 'blur', 'warm']) d.style[k] = n[k];
       if (!d.fillTypes.some(t => t.id === 'road')) d.fillTypes.push(ROAD);
@@ -58,11 +61,17 @@ export function restore(json, office) {
   if (s && isObject(s.land)) { const l = Object.entries(s.land).filter(([, v]) => isObject(v) && v.step > 0); if (l.length) d.land = Object.fromEntries(l); } // groups that are topography
   if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
+  if (src && Array.isArray(src.styles)) d.styles = src.styles.filter(a => isObject(a) && a.id && isObject(a.style)).map(a => ({ id: a.id, name: String(a.name || 'סגנון'), style: whole(a.style) }));
+  if (!d.styles.length) { // before 0.37 one style served all views: it stays the first, and the ready ones stand beside it
+    const { name, ...rest } = d.style, own = STYLES[rest.preset] ? rest.preset : 'model'; d.styles = [own, ...Object.keys(STYLES).filter(k => k !== own)].map(k => { const { name: n, ...p } = STYLES[k]; return { id: 'st-' + k, name: n, style: k === own ? { ...rest } : { ...rest, ...p, preset: k } }; });
+  }
   const views = s && Array.isArray(s.schemes) ? s.schemes.filter(isObject) : []; // a damaged file loses what is damaged in it, not the whole drawing
   if (views.length) { d.schemes = views.map(q => ({ ...q, id: q.id || uid(), name: String(q.name || 'מבט'), paint: isObject(q.paint) ? Object.fromEntries(Object.entries(q.paint).filter(([, v]) => isObject(v))) : {}, items: Array.isArray(q.items) ? q.items.filter(sound) : [] })); d.cur = Math.max(0, Math.min(Math.floor(+s.cur) || 0, views.length - 1)); }
   for (const q of d.schemes) if (q.cam) { // before 0.35 a view kept its angle itself: it becomes one of the list, named after the view
     if (Array.isArray(q.cam.eye)) { const k = JSON.stringify(q.cam); let a = d.angles.find(t => JSON.stringify(t.cam) === k); if (!a) d.angles.push(a = { id: uid(), name: q.name, cam: q.cam }); q.ang = a.id; }
     delete q.cam;
   }
-  return d;
+  for (const q of d.schemes) { if (!d.styles.some(a => a.id === q.look)) q.look = (!s && src && d.styles.find(a => a.id === src.look) || d.styles[0]).id; if (isObject(q.st)) q.st = whole(q.st); else delete q.st; }
+  d.style = JSON.parse(JSON.stringify(styleOf(d, d.schemes[d.cur]))); d.look = d.schemes[d.cur].look; return d;
 }
+export const styleIn = (d, view) => d.styles.find(a => a.id === view.look) || d.styles[0], styleOf = (d, view) => view.st || styleIn(d, view).style;

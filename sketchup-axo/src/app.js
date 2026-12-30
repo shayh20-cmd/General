@@ -1,6 +1,6 @@
 import { OLD } from './old.js';
 import { loadModel } from './model.js';
-import { restore, uid, STYLES, isPlain, SOURCE, BARE, isWord } from './state.js';
+import { restore, uid, styleIn, styleOf, isPlain, SOURCE, BARE, isWord } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { TEXTURES, isTexture, readTexture, writeTexture } from './textures.js';
 import { target, move as moveTo } from './order.js';
@@ -46,7 +46,7 @@ function setScene(d) {
 }
 function takeScene(d, first) {
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
-  if ('state' in d || first) { S = restore(d.state, d.office); past = []; ahead = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
+  if ('state' in d || first) { S = restore(d.state, d.office); past = []; ahead = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; for (const q of [S.style, ...S.styles.map(a => a.style), ...S.schemes.map(v => v.st).filter(Boolean)]) if (q.az === null) q.az = R.sunBearing(); worn = {}; if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
   mold(); layerList = modelLayers(raw); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
   $('#file').textContent = d.title || 'קובץ ללא שם'; $('#file').title = d.title || ''; draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
   const lost = orphans();
@@ -54,7 +54,7 @@ function takeScene(d, first) {
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
 }
-AXO.useState = json => { change(() => { S = restore(json); }); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); sel = null; all(); };
+AXO.useState = json => { change(() => { S = restore(json); worn = {}; }); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); sel = null; all(); };
 AXO.sameState = json => JSON.stringify(restore(json)) === JSON.stringify(S);
 // ---------- moving around the model
 let slow = false, going = 0, busyAt = 0, queued = false; addEventListener('pointermove', () => { busyAt = performance.now(); }, true); addEventListener('pointerdown', () => { busyAt = performance.now(); }, true);
@@ -115,25 +115,31 @@ function drift() { const on = drifted(); $('#persp').setAttribute('aria-pressed'
 function camBar(on) {
   const n = angleIn(scheme()).name, b = $('#cam-view'); b.children[1].textContent = n; b.title = on ? `חזרה לזווית "${n}"` : `הזווית של המבט: "${n}"`; b.setAttribute('aria-label', `זווית: ${n}. ${on ? 'חזרה למיקום השמור' : 'במיקום השמור'}`); $('#cam-save').hidden = !on; $('#cam-save').dataset.tip = `עדכון "${n}" לפי התצוגה`; $('#cam-save').setAttribute('aria-label', $('#cam-save').dataset.tip);
 }
-// The list of angles: choosing one gives it to this view. `naming`: the angle whose name is open for writing.
-function cameraMenu(naming) {
-  closeMenu(); const s = scheme(), now = angleIn(s), m = el('div', { id: 'menu', className: 'angles', role: 'dialog', 'aria-label': 'זוויות', onkeydown: q => {
+// A list of things with names that views point at: angles, styles. Choosing one gives it to this view.
+// w: under which button, how the list and one of it are called, the rows, which is used here, what can be done, and more lines at the end.
+// `naming`: the one whose name is open for writing.
+function nameMenu(w, naming) {
+  closeMenu(); const at = $(w.at), back = () => { const b = $(w.at); if (b) b.focus(); }, m = el('div', { id: 'menu', className: 'angles', role: 'dialog', 'aria-label': w.all, onkeydown: q => {
     const l = [...m.querySelectorAll('button')], k = l.indexOf(document.activeElement); q.stopPropagation();
-    if (q.key === 'Escape' || q.key === 'Tab') { q.preventDefault(); closeMenu(); $('#cam-more').focus(); } else if (/^Arrow(Up|Down)$/.test(q.key)) { q.preventDefault(); l[(k + (q.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); }
+    if (q.key === 'Escape' || q.key === 'Tab') { q.preventDefault(); closeMenu(); back(); } else if (/^Arrow(Up|Down)$/.test(q.key)) { q.preventDefault(); l[(k + (q.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); }
   } });
   const row = a => {
     if (a.id === naming) {
-      let done = false; const box = el('input', { type: 'text', value: a.name, dir: 'auto', maxLength: 60, 'aria-label': 'שם הזווית', onkeydown: q => { q.stopPropagation(); if (q.key === 'Enter' || q.key === 'Escape') { q.preventDefault(); if (q.key === 'Escape') done = true; closeMenu(); $('#cam-more').focus(); } }, onblur: () => box.keep() });
-      box.keep = () => { if (done) return; done = true; const t = box.value.trim(); if (!t || t === a.name) return; change(() => { if (a.id) S.angles.find(q => q.id === a.id).name = t; else S.camName = t; }, 'view'); drift(); }; return el('div', { className: 'ang' }, box);
+      let done = false; const box = el('input', { type: 'text', value: a.name, dir: 'auto', maxLength: 60, 'aria-label': 'שם ' + w.one, onkeydown: q => { q.stopPropagation(); if (q.key === 'Enter' || q.key === 'Escape') { q.preventDefault(); if (q.key === 'Escape') done = true; closeMenu(); back(); } }, onblur: () => box.keep() });
+      box.keep = () => { if (done) return; done = true; const t = box.value.trim(); if (t && t !== a.name) w.rename(a, t); }; return el('div', { className: 'ang' }, box);
     }
-    const k = usersOf(a), on = a.id === now.id;
-    return el('div', { className: 'ang' }, el('button', { className: 'to', 'aria-pressed': on, title: on ? 'הזווית של המבט הזה' : 'שימוש בזווית הזו במבט', onclick: () => { closeMenu(); useAngle(a); } }, el('span', { textContent: a.name }), el('kbd', { textContent: k ? (k > 1 ? k + ' מבטים' : 'מבט אחד') : '' })),
-      el('button', { className: 'act', innerHTML: PENCIL, title: 'שינוי שם', 'aria-label': 'שינוי השם של הזווית ' + a.name, onclick: () => cameraMenu(a.id) }), a.id ? el('button', { className: 'act', innerHTML: BIN, title: 'מחיקה', 'aria-label': 'מחיקת הזווית ' + a.name, onclick: () => { closeMenu(); dropAngle(a); } }) : el('i'));
+    const k = w.uses(a), on = a.id === w.now;
+    return el('div', { className: 'ang' }, el('button', { className: 'to', 'aria-pressed': on, title: on ? `${w.one} של המבט הזה` : 'שימוש במבט הזה', onclick: () => { closeMenu(); w.use(a); } }, el('span', { textContent: a.name }), el('kbd', { textContent: k ? (k > 1 ? k + ' מבטים' : 'מבט אחד') : '' })),
+      el('button', { className: 'act', innerHTML: PENCIL, title: 'שינוי שם', 'aria-label': `שינוי השם של ${w.one} ${a.name}`, onclick: () => nameMenu(w, a.id) }), w.canDrop(a) ? el('button', { className: 'act', innerHTML: BIN, title: 'מחיקה', 'aria-label': `מחיקת ${w.one} ${a.name}`, onclick: () => { closeMenu(); w.drop(a); } }) : el('i'));
   };
-  const act = (t, fn) => el('button', { onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }));
-  m.append(el('div', { className: 'list' }, ...angles().map(row)), el('hr'), act('הוספת זווית חדשה', addAngle)); if (drifted()) m.append(act(`עדכון "${now.name}" לפי התצוגה`, () => keepAngle())); if (su && su.set_view) m.append(act('פתיחת הזווית בסקצ\'אפ', () => call('set_view', JSON.stringify(angle(R.camData)))));
-  const b = $('#cam').getBoundingClientRect(); document.body.append(m); m.style.left = Math.max(4, Math.min(b.left, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(b.bottom + 6, innerHeight - m.offsetHeight - 4)) + 'px';
+  m.append(el('div', { className: 'list' }, ...w.list.map(row)), el('hr'), ...w.acts.map(([t, fn]) => el('button', { onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }))));
+  const b = at.parentNode.getBoundingClientRect(); document.body.append(m); m.style.left = Math.max(4, Math.min(b.left, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(b.bottom + 6, innerHeight - m.offsetHeight - 4)) + 'px';
   const f = m.querySelector('input') || m.querySelector('[aria-pressed=true]'); f.focus(); if (f.select) f.select();
+}
+function cameraMenu(naming) {
+  const now = angleIn(scheme()); nameMenu({ at: '#cam-more', all: 'זוויות', one: 'הזווית', list: angles(), now: now.id, uses: usersOf, use: useAngle, canDrop: a => a.id, drop: dropAngle,
+    rename: (a, t) => { change(() => { if (a.id) S.angles.find(q => q.id === a.id).name = t; else S.camName = t; }, 'view'); drift(); },
+    acts: [['הוספת זווית חדשה', addAngle], ...(drifted() ? [[`עדכון "${now.name}" לפי התצוגה`, keepAngle]] : []), ...(su && su.set_view ? [['פתיחת הזווית בסקצ\'אפ', () => call('set_view', JSON.stringify(angle(R.camData)))]] : [])] }, typeof naming === 'string' ? naming : undefined);
 }
 function useAngle(a) { const s = scheme(); if (a.id === angleIn(s).id) return backToAngle(); change(() => { if (a.id) s.ang = a.id; else delete s.ang; }); drift(); note(`המבט "${s.name}" עבר לזווית "${a.name}"`); }
 // A new angle in the list, from what is seen now. Called inside a change.
@@ -143,6 +149,37 @@ function addAngle() { const s = scheme(); change(() => { s.ang = newAngle(R.camD
 function keepAngle() { const s = scheme(), a = angleIn(s), k = usersOf(a), c = angle(R.camData); change(() => { if (a.id) S.angles.find(q => q.id === a.id).cam = c; else S.cam = c; }); drift(); note(`הזווית "${a.name}" עודכנה` + (k > 1 ? ` בכל ${k} המבטים שמשתמשים בה` : ''), false, ['ביטול', () => undo()]); }
 function dropAngle(a) { const k = usersOf(a); change(() => { S.angles = S.angles.filter(q => q.id !== a.id); for (const s of S.schemes) if (s.ang === a.id) delete s.ang; }); drift(); note(`הזווית "${a.name}" נמחקה` + (k ? `. ${k > 1 ? k + ' מבטים חזרו' : 'מבט אחד חזר'} ל"${angles()[0].name}"` : ''), false, ['ביטול', () => undo()]); }
 function backToAngle() { aimed = null; if (aim()) { R.buildBase(S); R.buildMarks(S); } drift(); overlay(); }
+// ---------- styles: a list with names (S.styles), which views point at (scheme.look). What is changed in the panel belongs to this view (scheme.st)
+// until the style is updated from it. S.style is a working copy of the style of the open view, for all that draws.
+let worn = {};
+function wear() {
+  const now = JSON.stringify(S.style), was = worn.S === S && S.schemes.find(s => s.id === worn.id), s = scheme();
+  if (was && now !== worn.json) { if (now === JSON.stringify(styleIn(S, was).style)) delete was.st; else was.st = clone(S.style); } // changed since: by the panel
+  const to = JSON.stringify(styleOf(S, s)); if (to !== JSON.stringify(S.style)) { for (const k in S.style) delete S.style[k]; Object.assign(S.style, JSON.parse(to)); }
+  S.look = styleIn(S, s).id; worn = { S, id: s.id, json: JSON.stringify(S.style) }; styleBar();
+}
+const wearers = a => S.schemes.filter(s => styleIn(S, s).id === a.id).length;
+function styleBar() {
+  const b = $('#look-view'); if (!b) return; const s = scheme(), n = styleIn(S, s).name, on = !!s.st; b.textContent = n; b.title = on ? `ביטול השינויים וחזרה ל"${n}"` : `הסגנון של המבט: "${n}"`; b.setAttribute('aria-label', `סגנון: ${n}. ${on ? 'חזרה לסגנון השמור' : 'כמו שנשמר'}`);
+  const v = $('#look-save'); v.hidden = !on; v.dataset.tip = `עדכון "${n}"`; v.setAttribute('aria-label', v.dataset.tip); $('#look-tip').textContent = on ? 'השינויים חלים רק על המבט הזה. אייקון השמירה מעדכן את הסגנון בכל המבטים שלו.' : 'שינוי כאן חל על המבט הזה, עד שמעדכנים את הסגנון.';
+}
+function styleMenu(naming) {
+  const s = scheme(), now = styleIn(S, s); nameMenu({ at: '#look-more', all: 'סגנונות', one: 'הסגנון', list: S.styles, now: now.id, uses: wearers, use: useStyle, canDrop: () => S.styles.length > 1, drop: dropStyle,
+    rename: (a, t) => { change(() => { S.styles.find(q => q.id === a.id).name = t; }, 'view'); styleBar(); },
+    acts: [['הוספת סגנון חדש', addStyle], ...(s.st ? [[`עדכון "${now.name}" לפי המבט`, keepStyle]] : []), ...(S.schemes.length > 1 ? [['שימוש בסגנון הזה בכל המבטים', sameStyle]] : [])] }, typeof naming === 'string' ? naming : undefined);
+}
+const back = ['ביטול', () => undo()];
+function useStyle(a) { const s = scheme(); if (a.id === styleIn(S, s).id) return backToStyle(); const lost = s.st; change(() => { s.look = a.id; delete s.st; dressed(); }); panel(); note(`המבט "${s.name}" עבר לסגנון "${a.name}"` + (lost ? '. השינויים שלא נשמרו הוסרו' : ''), false, back); }
+function backToStyle() { const s = scheme(); if (!s.st) return; change(() => { delete s.st; dressed(); }); panel(); note(`השינויים הוסרו, והמבט חזר לסגנון "${styleIn(S, s).name}"`, false, back); }
+// The working copy follows what the view was given, and is not taken for a change of the panel. Called inside a change.
+const dressed = () => { worn = {}; };
+function addStyle() {
+  const s = scheme(), id = uid(); let k = S.styles.length + 1; while (S.styles.some(a => a.name === 'סגנון ' + k)) k++;
+  change(() => { S.styles.push({ id, name: 'סגנון ' + k, style: clone(S.style) }); s.look = id; delete s.st; dressed(); }, 'view'); panel(); styleMenu(id); note(`סגנון חדש נוסף, והמבט "${s.name}" משתמש בו`);
+}
+function keepStyle() { const s = scheme(), a = styleIn(S, s), k = wearers(a); change(() => { a.style = clone(S.style); delete s.st; dressed(); }, 'view'); panel(); note(`הסגנון "${a.name}" עודכן` + (k > 1 ? ` בכל ${k} המבטים שמשתמשים בו` : ''), false, back); }
+function sameStyle() { const s = scheme(), a = styleIn(S, s); change(() => { for (const q of S.schemes) { q.look = a.id; if (s.st) q.st = clone(s.st); else delete q.st; } }, 'view'); panel(); note(`כל המבטים בסגנון "${a.name}"`, false, back); }
+function dropStyle(a) { const k = wearers(a); change(() => { S.styles = S.styles.filter(q => q.id !== a.id); for (const s of S.schemes) if (s.look === a.id) s.look = S.styles[0].id; dressed(); }); panel(); note(`הסגנון "${a.name}" נמחק` + (k ? `. ${k > 1 ? k + ' מבטים עברו' : 'מבט אחד עבר'} ל"${S.styles[0].name}"` : ''), false, back); }
 function orphans() {
   const ok = new Set(); model.parts.forEach(p => { if (p.alias) p.alias.forEach(a => ok.add(a)); else p.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; ok.add(k); return k; }, ''); });
   model.faces.forEach(f => ok.add(faceKey(model.parts[f.part], f)));
@@ -155,8 +192,8 @@ const record = json => { ahead = []; past.push(json); if (past.length > 60) past
 const together = fn => { snap(); joined = true; try { fn(); } finally { joined = false; } };
 // One step back or forward. Steps that changed nothing, or only which view is shown, are passed over.
 function travel(from, to) {
-  const bare = q => JSON.stringify({ ...q, cur: 0 }), now = JSON.stringify(S), same = bare(S); let next = null; while (from.length && !next) { next = JSON.parse(from.pop()); if (bare(next) === same) next = null; }
-  if (!next) return false; to.push(now); S = next; alive(); return true;
+  const bare = q => JSON.stringify({ ...q, cur: 0, style: 0, look: 0 }), now = JSON.stringify(S), same = bare(S); let next = null; while (from.length && !next) { next = JSON.parse(from.pop()); if (bare(next) === same) next = null; }
+  if (!next) return false; to.push(now); S = next; worn = {}; wear(); alive(); return true;
 }
 // A type that is no longer there cannot stay in the hand.
 function alive() { if (!S.fillTypes.some(t => t.id === fill)) fill = S.fillTypes[0].id; if (!S.arrowTypes.some(t => t.id === arrow)) arrow = S.arrowTypes[0].id; }
@@ -167,7 +204,7 @@ function mold() {
   const key = landKey(S.land); if (key === molded) return false; molded = key; const seen = R.camData; model = withLand(raw, S.land); R.setModel(model); if (seen) R.setCamera(seen); aimed2 = null; openUnit2 = null;
   units = units.flatMap(u => (u.kind === 'group' ? [group(model, u.k)] : u.kind === 'body' ? [looseBody(model, u.part)] : [])); return true;
 }
-function after(what, live) { if (what !== 'view' && what !== 'light' && mold()) what = 'all'; if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
+function after(what, live) { wear(); if (what !== 'view' && what !== 'light' && mold()) what = 'all'; if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
 const store = () => { if (exporting) return keep(); /* the export walks through the views */ clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
 function keep() { stir(); clearTimeout(timer); timer = setTimeout(store, 250); }
 addEventListener('pagehide', () => { if (timer) store(); });
@@ -175,7 +212,7 @@ addEventListener('pagehide', () => { if (timer) store(); });
 let film = null;
 function setMode(on) { if (on === film.on || exporting) return; if (on) { setBulb(false); closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
 function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
-function all() { stir(); mold(); aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
+function all() { stir(); wear(); mold(); aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
 // ---------- layout
 function fit() {
@@ -192,7 +229,7 @@ const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 // The angle on the screen, when it is not the saved one: a new view starts from what is seen, and leaving a view does not lose it in silence.
 const turned = () => (drifted() ? { ang: newAngle(R.camData) } : {}); // inside a change
 function leave(fn) { const s = scheme(), c = drifted() && angle(R.camData); fn(); if (c && s !== scheme() && S.schemes.includes(s)) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה.`, false, ['שמירה כזווית חדשה', () => { change(() => { s.ang = newAngle(c); }); note(`הזווית "${angleIn(s).name}" נוספה למבט "${s.name}"`); }]); }
-const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
+const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], look: styleIn(S, scheme()).id, ...(scheme().st ? { st: clone(scheme().st) } : {}), ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
 const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { i.seed = i.seed || i.id; i.id = uid(); }); Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 const cards = new Map(); // the button of each view, kept, so that a second click finds the same one
 function tabs() {
@@ -232,14 +269,14 @@ function smallRenderer() {
   const r = new Renderer(el('canvas')), pickOwn = r.setPick; r.sun.shadow.mapSize.set(2048, 2048); r.face = () => false; // the large picture turns the trees and people
   r.setPick = function () { if (this.m !== R.m || !R.pick) return pickOwn.call(this); this.shape = (this.shape || 0) + 1; this.pick = R.pick; this.diag = R.diag; }; return r;
 }
-const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.noLand, angleOf(s), page, S.style, S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
+const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.noLand, angleOf(s), page, styleOf(S, s), S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
 function miniature(now) {
   if (!asked || mini === false || document.hidden || R.n < R.max || going || draft || pressed || now - Math.max(due, busyAt) < pause) return;
   try {
     if (!job) {
       const want = [scheme(), ...S.schemes.filter(s => s !== scheme())].map(s => [s, sigOf(s)]).find(([s, g]) => { shotOf(s.id); const q = shots.get(s.id); return q.sig !== g || q.model !== model; }); if (!want) { asked = false; return; }
       const [s, sig] = want, t = performance.now(); mini = mini || smallRenderer(); if (mini.m0 !== model) mini.setModel(model); const w = 256, h = Math.max(132, Math.round(w * page.h / page.w)); if (mini.W !== w || mini.H !== h) mini.resize(w, h, 1);
-      const st = { ...S, cur: 0, schemes: [clone(s)] }; mini.max = Math.min(12, R.samples); mini.setCamera({ ...angle(angleOf(s)), ...page }); mini.buildBase(st); mini.buildMarks(st); job = { s, sig, model }; pause = Math.max(900, Math.min(6000, (performance.now() - t) * 5)); return;
+      const st = { ...S, cur: 0, schemes: [clone(s)], style: styleOf(S, s) }; mini.max = Math.min(12, R.samples); mini.setCamera({ ...angle(angleOf(s)), ...page }); mini.buildBase(st); mini.buildMarks(st); job = { s, sig, model }; pause = Math.max(900, Math.min(6000, (performance.now() - t) * 5)); return;
     }
     if (!mini.ready()) return; if (mini.n < mini.max) { mini.step(true); mini.sent(); return; }
     mini.present(); const q = shots.get(job.s.id); if (q) { const x = q.c.getContext('2d'), v = mini.cv; x.drawImage(v, 0, (v.height - 132) / 2, 256, 132, 0, 0, 256, 132); q.sig = job.sig; q.model = job.model; } job = null;
@@ -522,7 +559,7 @@ function fillTypes(cur, pick) {
 }
 const sec = (t, ...k) => ({ t, k });
 // ---------- the panel has three fixed parts. What is picked or drawn is always under the first.
-const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const DISK = $('#cam-save').innerHTML, CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const PARTS = { edit: 'עריכה', layers: 'שכבות', style: 'סגנון' }; let part = 'edit';
 const reveal = () => { part = 'edit'; };
 const partBar = () => el('div', { id: 'parts', className: 'seg', role: 'tablist' }, ...Object.entries(PARTS).map(([k, n]) => el('button', { textContent: n, role: 'tab', 'data-tab': k, 'aria-selected': k === part, 'aria-pressed': k === part, onclick: () => { part = k; panel(); $('#panel').scrollTop = 0; $(`[data-tab=${k}]`).focus({ preventScroll: true }); } })));
@@ -563,7 +600,7 @@ function panel() {
   else if (!have.paint) have.item = sec('לא נבחר דבר', el('p', { className: 'dim', textContent: 'לוחצים על בניין, משטח או אלמנט בתמונה כדי לשנות אותו, או בוחרים כלי מהסרגל.' }), ...(clip ? [el('button', { textContent: `הדבקת "${countOf(clip.its)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []),
     ...[['h', 'הצגת המוסתרים', 'כל מה שהוסתר בצביעה של המבט הזה'], ['x', 'ביטול השקיפות', 'כל מה שנעשה שקוף במבט הזה חוזר להיות כמו במודל']].filter(([m]) => Object.values(sc.paint).some(q => q.m === m)).map(([m, textContent, title]) => el('button', { className: 'ghost', textContent, title, onclick: () => { change(() => bring(sc, m), 'base'); panel(); } })));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
-  if (part === 'style') have.style = (sec('סגנון', el('p', { className: 'dim', textContent: 'משותף לכל המבטים.' }), seg(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v.name])), st.preset, v => { change(() => { Object.assign(st, STYLES[v], { preset: v }); }); panel(); }),
+  if (part === 'style') have.style = (sec('סגנון', el('div', { id: 'look', role: 'group', 'aria-label': 'הסגנון של המבט' }, el('button', { id: 'look-view', onclick: backToStyle }), el('button', { id: 'look-save', innerHTML: DISK, hidden: true, onclick: keepStyle }), el('button', { id: 'look-more', innerHTML: CHEVRON, title: 'כל הסגנונות', 'aria-label': 'כל הסגנונות: בחירה, הוספה, שינוי שם ומחיקה', 'aria-haspopup': 'dialog', onclick: () => ($('#menu') ? closeMenu() : styleMenu()) })), el('p', { id: 'look-tip', className: 'dim' }),
     ...[['כיוון הצל', 'az', 0, 360, 1], ['גובה השמש', 'el', 15, 80, 1], ['עוצמת צל', 'shadow', 0, 1, .02], ['רכות צל', 'blur', 0, 1, .02], ['הצללה בין נפחים', 'ao', 0, 1, .02], ['הצללה על הפאות', 'face', 0, 1, .02], ['טווח ההצללה', 'reach', 2, 24, .5], ['חום האור', 'warm', 0, 1, .02]].map(q => s(...q, 'light')),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {
@@ -576,7 +613,7 @@ function panel() {
       check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => { change(() => { st.legend = v; }, 'marks'); panel(); }), ...(st.legend ? [check('שם המבט במקרא', st.legendTitle, v => change(() => { st.legendTitle = v; }, 'marks'))] : []))] : []),
   ));
   const now = part + '|' + (part === 'edit' ? [tool, ...list.map(q => q.id), ...units.map(u => u.k)].join() : ''), top = now === panelFor ? $('#panel').scrollTop : 0; panelFor = now;
-  $('#panel').replaceChildren(partBar(), ...(bulb ? [bulbPanel()] : []), ...{ edit: ['item', 'paint'], layers: ['views'], style: ['style'] }[part].filter(k => have[k]).map(k => partView(k, have[k]))); $('#panel').scrollTop = top;
+  $('#panel').replaceChildren(partBar(), ...(bulb ? [bulbPanel()] : []), ...{ edit: ['item', 'paint'], layers: ['views'], style: ['style'] }[part].filter(k => have[k]).map(k => partView(k, have[k]))); $('#panel').scrollTop = top; styleBar();
 }
 let panelFor = '', alone = true; // `panelFor`: what the panel was last about. `alone`: false while the options are for several elements
 const standOpts = (o, set, turn) => !alone ? [] : [seg({ lie: 'על המשטח', stand: 'מול הצופה' }, o.stand ? 'stand' : 'lie', v => { if ((v === 'stand') !== !!o.stand) set(() => { o.stand = v === 'stand'; if (o.id) turn(); delete o.z; }); }), ...(o.stand ? [check('קו שמחבר לקרקע', o.stem !== false, v => set(() => { o.stem = v; }))] : [])];
@@ -766,7 +803,7 @@ function rightButton(o) {
   o.addEventListener('pointerup', e => { if (!press || e.button !== 2) return; press.down = false; if (press.asked && !press.moved) openMenu(e); });
   o.addEventListener('pointercancel', () => { press = null; });
   o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
-  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more')) closeMenu(); }, true); addEventListener('wheel', e => { if (!e.target.closest('.angles')) closeMenu(); }, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
+  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more, #look-more')) closeMenu(); }, true); addEventListener('wheel', e => { if (!e.target.closest('.angles')) closeMenu(); }, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
 }
 const CLIP = {
   copy: ['העתקה', 'Ctrl+C', '<rect x="8.500" y="8.500" width="11" height="11.500" rx="1.500"/><path d="M15.500 8.500V5.500A1.500 1.500 0 0 0 14 4H6a1.500 1.500 0 0 0-1.500 1.500V14A1.500 1.500 0 0 0 6 15.500h2.500"/>', () => { copy(); panel(); }],
@@ -1074,7 +1111,7 @@ async function exportPng(multi) {
     const ok = su ? await new Promise(r => { exportGo = r; call('export_begin', scheme().name, multi); }) : true; if (!ok) return note('הייצוא בוטל');
     h = hold('מתחיל…'); const n = multi ? S.schemes.length : 1;
     for (let i = 0; i < S.schemes.length; i++) {
-      if (!multi && i !== was) continue; S.cur = i; h.say(`מייצא: ${scheme().name}${n > 1 ? ` (${i + 1} מתוך ${n})` : ''}`); await frame(); if (multi) look(angleOf(scheme())); R.buildBase(S); R.buildMarks(S);
+      if (!multi && i !== was) continue; S.cur = i; h.say(`מייצא: ${scheme().name}${n > 1 ? ` (${i + 1} מתוך ${n})` : ''}`); await frame(); wear(); if (multi) look(angleOf(scheme())); R.buildBase(S); R.buildMarks(S);
       const png = await render(W, h.stopped); if (!png) { if (exporting) note(sent.length ? `הייצוא נעצר. ${sent.length === 1 ? 'תמונה אחת כבר נשמרה' : `${sent.length} תמונות כבר נשמרו`}` : 'הייצוא בוטל'); return sent; } const name = `${String(i + 1).padStart(2, '0')} ${scheme().name}`; sent.push(png);
       if (su) { await ask('export_file', name); for (let k = 0; k < png.length; k += 1e6) await ask('export_chunk', png.slice(k, k + 1e6)); await ask('export_write'); }
     }

@@ -76,7 +76,7 @@ function startState() {
 function load() {
   let q; try { q = JSON.parse(localStorage.getItem(KEY)); } catch (e) { q = null; }
   if (!q || !q.state) return startState();
-  const st = q.state.style, now = STYLES[st.preset] || {}; for (const k in now) if (st[k] === (q.preset || {})[k]) st[k] = now[k];
+  const old = q.presets || { [q.state.style.preset]: q.preset }; for (const st of [q.state.style, ...(q.state.styles || []).map(a => a.style), ...q.state.schemes.map(s => s.st).filter(Boolean)]) { const now = STYLES[st.preset] || {}; for (const k in now) if (st[k] === (old[st.preset] || {})[k]) st[k] = now[k]; }
   // So do the colours of the example itself, where they are still the first ones.
   const road = (q.state.fillTypes || []).find(t => t.id === 'road'); if (road && road.color === '#6b6967') { road.color = '#c4bfb7'; for (const s of q.state.schemes) for (const i of s.items) if (/^d\d+$/.test(i.id)) { if (i.kind === 'text' && i.color === '#ffffff') i.color = '#4a4642'; if (i.what === 'tree' && i.color === '#5f8f86') i.color = '#8fa58a'; } }
   return q.state;
@@ -96,7 +96,7 @@ window.sketchup = {
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
   open_model() { AXO.debug.note('בתוסף הכפתור פותח בסקצ\'אפ בחירת קובץ SKP. בהדמיה יש רק את העיר לדוגמה'); },
   refresh_view() { send('camera', camera()); },
-  save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, preset: STYLES[current.style.preset] })); } catch (e) { /* private window */ } },
+  save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, presets: STYLES })); } catch (e) { /* private window */ } },
   export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; setTimeout(() => AXO.exportReady(true), 0); },
   export_file(name, o) { shots.push([name, '']); setTimeout(o.onCompleted, 0); },
   export_chunk(s, o) { shots[shots.length - 1][1] += s; setTimeout(o.onCompleted, 0); },

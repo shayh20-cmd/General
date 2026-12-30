@@ -223,7 +223,7 @@ module AxoDiagrams
       @model.start_operation('Axo Diagrams', true, false, true)
       @model.set_attribute(DICT, 'state', json)
       @model.commit_operation
-      office = JSON.generate(state.select { |k, _| %w[v arrowTypes fillTypes style].include?(k) })
+      office = JSON.generate(state.select { |k, _| %w[v arrowTypes fillTypes style styles look].include?(k) })
       Sketchup.write_default(DICT, 'office', [office].pack('m0'))
     end
 
