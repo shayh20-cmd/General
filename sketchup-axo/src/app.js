@@ -240,7 +240,7 @@ addEventListener('pagehide', () => { if (timer) store(); });
 let film = null;
 const floor = {}; // how far back and forth the film may go: what was done in the still pictures is undone there
 function setMode(on) { if (on === film.on || exporting) return; if (on) { setBulb(false); closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); Object.assign(floor, { past: past[past.length - 1], ahead: ahead[ahead.length - 1] }); const s = scheme(), c = drifted() && angle(R.camData);
-    film.enter(() => { if (c) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה, ולכן בסרטון מופיעה הזווית השמורה.`, false, ['שמירה כזווית חדשה', () => { if (S.schemes.includes(s)) change(() => { s.ang = newAngle(c); }); }]); }); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · גוררים שלב כדי לשנות סדר · רווח: ניגון'; }
+    film.enter(() => { if (c) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה, ולכן בסרטון מופיעה הזווית השמורה.`, false, ['שמירה כזווית חדשה', () => { if (S.schemes.includes(s)) change(() => { s.ang = newAngle(c); }); }]); }); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'לוחצים על בניין בתמונה או על שכבה בציר הזמן ובוחרים אפקט · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · גוררים שלב כדי לשנות סדר · רווח: ניגון'; }
 function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); const l = redo ? ahead : past; if (l.length && l[l.length - 1] === (redo ? floor.ahead : floor.past)) return note(redo ? 'אין מה לבצע שוב בסרטון' : 'אין עוד מה לבטל בסרטון. שינויים שנעשו בסטילס מבטלים שם.'); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(false, true); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { stir(); wear(); mold(); aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
@@ -1125,7 +1125,12 @@ function legendAlone(W, H) {
   const rows = legendRows(); if (!rows.length) return null; rows.bare = true; const c = el('canvas', { width: W, height: H }), [x, y, w, h] = drawLegend(c.getContext('2d'), W, H, rows).map(Math.round), o = el('canvas', { width: w, height: h }), g = o.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.drawImage(c, -x, -y); return o.toDataURL('image/png').split(',')[1];
 }
-function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, rows); }
+// In the film: the legend of one view gives way to that of the next, `p` of the way.
+function fadeLegend(x, w, h, [a, b, p]) {
+  const A = legendRows(a), B = legendRows(b), id = l => JSON.stringify([l.title, l.map(r => r.t.id)]); if (p >= 1 || id(A) === id(B)) return drawLegend(x, w, h, B);
+  x.save(); x.globalAlpha = 1 - p; drawLegend(x, w, h, A); x.globalAlpha = p; if (p > 0) drawLegend(x, w, h, B); x.restore();
+}
+function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, rows); return c; }
 
 // ---------- export
 let exportGo = null;
@@ -1239,7 +1244,7 @@ function start() {
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
   const out = on => { if (on) $('#keys-row').hidden = !S || !keysIn(true); $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
   $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();
-  film = createVideo({ eye: EYE,  drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: s => ({ ...angle(angleOf(s)), ...page }) });
+  film = createVideo({ eye: EYE,  drawLegend: fadeLegend, itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => { const c = legend([]); if (c) fadeLegend(c.getContext('2d'), c.width, c.height, q); }, angle: s => ({ ...angle(angleOf(s)), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) { draw(now); miniature(now); }

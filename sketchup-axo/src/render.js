@@ -552,11 +552,11 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
 
   aim(x, y) { this.ray.setFromCamera(new T.Vector2(x / this.W * 2 - 1, 1 - y / this.H * 2), this.cam); return this.ray; }
-  hit(x, y, through) {
+  hit(x, y, through, gone) { // `gone(part)`: not on the screen at this moment of the film
     if (!this.pick) return null;
     for (const h of this.aim(x, y).intersectObject(this.pick)) {
       const tri = Math.floor(this.pick.geometry.index.getX(h.faceIndex * 3) / 3), face = this.m.triFace[tri];
-      const mode = this.info[face].mode; if (mode === 'h' || (through && mode === 'x')) continue;
+      const mode = this.info[face].mode; if (mode === 'h' || (through && mode === 'x') || (gone && gone(this.m.faces[face].part))) continue;
       return { point: h.point, face, part: this.m.faces[face].part, tri };
     }
     return null;

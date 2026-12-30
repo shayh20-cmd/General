@@ -20,8 +20,8 @@ const spring = x => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.cos(x * 14) * M
 const floors = (x, h) => { x = clamp(x); const n = Math.min(14, Math.max(2, Math.round(h / 3))), i = Math.floor(x * n); return x >= 1 ? 1 : (i + ease((x * n - i) * 1.5)) / n; };
 export const TRACKS = { out: ['מה שיורד', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1], turn: ['תנועת מצלמה', 1] };
 // Not in the row of things that happen one after the other: about during the whole step, or added to it.
-export const APART = { man: [0, 1], car: [0, 1], waves: [0, 1], focus: [.1, .8], explode: [.1, .8], sun: [.05, .9], cam: [0, 1], turn: [0, .3] };
-const EXTRA = ['line', 'focus', 'explode', 'waves', 'sun', 'cam'];
+export const APART = { man: [0, 1], car: [0, 1], waves: [0, 1], focus: [.1, .8], explode: [.1, .8], sun: [.05, .9], cam: [0, .85], turn: [0, .3] };
+export const EXTRA = ['line', 'focus', 'explode', 'waves', 'sun', 'cam'];
 const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: { tree: 'plant', car: 'car' }[it.what] || 'man' })[it.kind] || 'sign';
 
 // Row 0: height in the view before = x * y + y0; bottom and top of the group. Row 1: comes 1 / goes -1 / stays 0, how far it is, own bottom, part of the project.
@@ -73,9 +73,11 @@ void main(){vec2 d=gl_FragCoord.xy-mid;float a=fract(atan(-d.x,-d.y)/6.28318+1.)
   if(hi-lo<.5)discard;gl_FragColor=vec4(color,how>4.5||how>2.5&&how<3.5?min(1.,t):1.);}`;
 
 // The outermost groups that lie wholly inside a set of parts: each moves as one.
-function groupsOf(model, set) {
+// `alone`: groups that were taken out of the one they are in, to move by themselves.
+function groupsOf(model, set, alone = []) {
   const t = tree(model), out = new Map(), solid = i => model.parts[i].y1 >= model.parts[i].y0;
   for (const i of set) { const P = model.parts[i], ks = P.alias ? [P.key] : chain(P), k = ks.find(q => t.get(q).parts.every(j => set.has(j) || !solid(j))) || ks[ks.length - 1]; if (!out.has(k)) out.set(k, []); out.get(k).push(i); }
+  for (const k of [...alone].sort((a, b) => b.length - a.length)) { if (out.has(k)) continue; const mine = []; for (const [q, l] of out) { if (!k.startsWith(q + '/')) continue; const own = l.filter(i => !model.parts[i].alias && (model.parts[i].key === k || model.parts[i].key.startsWith(k + '/'))); if (!own.length) continue; mine.push(...own); const rest = l.filter(i => !own.includes(i)); if (rest.length) out.set(q, rest); else out.delete(q); } if (mine.length) out.set(k, mine); }
   return [...out].map(([k, l]) => ({ k, l }));
 }
 const plain = ({ id, z, seed, ...it }) => JSON.stringify(it);
@@ -107,9 +109,12 @@ export function between(a, b, p) {
 }
 const point = (R, c) => { if (R.camData !== c) R.setCamera(c); };
 
+// Volumes that are to be built in a step after n, chosen in the picture (vid.rise): till then they are not there.
+const later = (state, m, n) => new Set(state.schemes.slice(n + 1).flatMap(s => ((s.vid || {}).rise || []).flatMap(k => partsOf(m, k))));
+
 export function prepare(R, state, n, subj, cams) {
   point(R, cams[n]); const rows0 = rowsOf(state), turning = n > 0 && JSON.stringify(cams[n]) !== JSON.stringify(cams[n - 1]);
-  const B = state.schemes[n], m0 = R.m0, st = state.style, opts = { arrow: true, color: '#d2232a', line: true, order: 'seq', ...state.video }, was = R.bag();
+  const B = state.schemes[n], m0 = R.m0, st = state.style, opts = { arrow: false, color: '#d2232a', line: true, order: 'seq', ...state.video }, alone = (B.vid || {}).alone || [], was = R.bag();
   let A = state.schemes[n - 1], itemsA, first = !n; const itemsB = shownIn(B, rows0);
   if (first) { // before the first view: the surroundings alone
     A = { ...B, paint: Object.fromEntries(Object.entries(B.paint).map(([k, q]) => [k, painted(state, q.t) ? { ...q, t: undefined } : q])) }; const always = common(state); itemsA = itemsB.filter(i => always(plain(i)));
@@ -118,6 +123,7 @@ export function prepare(R, state, n, subj, cams) {
   try {
     const usedA = new Set(), usedB = new Set(), a0 = R.faceInfo(state, A, usedA), b0 = R.faceInfo(state, B, usedB), N = m0.parts.length;
     if (first) m0.faces.forEach((f, i) => { if (subj.has(f.part)) a0[i] = { ...a0[i], mode: 'h' }; });
+    const notYet = later(state, m0, n - 1), stillNot = clip.later = later(state, m0, n); if (notYet.size) m0.faces.forEach((f, i) => { if (notYet.has(f.part)) a0[i] = { ...a0[i], mode: 'h' }; if (stillNot.has(f.part)) b0[i] = { ...b0[i], mode: 'h' }; });
     const visA = new Uint8Array(N), visB = new Uint8Array(N), mode = new Int8Array(N); m0.faces.forEach((f, i) => { if (a0[i].mode !== 'h') visA[f.part] = 1; if (b0[i].mode !== 'h') visB[f.part] = 1; });
     const comes = new Set(), goes = new Set(), grows = new Set();
     m0.parts.forEach((P, i) => {
@@ -138,7 +144,7 @@ export function prepare(R, state, n, subj, cams) {
     const box = new Map(); const boxOf = i => box.get(i), want = new Set([...comes, ...grows, ...goes, ...changed]);
     for (let t = 0; t < m.tris; t++) { const p = m.faces[m.triFace[t]].part; if (!want.has(p)) continue; let q = box.get(p); if (!q) box.set(p, q = [Infinity, -Infinity, Infinity, -Infinity]); for (let v = t * 9; v < t * 9 + 9; v += 3) { q[0] = Math.min(q[0], m.pos[v]); q[1] = Math.max(q[1], m.pos[v]); q[2] = Math.min(q[2], m.pos[v + 2]); q[3] = Math.max(q[3], m.pos[v + 2]); } }
     const across = g => { const q = boxOf(g.top); return q ? (q[0] + q[1]) / 2 * right.x + (q[2] + q[3]) / 2 * right.z : 0; }, line = l => { l.forEach(g => { g.x = across(g); }); l.sort((p, q) => (Math.abs(p.a - q.a) > .5 ? p.a - q.a : p.x - q.x)); l.forEach((g, i) => { g.turn = l.length > 1 ? i / (l.length - 1) : 0; }); return l; };
-    const rising = line(groupsOf(m0, comes).map(place)), sizing = line(groupsOf(m0, grows).map(place)), sinking = groupsOf(m0, goes).map(place), filling = line(groupsOf(m0, changed).map(place)), gap = l => (opts.order === 'all' || l.length < 2 ? 0 : .75 * (1 - 1 / l.length));
+    const rising = line(groupsOf(m0, comes, alone).map(place)), sizing = line(groupsOf(m0, grows, alone).map(place)), sinking = groupsOf(m0, goes).map(place), filling = line(groupsOf(m0, changed, alone).map(place)), gap = l => (opts.order === 'all' || l.length < 2 ? 0 : .75 * (1 - 1 / l.length));
     const rows = Math.max(1, Math.ceil(N * ROWS / WIDE)), D = new Float32Array(WIDE * rows * 4), data = new T.DataTexture(D, WIDE, rows, T.RGBAFormat, T.FloatType), put = (i, r, ...v) => D.set(v, (i * ROWS + r) * 4), span = m.parts.map(P => [P.y0, P.y1]);
     const fill = new Map(); filling.forEach(g => { g.side = [Infinity, -Infinity]; g.l.forEach(i => fill.set(i, g)); }); m0.faces.forEach((f, i) => { if (faces[i]) { const n = fill.get(f.part).side; n[0] = Math.min(n[0], low[i]); n[1] = Math.max(n[1], high[i]); } });
     m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); });
@@ -228,7 +234,7 @@ export function prepare(R, state, n, subj, cams) {
     let from = null; if (turning) { point(R, cams[n - 1]); from = centerOf(R, m, subj); point(R, cams[n]); }
     clip.before = () => clip.rings.forEach(q => q.draw()); R.info = b0;
     for (const g of [clip.base, R.marks]) g.traverse(o => { const m = o.material; if (m && m.transparent && m.side === T.DoubleSide) m.forceSinglePass = true; });
-    R.reset(); Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, before: clip.before, onStep: clip.onStep, open: clip.open, idle: clip.idle, subj, edge: st.edge, m, center: centerOf(R, m, subj), from, cams: turning ? [cams[n - 1], cams[n]] : [cams[n]] }); syncRings(R, state, n, clip); return clip;
+    R.reset(); Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, before: clip.before, onStep: clip.onStep, open: clip.open, later: clip.later, idle: clip.idle, subj, edge: st.edge, m, center: centerOf(R, m, subj), from, cams: turning ? [cams[n - 1], cams[n]] : [cams[n]] }); syncRings(R, state, n, clip); return clip;
   } finally { R.mount(was); }
 }
 
@@ -354,7 +360,7 @@ function leaving(state, step, a, f) {
 // Where each part of a step begins and how long it takes, as shares of the step.
 export function timing(clip, vid = {}) {
   const has = clip.has.filter(k => !APART[k] && !(k === 'arrow' && clip.idle)), w = has.map(k => TRACKS[k][1]), out = {}; let t = 0; has.forEach((k, i) => { out[k] = [t, w[i]]; t += w[i] * (k === 'line' ? 1 : k === 'vol' || k === 'size' ? 1.1 : .72); }); // volumes stand before their colour comes
-  const last = has[has.length - 1], end = last ? out[last][0] + out[last][1] : 1; const cut = (vid.trans && vid.trans.k !== 'none') || (vid.fx || {}).turn === 'cut', go = (vid.t || {}).turn || APART.turn, s0 = clip.has.includes('turn') && !cut ? Math.min(.5, go[0] + go[1] + .02) : .03; for (const k in out) out[k] = [s0 + out[k][0] / end * (.88 - s0), out[k][1] / end * (.88 - s0)]; // the camera arrives first
+  const last = has[has.length - 1], end = last ? out[last][0] + out[last][1] : 1; const cut = (vid.trans && vid.trans.k !== 'none') || (vid.fx || {}).turn === 'cut', go = (vid.t || {}).turn || APART.turn, stop = 1 - Math.max(.12, Math.min(.35, .9 / (vid.dur || 4))), s0 = clip.has.includes('turn') && !cut ? Math.min(.5, go[0] + go[1] + .02) : .03; for (const k in out) out[k] = [s0 + out[k][0] / end * (stop - s0), out[k][1] / end * (stop - s0)]; // the camera arrives first; at the end the picture rests for almost a second
   for (const k of clip.has) if (!out[k]) out[k] = [...(APART[k] || [0, 1])];
   for (const k in vid.t || {}) if (out[k]) out[k] = vid.t[k]; return out;
 }
