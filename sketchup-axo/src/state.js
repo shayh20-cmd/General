@@ -32,6 +32,7 @@ export const defaults = () => ({
   style: { az: null, materials: false, edgeTone: true, legendTitle: true, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
   schemes: [{ id: uid(), name: 'מצב קיים', paint: {}, items: [] }],
   icons: [], // pictures the user added: { id, name, src, tint }
+  angles: [], // angles to look from: { id, name, cam }; a view points at one by `ang`
   cur: 0,
 });
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v), KINDS = ['arrow', 'area', 'shape', 'text', 'pin', 'scatter'];
@@ -50,12 +51,18 @@ export function restore(json, office) {
       if (!d.fillTypes.some(t => t.id === 'road')) d.fillTypes.push(ROAD);
     }
   }
-  if (s && s.cam && Array.isArray(s.cam.eye)) d.cam = s.cam; // the shared angle, once it was set
+  if (s && s.cam && Array.isArray(s.cam.eye)) d.cam = s.cam; // the main angle, once it was set
+  if (s && typeof s.camName === 'string' && s.camName) d.camName = s.camName;
+  if (s && Array.isArray(s.angles)) d.angles = s.angles.filter(a => isObject(a) && a.id && isObject(a.cam) && Array.isArray(a.cam.eye)).map(a => ({ ...a, name: String(a.name || 'זווית') }));
   if (s && s.cut && typeof s.cut === 'object') d.cut = s.cut; // lines removed by the clean-up tool, by group
   if (s && isObject(s.land)) { const l = Object.entries(s.land).filter(([, v]) => isObject(v) && v.step > 0); if (l.length) d.land = Object.fromEntries(l); } // groups that are topography
   if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
   const views = s && Array.isArray(s.schemes) ? s.schemes.filter(isObject) : []; // a damaged file loses what is damaged in it, not the whole drawing
   if (views.length) { d.schemes = views.map(q => ({ ...q, id: q.id || uid(), name: String(q.name || 'מבט'), paint: isObject(q.paint) ? Object.fromEntries(Object.entries(q.paint).filter(([, v]) => isObject(v))) : {}, items: Array.isArray(q.items) ? q.items.filter(sound) : [] })); d.cur = Math.max(0, Math.min(Math.floor(+s.cur) || 0, views.length - 1)); }
+  for (const q of d.schemes) if (q.cam) { // before 0.35 a view kept its angle itself: it becomes one of the list, named after the view
+    if (Array.isArray(q.cam.eye)) { const k = JSON.stringify(q.cam); let a = d.angles.find(t => JSON.stringify(t.cam) === k); if (!a) d.angles.push(a = { id: uid(), name: q.name, cam: q.cam }); q.ang = a.id; }
+    delete q.cam;
+  }
   return d;
 }

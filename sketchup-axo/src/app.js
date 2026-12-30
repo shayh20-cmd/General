@@ -97,32 +97,51 @@ function setView(c) {
   drift();
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('הזווית עודכנה');
 }
-// ---------- angles: a view either has its own (scheme.cam) or takes the shared one: S.cam once it was set, till then the angle the model opened in.
-// Turning the picture changes neither; it is kept only by saving.
+// ---------- angles: a list with names (S.angles), which views point at (scheme.ang). A view that points at none takes the main one:
+// S.cam once it was set, till then the angle the model opened in.
+// Turning the picture changes none of them; it is kept only by updating one or adding one.
 let free, page, aimed = null;
 const angle = c => ({ eye: c.eye, target: c.target, up: c.up, persp: !!c.persp, ...(c.persp ? { fov: c.fov } : { height: c.height }) });
 const sameAngle = (a, b) => { const f = c => [...c.eye, ...c.target, ...c.up, c.persp ? -c.fov : c.height]; const p = f(a), q = f(b); return !!a.persp === !!b.persp && p.every((v, i) => Math.abs(v - q[i]) < 1e-3 * Math.max(1, Math.abs(v) * 1e-3)); };
-const angleOf = s => s.cam || S.cam || free, drifted = () => !!R.camData && !sameAngle(angleOf(scheme()), R.camData);
+const angles = () => [{ id: '', name: S.camName || 'זווית ראשית', cam: S.cam || free }, ...S.angles], angleIn = s => { const l = angles(); return l.find(a => a.id === s.ang) || l[0]; }, usersOf = a => S.schemes.filter(q => angleIn(q).id === a.id).length;
+const angleOf = s => angleIn(s).cam, drifted = () => !!R.camData && !sameAngle(angleOf(scheme()), R.camData);
 const look = c => R.setCamera({ ...angle(c), ...page }); // every view keeps the proportions of the page
 // Turns to the angle of the view when the view or its saved angle changed; otherwise the picture stays as the user turned it.
 function aim() {
-  const s = scheme(), key = s.id + JSON.stringify(s.cam || S.cam || 0); if (key === aimed) return false; aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
+  const s = scheme(), a = angleIn(s), key = s.id + JSON.stringify(a.id ? a.cam : S.cam || 0); if (key === aimed) { drift(); return false; } aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
 function drift() { const on = drifted(); $('#persp').setAttribute('aria-pressed', !!R.camData.persp); camBar(on); }
 function camBar(on) {
-  const s = scheme(), n = s.name || 'ללא שם', b = $('#cam-view'); b.lastElementChild.textContent = n; b.title = on ? 'חזרה לזווית השמורה' : 'זו הזווית השמורה'; b.setAttribute('aria-label', `${n}, חזרה לזווית השמורה`); $('#cam-save').hidden = !on;
+  const n = angleIn(scheme()).name, b = $('#cam-view'); b.children[1].textContent = n; b.setAttribute('aria-label', `זווית: ${n}. בחירה, הוספה ושינוי שם`); $('#turned').hidden = !on; $('#cam-save').textContent = `עדכון "${n}"`;
 }
-// Another angle to look from. Choosing only turns the picture; saving keeps it in this view.
-function cameraMenu() {
-  if ($('#menu')) return closeMenu(); const s = scheme(), go = (c, n) => { look(c); call('follow_view', JSON.stringify(R.camData)); R.buildBase(S); R.buildMarks(S); draft = null; drift(); overlay(); note(drifted() ? `מוצגת ${n}. "שמירת הזווית" תקבע אותה במבט "${s.name}"` : 'זו הזווית השמורה של המבט הזה'); };
-  const acts = [['הזווית המשותפת', s.cam ? '' : 'שמורה כאן', () => go(S.cam || free, 'הזווית המשותפת')], ...S.schemes.filter(q => q.cam).map(q => [q.name || 'ללא שם', q === s ? 'שמורה כאן' : '', () => go(q.cam, `הזווית של "${q.name}"`)])];
-  if (drifted()) acts.push(['שמירה כזווית המשותפת', '', () => { const c = angle(R.camData); change(() => { S.cam = c; delete s.cam; }); drift(); panel(); note('הזווית נשמרה לכל המבטים שאין להם זווית משלהם'); }]);
-  if (su && su.set_view) acts.push(['פתיחת הזווית בסקצ\'אפ', '', () => call('set_view', JSON.stringify(angle(R.camData)))]);
-  const b = $('#cam').getBoundingClientRect(); showMenu('בחירת זווית', acts, b.left, b.bottom + 4);
+// The list of angles: choosing one gives it to this view. `naming`: the angle whose name is open for writing.
+function cameraMenu(naming) {
+  closeMenu(); const s = scheme(), now = angleIn(s), m = el('div', { id: 'menu', className: 'angles', role: 'dialog', 'aria-label': 'זוויות', onkeydown: q => {
+    const l = [...m.querySelectorAll('button')], k = l.indexOf(document.activeElement); q.stopPropagation();
+    if (q.key === 'Escape' || q.key === 'Tab') { q.preventDefault(); closeMenu(); $('#cam-view').focus(); } else if (/^Arrow(Up|Down)$/.test(q.key)) { q.preventDefault(); l[(k + (q.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); }
+  } });
+  const row = a => {
+    if (a.id === naming) {
+      let done = false; const box = el('input', { type: 'text', value: a.name, dir: 'auto', maxLength: 60, 'aria-label': 'שם הזווית', onkeydown: q => { q.stopPropagation(); if (q.key === 'Enter' || q.key === 'Escape') { q.preventDefault(); if (q.key === 'Escape') done = true; closeMenu(); $('#cam-view').focus(); } }, onblur: () => box.keep() });
+      box.keep = () => { if (done) return; done = true; const t = box.value.trim(); if (!t || t === a.name) return; change(() => { if (a.id) S.angles.find(q => q.id === a.id).name = t; else S.camName = t; }, 'view'); drift(); }; return el('div', { className: 'ang' }, box);
+    }
+    const k = usersOf(a), on = a.id === now.id;
+    return el('div', { className: 'ang' }, el('button', { className: 'to', 'aria-pressed': on, title: on ? 'הזווית של המבט הזה' : 'שימוש בזווית הזו במבט', onclick: () => { closeMenu(); useAngle(a); } }, el('span', { textContent: a.name }), el('kbd', { textContent: k ? (k > 1 ? k + ' מבטים' : 'מבט אחד') : '' })),
+      el('button', { className: 'act', innerHTML: PENCIL, title: 'שינוי שם', 'aria-label': 'שינוי השם של הזווית ' + a.name, onclick: () => cameraMenu(a.id) }), a.id ? el('button', { className: 'act', innerHTML: BIN, title: 'מחיקה', 'aria-label': 'מחיקת הזווית ' + a.name, onclick: () => { closeMenu(); dropAngle(a); } }) : el('i'));
+  };
+  const act = (t, fn) => el('button', { onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }));
+  m.append(el('div', { className: 'list' }, ...angles().map(row)), el('hr'), act('הוספת זווית חדשה', addAngle)); if (drifted()) m.append(act(`עדכון "${now.name}" לפי התצוגה`, () => keepAngle())); if (su && su.set_view) m.append(act('פתיחת הזווית בסקצ\'אפ', () => call('set_view', JSON.stringify(angle(R.camData)))));
+  const b = $('#cam').getBoundingClientRect(); document.body.append(m); m.style.left = Math.max(4, Math.min(b.left, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(4, Math.min(b.bottom + 6, innerHeight - m.offsetHeight - 4)) + 'px';
+  const f = m.querySelector('input') || m.querySelector('[aria-pressed=true]'); f.focus(); if (f.select) f.select();
 }
-// Saving the shared angle in a view ties it to the shared one again.
-function keepAngle(s, c) { change(() => { if (sameAngle(c, S.cam || free)) delete s.cam; else s.cam = angle(c); }); drift(); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }
+function useAngle(a) { const s = scheme(); if (a.id === angleIn(s).id) return backToAngle(); change(() => { if (a.id) s.ang = a.id; else delete s.ang; }); drift(); note(`המבט "${s.name}" עבר לזווית "${a.name}"`); }
+// A new angle in the list, from what is seen now. Called inside a change.
+function newAngle(c) { let k = S.angles.length + 2; while (angles().some(a => a.name === 'זווית ' + k)) k++; const a = { id: uid(), name: 'זווית ' + k, cam: angle(c) }; S.angles.push(a); return a.id; }
+function addAngle() { const s = scheme(); change(() => { s.ang = newAngle(R.camData); }); drift(); cameraMenu(s.ang); note(`זווית חדשה נוספה, והמבט "${s.name}" משתמש בה`); }
+// Every view that uses the angle turns with it, and the note says so.
+function keepAngle() { const s = scheme(), a = angleIn(s), k = usersOf(a), c = angle(R.camData); change(() => { if (a.id) S.angles.find(q => q.id === a.id).cam = c; else S.cam = c; }); drift(); note(`הזווית "${a.name}" עודכנה` + (k > 1 ? ` בכל ${k} המבטים שמשתמשים בה` : ''), false, ['ביטול', () => undo()]); }
+function dropAngle(a) { const k = usersOf(a); change(() => { S.angles = S.angles.filter(q => q.id !== a.id); for (const s of S.schemes) if (s.ang === a.id) delete s.ang; }); drift(); note(`הזווית "${a.name}" נמחקה` + (k ? `. ${k > 1 ? k + ' מבטים חזרו' : 'מבט אחד חזר'} ל"${angles()[0].name}"` : ''), false, ['ביטול', () => undo()]); }
 function backToAngle() { aimed = null; if (aim()) { R.buildBase(S); R.buildMarks(S); } drift(); overlay(); }
 function orphans() {
   const ok = new Set(); model.parts.forEach(p => { if (p.alias) p.alias.forEach(a => ok.add(a)); else p.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; ok.add(k); return k; }, ''); });
@@ -171,8 +190,8 @@ const note = (t, bad, act) => { // over the picture, and gone after a while. `ac
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 
 // The angle on the screen, when it is not the saved one: a new view starts from what is seen, and leaving a view does not lose it in silence.
-const turned = () => (drifted() ? { cam: angle(R.camData) } : {});
-function leave(fn) { const s = scheme(), c = turned().cam; fn(); if (c && s !== scheme() && S.schemes.includes(s)) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה.`, false, ['שמירה במבט', () => { change(() => { s.cam = c; }); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }]); }
+const turned = () => (drifted() ? { ang: newAngle(R.camData) } : {}); // inside a change
+function leave(fn) { const s = scheme(), c = drifted() && angle(R.camData); fn(); if (c && s !== scheme() && S.schemes.includes(s)) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה.`, false, ['שמירה כזווית חדשה', () => { change(() => { s.ang = newAngle(c); }); note(`הזווית "${angleIn(s).name}" נוספה למבט "${s.name}"`); }]); }
 const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
 const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { i.seed = i.seed || i.id; i.id = uid(); }); Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 const cards = new Map(); // the button of each view, kept, so that a second click finds the same one
@@ -706,7 +725,7 @@ function nudge(e) {
 }
 function cut() { if (!copy()) return false; const name = countOf(clip.its); remove(); overlay(); note(`נגזר: ${name}. ההדבקה תחזיר אותו לאותו מיקום, בכל מבט`); return true; }
 // The menu of the right button. On an element: its actions. Elsewhere: paste, when there is something to paste.
-function closeMenu() { const m = $('#menu'); if (m) m.remove(); }
+function closeMenu() { const m = $('#menu'), f = m && m.querySelector('input'); if (f) f.keep(); if (m) m.remove(); }
 function openMenu(e) {
   if (tool === 'clean' || bulb) return;
   closeMenu(); if (!S || exporting) return; if (draft) return finish(); stylus = null; popped = null;
@@ -747,7 +766,7 @@ function rightButton(o) {
   o.addEventListener('pointerup', e => { if (!press || e.button !== 2) return; press.down = false; if (press.asked && !press.moved) openMenu(e); });
   o.addEventListener('pointercancel', () => { press = null; });
   o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
-  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more')) closeMenu(); }, true); addEventListener('wheel', closeMenu, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
+  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-view')) closeMenu(); }, true); addEventListener('wheel', e => { if (!e.target.closest('.angles')) closeMenu(); }, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
 }
 const CLIP = {
   copy: ['העתקה', 'Ctrl+C', '<rect x="8.500" y="8.500" width="11" height="11.500" rx="1.500"/><path d="M15.500 8.500V5.500A1.500 1.500 0 0 0 14 4H6a1.500 1.500 0 0 0-1.500 1.500V14A1.500 1.500 0 0 0 6 15.500h2.500"/>', () => { copy(); panel(); }],
@@ -862,7 +881,8 @@ function float() {
   if (!q.length) q = [[0, 0, R.W, 40]]; const e = [Math.min(...q.map(v => v[0])), Math.min(...q.map(v => v[1])), Math.max(...q.map(v => v[2])), Math.max(...q.map(v => v[3]))], w = keys.offsetWidth, h = keys.offsetHeight, X = f.left + (e[0] + e[2]) / 2 - w / 2, lo = st.top + 6, hi = st.bottom - h - 6, x0 = st.left + 6, x1 = st.right - w - 6;
   // Above it, below it or beside it: the place with room that covers the fewest other elements. An element as large as the picture leaves only the edge.
   const spots = [[X, f.top + e[1] - h - 14], [X, f.top + e[3] + 14], [f.left + e[0] - w - 14, f.top + (e[1] + e[3]) / 2 - h / 2], [f.left + e[2] + 14, f.top + (e[1] + e[3]) / 2 - h / 2]], inX = v => Math.max(x0, Math.min(x1, v)), ok = ([x, y], i) => y >= lo && y <= hi && (i < 2 || (x >= x0 && x <= x1)), near = around(list), hides = ([x, y]) => { x = inX(x) - f.left; y -= f.top; return near.filter(r => r[0] < x + w && r[2] > x && r[1] < y + h && r[3] > y).length; }, s = tool !== 'select' ? [f.left + R.W / 2 - w / 2, st.top + 2] : spots.filter(ok).map(v => [v, hides(v)]).sort((a, b) => a[1] - b[1]).map(v => v[0])[0] || [X, lo]; // with a drawing tool in the hand it keeps away from the next click
-  const left = inX(s[0]), topY = s[1]; box.style.left = left + 'px'; box.style.top = topY + 'px'; const pop = box.querySelector('.pop'); if (pop) { const ph = pop.offsetHeight, above = topY - f.top < e[1], up2 = topY - ph - 6 > 4 && (above || topY + h + 6 + ph > innerHeight - 6); // away from what is selected, so the change is seen
+  const cam = [$('#bar'), $('#turned')].map(b => b.getBoundingClientRect()).filter(b => b.width), clear = inX(s[0]); let topY = s[1]; for (const b of cam) if (clear < b.right + 4 && clear + w > b.left && topY < b.bottom + 6 && topY + h > b.top) topY = b.bottom + 6; // never over the angle of the view
+  const left = clear; box.style.left = left + 'px'; box.style.top = topY + 'px'; const pop = box.querySelector('.pop'); if (pop) { const ph = pop.offsetHeight, above = topY - f.top < e[1], up2 = topY - ph - 6 > 4 && (above || topY + h + 6 + ph > innerHeight - 6); // away from what is selected, so the change is seen
     pop.style.top = up2 ? -ph - 6 + 'px' : h + 6 + 'px'; const pw = pop.offsetWidth; pop.style.left = Math.min(0, innerWidth - 6 - left - pw) + 'px'; }
 }
 // For parts of the model.
@@ -1129,7 +1149,7 @@ function start() {
   // While Shift or Ctrl is down, something is being added to the selection: the small bar lets the clicks through.
   for (const n of ['keydown', 'keyup', 'blur']) addEventListener(n, e => document.body.classList.toggle('adding', !!(e.shiftKey || e.ctrlKey || e.metaKey)), true);
   addEventListener('keyup', e => { if (e.key === 'Shift' || e.key === 'Alt') dipping(false); });
-  $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
+  $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').append(el('span', { className: 'ic', innerHTML: CHEVRON })); $('#cam-view').onclick = () => ($('#menu') ? closeMenu() : cameraMenu()); $('#cam-save').onclick = keepAngle; $('#cam-new').onclick = addAngle; $('#cam-back').onclick = backToAngle;
   $('#bulb').onclick = () => { if (S) setBulb(!bulb); };
   $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
@@ -1144,5 +1164,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { restore, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
 start();
