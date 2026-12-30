@@ -59,7 +59,7 @@ export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
     this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = OLD ? T.BasicShadowMap : T.PCFShadowMap; // comparing inside the texture unit gave no light at all in Chromium 64; the many samples soften the edges just the same
+    this.lineKinds = new Set(); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = OLD ? T.BasicShadowMap : T.PCFShadowMap; // comparing inside the texture unit gave no light at all in Chromium 64; the many samples soften the edges just the same
     this.scene = new T.Scene(); this.scene.background = WHITE.clone();
     this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
     const big = this.gl.capabilities.maxTextureSize >= 8192 ? 4096 : 2048; this.sun.shadow.mapSize.set(big, big);
@@ -262,7 +262,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // Another colour or width of the lines, another background: the same model.
   restyle(st, info) {
-    const { m, ids, edges: [a, b], ground } = this.built; if (a) { dress(a[0], m, ids[0], partInks(m, info, st), st); a[0].material.linewidth = a[2] = st.edgeW; } if (b) { dress(b[0], m, ids[1], partInks(m, info, st, true), st); b[0].material.linewidth = Math.max(.6, st.edgeW * .7); }
+    const { m, ids, edges: [a, b], ground } = this.built; if (a) { a[0].material.color.set(st.edge); dress(a[0], m, ids[0], partInks(m, info, st), st); a[0].material.linewidth = a[2] = st.edgeW; } if (b) { dress(b[0], m, ids[1], partInks(m, info, st, true), st); b[0].material.linewidth = Math.max(.6, st.edgeW * .7); }
     if (ground) { ground.userData.bg.value.set(st.ground); } this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
   }
   recolour(info, low) {
@@ -345,7 +345,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   line(g, p, color, w, kind) { // `kind`: dashed or dotted, in steps that go by the width of the line
     const q = new LineSegmentsGeometry(); q.setPositions(p);
-    const l = new LineSegments2(q, new LineMaterial({ color, linewidth: w })); l.frustumCulled = false; g.add(l); l.onBeforeRender = () => { l.material.uniforms.resolution.value.set(PAGE * this.W / this.H, PAGE); };
+    const l = new LineSegments2(q, new LineMaterial({ color, linewidth: w })); l.frustumCulled = false; g.add(l); l.onBeforeRender = () => { const t = l.material; t.uniforms.resolution.value.set(PAGE * this.W / this.H, PAGE); if (!this.lineKinds.has(t.vertexShader)) { this.lineKinds.add(t.vertexShader); t.dispose = () => {}; } }; // one material of each kind is never let go: its shader would go with it, and be made again a moment later
     if (kind === 'dashed' || kind === 'dotted') { const s = Math.max(w, 1) * this.unit * 100 / PAGE, m = l.material; m.dashed = true; m.dashSize = s * (kind === 'dotted' ? 1 : 3.6); m.gapSize = s * (kind === 'dotted' ? 1.3 : 2.4); l.computeLineDistances(); this.fitDashes(l, p, m.dashSize, m.dashSize + m.gapSize); }
     return l;
   }
