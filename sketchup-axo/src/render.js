@@ -126,7 +126,8 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const mid = this.m0.tris ? V(...[0, 1, 2].map(k => (this.m0.min[k] + this.m0.max[k]) / 2)) : V(0, 0, 0);
     if (c.persp) {
       const far = eye.distanceTo(mid) + this.diag0 * 3 + 10;
-      this.cam = new T.PerspectiveCamera(c.fov, asp, Math.max(.1, far / 20000), far);
+      this.cam = new T.PerspectiveCamera(c.fov, asp, Math.max(.1, far / 20000, c.away ? eye.distanceTo(mid) - this.diag0 * 2.8 : 0), far); // `away`: very far off, on the way to a parallel view
+
       this.cam.position.copy(eye);
     } else {
       const h = c.height * I / 2, back = this.diag0 * 2.8 + 10; // far enough for the ground to have melted into the background on both sides
@@ -484,7 +485,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     c.left = c.bottom = -R; c.right = c.top = R; c.near = .1; c.far = D * 2; c.updateProjectionMatrix();
     // Turning the shadow map a little every time averages its pixels away.
     c.up.set(Math.cos(quick ? 0 : i * 2.4), .01, Math.sin(quick ? 0 : i * 2.4)); L.shadow.normalBias = texel * 2.6; L.shadow.bias = -texel * .6 / (D * 2);
-    const warm = st.warm || 0, high = Math.sin(el), sunK = this.hour ? 1 / Math.max(.3, high) : Math.min(1 / high, 1.11 / Math.max(.05, Math.cos(el))), lost = this.hour ? 0 : sunE * (1 - sunK * high) / 2; // a low sun would burn the walls out: it is held back, half of what the flat parts lose comes back from all around
+    const warm = st.warm || 0, high = Math.sin(el), day = this.hour ? this.hour[3] : 0, sunK = day / Math.max(.3, high) + (1 - day) * Math.min(1 / high, 1.11 / Math.max(.05, Math.cos(el))), lost = (1 - day) * sunE * Math.max(0, 1 - sunK * high) / 2; // a low sun would burn the walls out: it is held back, half of what the flat parts lose comes back from all around
     if (this.base.userData.ground) this.base.userData.ground.color.copy(this.base.userData.ground.userData.bg.value).multiplyScalar(1 / (1 - lost)); // and open ground keeps the colour of the background
     L.color.setRGB(1, 1 - .05 * warm, 1 - .12 * warm); if (!isSun) L.color.setRGB(1 - .06 * warm, 1 - .06 * warm, 1);
     L.intensity = Math.PI * (quick ? sunE * sunK : isSun ? sunE * sunK * (skyE ? 3 : 1) : skyE / .52 * 1.5); this.amb.intensity = Math.PI * (1 - sunE + lost - (quick ? 0 : skyE));

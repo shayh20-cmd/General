@@ -16,6 +16,7 @@ export const EFFECTS = {
   waves: { radar: 'גלים חוזרים', grow: 'עיגול שנפתח' },
   sun: { smooth: 'יום רציף', steps: 'שעה אחר שעה' },
   cam: { smooth: 'התקרבות רכה', steady: 'התקרבות אחידה' },
+  turn: { smooth: 'תנועה רכה', steady: 'תנועה אחידה', cut: 'חיתוך' },
 };
 // Ready-made styles for the whole film; a layer that was given an effect of its own keeps it.
 export const FILMS = {
@@ -33,7 +34,7 @@ export function effectOf(state, step, k, id) {
 
 // ---------- the little moving samples: a block (or whatever the layer holds) drawn with plain lines
 const clamp = x => Math.min(1, Math.max(0, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); }, back = x => { x = clamp(x); return x <= 0 ? 0 : 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2; };
-export const land = x => { x = clamp(x); if (x < .62) return (x / .62) ** 2; const u = (x - .62) / .38; return 1 - .07 * Math.sin(Math.PI * Math.min(1, u * 1.5)) * (u < .667 ? 1 : 0); };
+export const land = x => { x = clamp(x); if (x < .62) return (x / .62) ** 2; const u = (x - .62) / .38; return 1 - .012 * Math.sin(Math.PI * Math.min(1, u * 1.5)) * (u < .667 ? 1 : 0); };
 // Popcorn: a kernel on the ground bursts, jumps, lands with a small squash and one more little hop. [width, height, jump], all 1, 1, 0 in the end.
 export const corn = x => { x = clamp(x); if (x >= 1) return [1, 1, 0]; if (x < .16) { const k = .22 * ease(x / .16); return [k * 1.15, k * .8, 0]; } if (x < .6) { const u = (x - .16) / .44, k = .22 + .78 * ease(u * 1.5); return [k * (1 - .08 * Math.sin(Math.PI * u)), k * (1 + .14 * Math.sin(Math.PI * u)), 4 * u * (1 - u)]; } if (x < .78) { const s = Math.sin(Math.PI * (x - .6) / .18); return [1 + .13 * s, 1 - .24 * s, 0]; } const w = (x - .78) / .22; return [1 - .02 * Math.sin(Math.PI * w), 1 + .04 * Math.sin(Math.PI * w), .5 * w * (1 - w)]; };
 const INK = '#1f2a33', RED = '#d2512c', PALE = '#f1ede7';
@@ -68,6 +69,9 @@ export function sample(cv, k, fx, t) {
     const v = fx === 'steps' ? Math.floor(p * 5) / 5 + ease(((p * 5) % 1) * 2) / 5 : p, a = Math.PI * (.12 + .76 * v), X = Math.cos(a), Y = Math.sin(a), L = -X * 26 / Math.max(.35, Y); poly([iso(-9, 9, 0), iso(9, 9, 0), iso(9, -9, 0)].flatMap((q, i) => (i === 1 ? [q] : [q, [q[0] + L * .8, q[1] + 3]])).slice(0, 5), 'rgba(40,50,60,.28)', null); block(9, 18); c.strokeStyle = '#c9ced3'; c.lineWidth = 1; c.beginPath(); c.arc(0, 42, 36, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); c.fillStyle = '#f0a92e'; c.beginPath(); c.arc(X * 36, 42 - Y * 36, 4.6, 0, 7); c.fill();
   } else if (k === 'cam') {
     const z = 1 + .8 * (fx === 'steady' ? p : e); c.translate(0, 34); c.scale(z, z); c.translate(0, -34); for (const [x, y, h] of [[-26, -6, 12], [24, -8, 9], [0, 0, 20], [-20, 14, 8]]) { c.save(); c.translate(x, y); block(6, h, 0, h === 20 ? red : undefined); c.restore(); }
+  } else if (k === 'turn') { // the same block, seen from further and further around
+    const a = (fx === 'cut' ? (p < .5 ? 0 : 1) : fx === 'steady' ? p : e) * 1.1 - .3, at = (x, y, z) => { const X = x * Math.cos(a) - y * Math.sin(a), Y = x * Math.sin(a) + y * Math.cos(a); return [(X - Y) * .87, 47 + (X + Y) * .5 - z]; }, box = (x0, y0, x1, y1, h, f) => { const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; q.map((u, i) => [u, q[(i + 1) % 4]]).filter(([u, v]) => { const A = at(...u, 0), B = at(...v, 0); return B[0] < A[0]; }).forEach(([u, v], i) => poly([at(...u, 0), at(...v, 0), at(...v, h), at(...u, h)], f[1 + i % 2])); poly(q.map(u => at(...u, h)), f[0]); }, pale = [PALE, '#d9d4cd', '#c3beb7'];
+    [[[-15, -15, -5, -5, 9], pale], [[-7, -7, 7, 7, 22], red], [[9, 7, 16, 15, 7], pale]].sort((m, n) => at((m[0][0] + m[0][2]) / 2, (m[0][1] + m[0][3]) / 2, 0)[1] - at((n[0][0] + n[0][2]) / 2, (n[0][1] + n[0][3]) / 2, 0)[1]).forEach(([q, f]) => box(...q, f));
   } else if (k === 'car') {
     const go = fx === 'drive', road = [[-34, 22], [34, 56], [34, 44], [-34, 10]].map(([x, y]) => [x, y + 4]); poly(road, '#c9ced3', null); [[-12, 1], [10, -1]].forEach(([o, d], i) => {
       const u = fx === 'pop' || fx === 'popcorn' || fx === 'drop' ? (p - i * .25) / .7 : p, [a, h, y] = fx === 'popcorn' ? corn(u) : fx === 'pop' ? [back(u), back(u), 0] : [1, 1, 0]; if (a <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); if (fx === 'fade') c.globalAlpha = ease(p); const x = o + (go ? d * (p - .5) * 26 : 0); c.translate(x, 37 + x * .5 + d * 3.4 - y * 12 - (fx === 'drop' ? (1 - land(u)) * 60 : 0)); c.scale(a, h);

@@ -4,7 +4,7 @@ import { unitAt, looseBody, group } from './units.js';
 import { EFFECTS, FILMS, effectOf, sample } from './effects.js';
 
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg>';
-const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
+const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', turn: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
 const clock = t => { const s = Math.floor(t + 1e-6); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, secs = n => (Math.round(n * 10) / 10).toString();
 
 export function createVideo(app) {
@@ -14,7 +14,7 @@ export function createVideo(app) {
   const dur = i => (S().schemes[i].vid || {}).dur || 4, total = () => S().schemes.reduce((t, _, i) => t + dur(i), 0), start = i => S().schemes.slice(0, i).reduce((t, _, j) => t + dur(j), 0);
   // The step a moment belongs to, and how far into it.
   const where = t => { const n = S().schemes.length; let i = 0; while (i < n - 1 && t >= start(i + 1) - 1e-6) i++; return [i, Math.min(1, (t - start(i)) / dur(i))]; };
-  const signature = () => JSON.stringify([S().schemes.map(s => [s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
+  const signature = () => JSON.stringify([S().schemes.map(s => [s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key), app.angle(s)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
   let recording = 0, rows = null; // samples for each picture while a file is made; what the legend shows
   const vid = i => S().schemes[i].vid || (S().schemes[i].vid = {});
   function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; before.clear(); if (R()) { R().hour = null; R().crop(null); } }
@@ -35,20 +35,22 @@ export function createVideo(app) {
     if (clock !== null && clock !== undefined) { const m = Math.round(clock * 12) * 5, k = h / 700; x.save(); x.font = `700 ${26 * k}px "Segoe UI",Arial,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffffffe0'; x.fillRect(w - 118 * k, 20 * k, 98 * k, 42 * k); x.fillStyle = '#1f2a33'; x.fillText(`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, w - 69 * k, 42 * k); x.restore(); }
   }
   function build() {
-    drop(); const r = R(), subj = subject(r, S()); clips = S().schemes.map((_, i) => prepare(r, S(), i, subj));
+    drop(); q = 12; const r = R(), subj = subject(r, S()), cams = S().schemes.map(s => app.angle(s)); clips = S().schemes.map((_, i) => prepare(r, S(), i, subj, cams));
     thumbs = clips.map((c, i) => { r.mount(c); setTime(r, S(), i, c, 1); for (let k = 0; k < 6; k++) r.step(true); r.present(); const t = el('canvas', { width: 300, height: 170 }), w = r.cv.width, h = r.cv.height, z = Math.min(w / 300, h / 170) * .8; t.getContext('2d').drawImage(r.cv, (w - 300 * z) / 2, (h - 170 * z) / 2, 300 * z, 170 * z, 0, 0, 300, 170); return t; });
     shown = -1; sign = signature(); // drawing gives the elements their order, so only now
   }
   function seek(t, keep) { T = Math.max(0, Math.min(total(), t)); if (!keep) pause(); place(); marks(); }
-  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming) r.setPick(); const first = shown < 0; shown = i; if (!first && !recording) { steps(); panel(); } } if (f < 1 && trans(i) && f * dur(i) < trans(i).len) lastOf(i - 1); setTime(r, S(), i, clips[i], f); veil(i, f); legend(); }
+  function place() { const [i, f] = where(T), r = R(); if (i !== shown) { r.mount(clips[i]); if (aiming && shown < 0) r.setPick(); else if (aiming && !recording) { aiming = ''; aim = fresh = null; document.body.classList.remove('aiming'); } const first = shown < 0; shown = i; if (!first && !recording) { steps(); panel(); } } if (f < 1 && trans(i) && f * dur(i) < trans(i).len) lastOf(i - 1); setTime(r, S(), i, clips[i], f); veil(i, f); legend(); }
   const stretch = (i, from, to) => { T = start(i) + from * dur(i); play(start(i) + Math.min(1, to) * dur(i)); };
-  function play(to = total()) { over = null; light(); if (T >= to - .01) T = 0; until = to; playing = true; last = 0; slow = 0; q = Math.min(12, R().samples); marks(); }
+  function play(to = total()) { over = null; light(); if (T >= to - .01) T = 0; until = to; playing = true; last = 0; slow = 0; q = Math.min(q || 12, R().samples); marks(); } // `q` stays between plays: what this computer keeps up with
   function pause() { if (!playing) return; playing = false; marks(); light(); }
   // Called on every frame of the screen. While playing each picture gets a few samples, always the same ones, so nothing flickers; at rest it is refined.
   function tick(now) {
-    const r = R(); if (!clips.length || recording) return; if (!playing) samples(now); if (!playing) { do r.step(); while (r.n % 3 && r.n < r.max); return; }
-    const d = last ? Math.min(1, (now - last) / 1000) : 0; last = now; slow = slow * .8 + (d > .045 ? .2 : 0); if (slow > .6 && q > 3) { q = Math.max(3, Math.floor(q / 2 / 3) * 3); slow = 0; }
-    T = Math.min(until, T + d); place(); for (let k = 0; k < q; k++) r.step(k < q - 1); marks(); if (T >= until) { if (until < total()) T = until - 1e-3; pause(); marks(); }
+    const r = R(); if (!clips.length || recording) return; if (!playing) samples(now); if (!playing) { // as in the still pictures: never more work than the graphics card has finished, or the mouse waits for it
+      if (!r.ready()) return; if (r.cost > 20) { if (r.step(true)) { if (r.n % 3 === 0 || r.n === r.max) r.present(); r.sent(); } return; } let did = false; do did = r.step() || did; while (r.n % 3 && r.n < r.max); if (did) r.sent(); return;
+    }
+    const d = last ? Math.min(1, (now - last) / 1000) : 0; last = now; slow = slow * .8 + (d > .036 ? .2 : 0); if (slow > .6 && q > 3) { q = Math.max(3, Math.floor(q / 2 / 3) * 3); slow = 0; }
+    const stop = until < total() - 1e-6 ? until - 1e-3 : until; T = Math.min(stop, T + d); place(); for (let k = 0; k < q; k++) r.step(k < q - 1); marks(); if (T >= stop) { pause(); marks(); } // still inside its step, not at the first moment of the next
   }
   // Every picture of the film in its full size, one after the other. Time is counted in pictures, so the speed of the computer does not matter.
   async function record({ width, samples, fps, picture, stopped }) {
@@ -137,7 +139,7 @@ export function createVideo(app) {
   const HINT = { line: 'לוחצים בתמונה על נפח או צורה', focus: 'לוחצים על מה שיישאר בולט. אפשר לבחור כמה', explode: 'לוחצים על הנפח שייפתח לקומות', waves: 'לוחצים על הנקודה שממנה הגלים מתפשטים' };
   function ringPanel() {
     const i = where(T)[0], v = vid(i), { k, id } = pick, o = opts(), hour = h => `${Math.floor(h)}:${h % 1 ? '30' : '00'}`;
-    const press = w => { if (aiming) return aimAt(aiming === w ? '' : w); if (w === 'sun' || w === 'cam') { if (v[w === 'cam' ? 'zoom' : w]) choose(w, w); else add(w); } else aimAt(w); };
+    const press = w => { if (aiming === w) return aimAt(''); if (aiming && (w === 'sun' || w === 'cam')) aimAt(''); if (w === 'sun' || w === 'cam') { if (v[w === 'cam' ? 'zoom' : w]) choose(w, w); else add(w); } else aimAt(w); };
     // The settings of the picked one, whichever kind it is.
     const list = { line: 'rings', explode: 'explode', waves: 'waves' }[k], q = id !== undefined && (list ? (v[list] || []).find(x => x.key === id) : { focus: v.focus, sun: v.sun, cam: v.zoom }[k]), live = (n, x) => { q[n] = x; app.after('film', true); }, now = (n, x) => change(() => { (list ? v[list].find(y => y.key === id) : v[k === 'cam' ? 'zoom' : k])[n] = x; }, 'film');
     const drop = () => { fresh = null; change(() => { if (list) v[list] = v[list].filter(x => x.key !== id); else delete v[k === 'cam' ? 'zoom' : k]; for (const n of ['fx', 't']) if (v[n]) for (const x of [`${k}/${id}`, ...(list && (v[list] || []).length ? [] : [k])]) delete v[n][x]; }, 'film'); };
@@ -146,7 +148,7 @@ export function createVideo(app) {
       focus: () => [row('עוצמה', range(q.w, .2, 1, .05, x => live('w', x)))],
       explode: () => [row('מרווח', range(q.w, .5, 8, .1, x => live('w', x), ' מ\''))],
       waves: () => [el('div', { className: 'paint' }, swatch('line', 'צבע הגלים', q.color, x => live('color', x))), row('רדיוס', range(q.w, 5, Math.max(200, Math.round(R().unit * 60)), 5, x => { live('w', x); $('#far').textContent = `${x} מ'`; }, false)), el('p', { id: 'far', className: 'dim', textContent: `${q.w} מ'` })],
-      sun: () => [row('משעה', range(q.a, 5, 19, .5, x => { live('a', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; }, false)), row('עד שעה', range(q.b, 5, 19, .5, x => { live('b', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; }, false)), el('p', { id: 'hours', className: 'dim', textContent: `${hour(q.a)} עד ${hour(q.b)}` }), seg({ summer: 'קיץ', equal: 'אביב וסתיו', winter: 'חורף' }, q.s, x => now('s', x)), check('להציג שעה בתמונה', q.clock !== false, x => now('clock', x)), el('p', { className: 'dim', textContent: 'מחושב לקו הרוחב של ישראל. הצפון הוא הציר הירוק של המודל.' })],
+      sun: () => [row('משעה', range(q.a, 5, 19, .5, x => { live('a', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; }, false)), row('עד שעה', range(q.b, 5, 19, .5, x => { live('b', x); $('#hours').textContent = `${hour(q.a)} עד ${hour(q.b)}`; }, false)), el('p', { id: 'hours', className: 'dim', textContent: `${hour(q.a)} עד ${hour(q.b)}` }), seg({ summer: 'קיץ', equal: 'אביב וסתיו', winter: 'חורף' }, q.s, x => now('s', x)), check('להציג שעה בתמונה', q.clock !== false, x => now('clock', x)), check('להישאר בשעה האחרונה גם בשלבים הבאים', !!q.keep, x => now('keep', x)), el('p', { className: 'dim', textContent: 'מחושב לקו הרוחב של ישראל. הצפון הוא הציר הירוק של המודל.' })],
       cam: () => [row('פי כמה', range(q.to, 1, 4, .1, x => live('to', x), '×')), seg({ proj: 'אל הפרויקט', mid: 'אל מרכז התמונה' }, q.at || 'proj', x => now('at', x))],
     })[k](), el('button', { className: 'ghost', textContent: { line: 'הסרת הקו', focus: 'הסרת המיקוד', explode: 'הסרת הפירוק', waves: 'הסרת הגלים', sun: 'הסרת מסלול השמש', cam: 'הסרת הזום' }[k], onclick: drop })];
     return [...own, el('div', { className: 'adds' }, ...Object.entries(ADD).map(([w, t]) => el('button', { textContent: t, 'data-add': w, 'aria-pressed': aiming === w, onclick: () => press(w) }))),
@@ -188,16 +190,16 @@ export function createVideo(app) {
       sec('סדר הנפחים וחצים', seg({ seq: 'בזה אחר זה', all: 'כולם יחד' }, o.order, v => set('order', v)), check('חץ מלווה כל נפח שגדל או קטן', o.arrow, v => set('arrow', v)), ...(o.arrow ? [el('div', { className: 'paint' }, swatch('line', 'צבע החץ', o.color, v => { S().video = { ...S().video, color: v }; app.after('film', true); }))] : []),
         el('p', { className: 'dim', textContent: 'כדי שנפח יגבה או יונמך בין שלבים: במצב סטילס בוחרים אותו וקובעים תחת "עריכה" את הגובה שלו במבט הזה.' }))); $('#panel').scrollTop = top;
   }
-  function refresh(live) { // after any change of the state, undo included
-    if (!on) return; if (signature() === sign) { before.clear(); R().crop(null); clips.forEach((c, i) => syncRings(R(), S(), i, c)); } if (signature() !== sign) { if (live) { clearTimeout(refresh.t); refresh.t = setTimeout(() => refresh(), 250); return; } pause(); const at = T; build(); T = Math.min(at, total()); } T = Math.min(T, total()); place(); if (!live) { steps(); if (!document.activeElement || document.activeElement.type !== 'range') panel(); } else { ui.cards.querySelectorAll('small').forEach((s, j) => { s.textContent = `${secs(dur(j))} שנ'`; }); } marks();
+  function refresh(live, all) { // after any change of the state; `all` after undo, when also the slider in hand may stand for something that is gone
+    if (!on) return; if (signature() === sign) { before.clear(); R().crop(null); clips.forEach((c, i) => syncRings(R(), S(), i, c)); } if (signature() !== sign) { if (live) { clearTimeout(refresh.t); refresh.t = setTimeout(() => refresh(), 250); return; } pause(); const at = T; build(); T = Math.min(at, total()); } T = Math.min(T, total()); place(); if (!live) { steps(); if (all || !document.activeElement || document.activeElement.type !== 'range') panel(); } else { ui.cards.querySelectorAll('small').forEach((s, j) => { s.textContent = `${secs(dur(j))} שנ'`; }); } marks();
   }
-  function enter() {
+  function enter(ready) {
     if (on || !S()) return; on = true; document.body.classList.add('film'); busy('מכין את הסרטון…');
     if (!ui) { const play1 = el('button', { className: 'play', onclick: () => (playing ? pause() : play()) }), scrub = el('input', { type: 'range', min: 0, step: .01, 'aria-label': 'מיקום בסרטון', oninput: e => seek(+e.target.value) }); ui = { play: play1, scrub, time: el('b'), all: el('span', { className: 'dim' }), cards: el('div', { className: 'steps' }), rows: el('div', { className: 'tracks' }) }; $('#film').append(el('div', { className: 'top' }, play1, ui.time, ui.all, scrub), ui.cards, ui.rows); }
     $('#film').hidden = false; $('#panel').replaceChildren();
-    setTimeout(() => { if (!on) return; const r = R(); seen = r.camData; app.angle(); app.fit(); still = r.bag(); try { build(); T = 0; place(); steps(); panel(); note(''); } catch (e) { leave(); note('הכנת הסרטון נכשלה: ' + e.message, true); throw e; } finally { busy(''); } }, 60);
+    setTimeout(() => { if (!on) return; const r = R(); seen = r.camData; app.fit(); still = r.bag(); try { build(); T = 0; place(); steps(); panel(); note(''); if (ready) ready(); } catch (e) { leave(); note('הכנת הסרטון נכשלה: ' + e.message, true); throw e; } finally { busy(''); } }, 60);
   }
   function leave() { if (!on) return; on = false; playing = false; aiming = ''; aim = fresh = null; document.body.classList.remove('aiming'); clearTimeout(refresh.t); drop(); still = null; thumbs = []; ui.cards.replaceChildren(); ui.rows.replaceChildren(); $('#film').hidden = true; cover.width = cover.width; cards = []; over = null; document.body.classList.remove('film'); R().hour = null; R().crop(null); if (seen) R().setCamera(seen); seen = null; app.fit(); app.all(); R().setPick(); }
-  const key = e => { if (e.code !== 'Space' || /^(BUTTON|SELECT)$/.test(e.target.tagName)) return; e.preventDefault(); playing ? pause() : play(); };
-  return { get on() { return on; }, record, restore, total, light, enter, leave, refresh, tick, legend, key, seek, play, pause, resized() { if (shown >= 0) R().reset(); }, get debug() { return { T, playing, clips, start, total, q }; } };
+  const key = e => { if (e.key === 'Escape' && aiming) { e.preventDefault(); return aimAt(''); } if (e.code !== 'Space' || /^(BUTTON|SELECT)$/.test(e.target.tagName)) return; e.preventDefault(); playing ? pause() : play(); };
+  return { get on() { return on; }, record, restore, total, light, enter, leave, refresh, tick, legend, key, seek, play, pause, resized() { if (shown < 0 || recording) return; before.clear(); q = 12; place(); }, get debug() { return { T, playing, clips, start, total, q }; } };
 }

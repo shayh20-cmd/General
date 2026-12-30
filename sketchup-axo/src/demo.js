@@ -58,7 +58,7 @@ function city(changed) {
 // ---------- ready-made schemes, so there is something to judge at once
 function startState() {
   const d = defaults(), g = (x, y, z = .06) => [...rot(x, y), z]; let n = 0; const id = () => 'd' + n++;
-  const row = (a, b, o) => ({ id: id(), kind: 'scatter', what: 'tree', gap: 9, h: 8, color: '#8fa58a', pts: b ? [g(...a), g(...b)] : [g(...a)], ...o }), man = { what: 'man', gap: 5, h: 1.9, color: '#4d555c' };
+  const row = (a, b, o) => ({ id: id(), seed: `${a}|${b}`, kind: 'scatter', what: 'tree', gap: 9, h: 8, color: '#8fa58a', pts: b ? [g(...a), g(...b)] : [g(...a)], ...o }), man = { what: 'man', gap: 5, h: 1.9, color: '#4d555c' };
   const text = (t, x) => ({ id: id(), kind: 'text', text: t, size: 2.6, color: '#4a4642', pts: [g(x, 10), g(x, 70)] });
   const context = () => [text('רחוב הרצל', 95), text('שדרות בן גוריון', -97), row([107, -110], [107, 170]), row([-86, -120], [-86, 170]), row([-70, -30], [-10, -30]), row([-72, -8], [-8, -8], { gap: 12 }), row([-68, 14], [-12, 14]), row([84.5, -100], [84.5, 150], man), row([-10, -42], [84, -42], man)];
   const arrow = (type, ...p) => ({ id: id(), kind: 'arrow', type, pts: p }), pin = (icon, color, p) => ({ id: id(), kind: 'pin', icon, color, pts: [p] });
