@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), assert = require('assert'), path = require('path'), site = require('./site.js');
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1000, height: 640 } }), errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=1'); await p.waitForFunction(() => window.AXO && AXO.debug.S); await p.evaluate(() => { AXO.debug.R.max = 3; }); // the picture is not looked at here
+  await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=1'); await p.waitForFunction(() => window.AXO && AXO.debug.S); await p.evaluate(() => { AXO.debug.R.max = 3; }); // the picture is not looked at here
   const box = await p.locator('#over').boundingBox(), at = [0, 0], on = [0, 0], idle = () => p.waitForTimeout(350);
   const grab = async () => { const q = await p.evaluate(() => { const { R } = AXO.debug; for (let i = 0; i < 200; i++) { const x = Math.round(R.W * (.5 + .01 * (i % 20))), y = Math.round(R.H * (.45 + .01 * Math.floor(i / 20))), h = R.hit(x, y); if (h) { window.held = h.point.clone(); return [x, y]; } } }); assert(q, 'something to hold'); [at[0], at[1]] = q; on[0] = box.x + q[0]; on[1] = box.y + q[1]; }, where = () => p.evaluate(() => { const q = AXO.debug.R.project(held); return [q[0], q[1]]; }), cam = () => p.evaluate(() => AXO.debug.R.camData);
   const stays = async (why, far = 1.5) => { const q = await where(); assert(Math.hypot(q[0] - at[0], q[1] - at[1]) < far, `${why}: ${q} instead of ${at}`); };

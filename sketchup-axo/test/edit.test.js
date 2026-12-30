@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1360, height: 860 } }), errs = [];
-  p.on('pageerror', e => { errs.push(e.message); console.error(e.stack.slice(0, 400)); }); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => { errs.push(e.message); console.error(e.stack.slice(0, 400)); }); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const near = (a, q, d = 3) => Math.hypot(a[0] - q[0], a[1] - q[1]) < d, count = q => p.locator(q).count(), settle = () => p.waitForFunction(() => AXO.debug.R.n >= 3, null, { timeout: 30000 });
   const items = k => p.evaluate(k => { const { S, R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(); return S.schemes[2].items.filter(i => i.kind === k).map(i => ({ n: i.pts.length, c: i.pts.map(q => q[3] || 0), z: i.pts.map(q => q[2]), at: i.pts.map(q => { const a = R.project(R.toLocal(q)); return [a[0] + o.x, a[1] + o.y]; }) })); }, k);
   const arrow = async () => (await items('arrow'))[2], box = () => p.locator('#over').boundingBox();

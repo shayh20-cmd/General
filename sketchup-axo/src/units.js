@@ -1,6 +1,8 @@
 // Units of the model, as they were built in SketchUp: a group or a component at any depth, a single face, or a connected loose body.
 // Clicking picks the outermost one; opening a unit (`ctx`) makes its parts the ones to pick, as in SketchUp.
 import { faceKey } from './render.js';
+// The groups around a thing, from the one that is open outwards, up to the first that holds the thing too.
+export const openFor = (ctx, P) => { while (ctx && !(P.key === ctx || P.key.startsWith(ctx + '/'))) ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; return P.alias ? '' : ctx; };
 
 // `had`: the unit from the last time, given back when it is still the one.
 export function unitAt(model, h, ctx = '', had = null) {
@@ -29,8 +31,10 @@ const within = (model, u, q) => {
 // `seen`: how a face shows with a given entry; `look`: what the entries around it say together.
 export function paintUnit(model, paint, u, brush, value, look) {
   const own = paint, clear = brush === 'alpha' || (brush === 'fill' && value.a < 1), drop = { type: ['t'], fill: ['t', 'm', 'a'], alpha: ['m', 'a'], x: ['m', 'a'], h: ['m'], solid: ['m', 'a'], none: ['t', 'm', 'a', 'k', 'o'] }[brush];
-  for (const q of Object.keys(own)) if (within(model, u, q)) { own[q] = { ...own[q] }; for (const d of drop) delete own[q][d]; if (!Object.keys(own[q]).length) delete own[q]; }
-  const put = v => { own[u.k] = { ...own[u.k], ...v }; }, left = look(u.part, u.kind === 'face' ? u.faces[0] : null, own);
+  // Parts inside that were hidden stay hidden whatever is done to the whole.
+  const gone = {}; for (const q of Object.keys(own)) if (within(model, u, q)) { own[q] = { ...own[q] }; if (own[q].m === 'h' && q !== u.k && (u.kind !== 'body' || q.startsWith('f:')) && brush !== 'none') gone[q] = own[q].m; for (const d of drop) if (!(gone[q] && d === 'm')) delete own[q][d]; if (!Object.keys(own[q]).length) delete own[q]; }
+  const put = v => { own[u.k] = { ...own[u.k], ...v }; }, seen = { ...own }; for (const q in gone) { seen[q] = { ...own[q] }; delete seen[q].m; }
+  const left = look(u.part, u.kind === 'face' ? u.faces[0] : null, seen);
   if (brush === 'type') return put({ t: value }); if (brush === 'fill') put({ t: value.t }); if (brush === 'h') return put({ m: 'h' }); if (brush === 'x') return put({ m: 'x' }); if (clear) return put({ m: 'x', a: brush === 'fill' ? value.a : value });
   // What a wider unit gives is overridden here only; its other parts keep it. Solid paint on a thing of glass covers the glass; on a building it leaves the windows.
   const glass = u.faces.some(f => model.faces[f].alpha < .995); if (brush === 'none') { if (left.t) put({ t: '' }); if (left.m) put({ m: 'n' }); } else if (left.m || (glass && (brush === 'solid' || u.faces.every(f => model.faces[f].alpha < .995)))) put({ m: '' });

@@ -18,9 +18,9 @@ module AxoDiagrams
     end
 
     def scene
-      walk(@model.entities, Geom::Transformation.new, '', nil, 'root', [])
+      walk(@model.entities, Geom::Transformation.new, '', nil, 'root', [], nil)
       b = @model.bounds
-      { v: 1, title: @model.title.to_s, origin: b.empty? ? [0, 0, 0] : xyz(b.center),
+      { v: 1, title: clean(@model.title), origin: b.empty? ? [0, 0, 0] : xyz(b.center),
         cam: camera, defs: @defs, inst: @inst, layers: @layers, names: @names }
     end
 
@@ -68,7 +68,7 @@ module AxoDiagrams
       layer = e.layer
       return -1 if layer.nil? || layer == @model.layers[0]
 
-      @layer_index[layer.name] ||= (@layers << layer.name).length - 1
+      @layer_index[layer.name] ||= (@layers << clean(layer.name)).length - 1
     end
 
     def color_of(material)
@@ -85,32 +85,42 @@ module AxoDiagrams
       material.alpha.to_f.round(3)
     end
 
+    # Names from old files may hold broken bytes, which cannot be sent.
+    def clean(s)
+      s.to_s.dup.force_encoding('UTF-8').scrub('?')
+    end
+
     # `material`: of the group around it, for faces that have none of their own.
-    def walk(entities, tr, path, material, cache_key, layers)
+    # `pivot`: where the thing around it stands, when it always turns to the viewer; the page goes on turning it.
+    def walk(entities, tr, path, material, cache_key, layers, pivot)
       index = @cache[cache_key] ||= pack(entities)
       unless index == :empty
-        @inst << { d: index, t: tr.to_a.map(&:to_f), k: path, c: color_of(material), a: alpha_of(material), l: layers }
+        one = { d: index, t: tr.to_a.map(&:to_f), k: path, c: color_of(material), a: alpha_of(material), l: layers }
+        one[:r] = pivot if pivot
+        @inst << one
       end
       entities.each do |e|
         next unless e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)
         next unless shown?(e)
 
         d = e.definition
-        local = d.behavior.always_face_camera? ? facing(e.transformation, tr) : e.transformation
+        turns = d.behavior.always_face_camera?
+        local = turns ? facing(e.transformation, tr) : e.transformation
         own = layer_of(e)
         key = path.empty? ? e.persistent_id.to_s : "#{path}/#{e.persistent_id}"
         name = name_of(e)
         @names[key] = name unless name.empty?
-        walk(d.entities, tr * local, key, e.material || material, d.entityID, own.negative? ? layers : layers | [own])
+        walk(d.entities, tr * local, key, e.material || material, d.entityID, own.negative? ? layers : layers | [own],
+             pivot || (turns ? xyz((tr * local).origin) : nil))
       end
     end
 
     # What the user called it; a component without a name of its own goes by its definition.
     def name_of(e)
-      own = e.name.to_s.strip
+      own = clean(e.name).strip
       return own unless own.empty? && !e.is_a?(Sketchup::Group)
 
-      e.definition.name.to_s.strip
+      clean(e.definition.name).strip
     end
 
     # 2D trees and people are turned towards the viewer, as SketchUp draws them.

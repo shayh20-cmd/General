@@ -1,4 +1,5 @@
 import { isTexture, readTexture } from './textures.js';
+import { SHAPES } from './shapes.js';
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
   model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: 0, el: 42 },
@@ -7,6 +8,8 @@ export const STYLES = {
   vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: .5, fade: .25, halo: true, pin: 'solid' },
 };
 // What something is painted with: a type from the list, or a plain colour written as '#rrggbb', which has no name and no legend row.
+// Two words in place of a colour: what the thing had in SketchUp, and no colour at all.
+export const SOURCE = '@src', BARE = '@none', isWord = t => t === SOURCE || t === BARE;
 export const isPlain = t => typeof t === 'string' && t[0] === '#';
 export const paintOf = (t, types) => isPlain(t) ? { id: t, color: t, grad: false } : isTexture(t) ? { id: t, color: readTexture(t).bg, grad: false, tex: readTexture(t) } : types[t];
 const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
@@ -31,11 +34,13 @@ export const defaults = () => ({
   icons: [], // pictures the user added: { id, name, src, tint }
   cur: 0,
 });
+const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v), KINDS = ['arrow', 'area', 'shape', 'text', 'pin', 'scatter'];
+const sound = i => isObject(i) && KINDS.includes(i.kind) && Array.isArray(i.pts) && i.pts.length > 0 && i.pts.every(p => Array.isArray(p) && p.length > 2 && p.slice(0, 3).every(Number.isFinite)) && (i.kind !== 'shape' || (!!SHAPES[i.shape] && i.w > 0 && i.d > 0));
 export function restore(json, office) {
   const d = defaults();
   const read = s => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
   const s = read(json), o = read(office), src = s || o;
-  if (src) for (const k of ['arrowTypes', 'fillTypes']) if (Array.isArray(src[k]) && src[k].length) d[k] = src[k];
+  if (src) for (const k of ['arrowTypes', 'fillTypes']) if (Array.isArray(src[k])) { const l = src[k].filter(t => isObject(t) && t.id && t.color); if (l.length) d[k] = l; }
   if (src && src.style) {
     Object.assign(d.style, src.style);
     const p = STYLES[d.style.preset] || {}; for (const k in p) if (src.style[k] === undefined) d.style[k] = p[k]; // settings added since
@@ -49,6 +54,7 @@ export function restore(json, office) {
   if (s && s.cut && typeof s.cut === 'object') d.cut = s.cut; // lines removed by the clean-up tool, by group
   if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
-  if (s && Array.isArray(s.schemes) && s.schemes.length) { d.schemes = s.schemes; d.cur = Math.min(s.cur || 0, s.schemes.length - 1); }
+  const views = s && Array.isArray(s.schemes) ? s.schemes.filter(isObject) : []; // a damaged file loses what is damaged in it, not the whole drawing
+  if (views.length) { d.schemes = views.map(q => ({ ...q, id: q.id || uid(), name: String(q.name || 'מבט'), paint: isObject(q.paint) ? Object.fromEntries(Object.entries(q.paint).filter(([, v]) => isObject(v))) : {}, items: Array.isArray(q.items) ? q.items.filter(sound) : [] })); d.cur = Math.max(0, Math.min(Math.floor(+s.cur) || 0, views.length - 1)); }
   return d;
 }

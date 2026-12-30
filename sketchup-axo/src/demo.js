@@ -9,6 +9,8 @@ const b64 = a => { const u = new Uint8Array(a.buffer); let q = ''; for (let i = 
 
 const LAYERS = [['b', 'בניינים קיימים'], ['proj', 'הפרויקט'], ['pave', 'מדרכות'], ['roads', 'כבישים'], ['park', 'פארק']];
 function city(changed) {
+  // The materials the model would have in SketchUp. They show only when they are asked for.
+  const MATERIALS = [['roads', 0x77736f], ['pave', 0xd9d4ca], ['park', 0xa8bd8a], ['proj/yard', 0xcfc6b4], ['proj/plinth', 0x8f7f6c], ['proj/tower', 0xc98f6a], ['proj/mid', 0xd8b48c], ['proj/side', 0xb9b2a6], ['proj/public', 0x9fb4bd]];
   let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647, defs = [], inst = [];
   // box: [x0, x1, y0, y1, top, bottom]; equal top and bottom make a flat face.
   const solid = (key, boxes, floors, extra = {}) => { // extra: `split` cuts the roof with needless lines, `stray` are lines that belong to nothing
@@ -18,8 +20,17 @@ function city(changed) {
       c.forEach((a, i) => { const d = c[(i + 1) % 4]; const L = [Z]; if (floors) for (let f = z + 3; f < h - 1; f += 3) L.push(f * I); L.push(H); for (let n = 0; n < L.length - 1; n++) quad([[...a, L[n]], [...d, L[n]], [...d, L[n + 1]], [...a, L[n + 1]]]); E.push(...(extra.split && i % 2 === 0 ? [x0, ...extra.split, x1].slice(1).flatMap((x, n) => [[x0, ...extra.split, x1][n], x].flatMap(v => [...rot(v, i ? y1 : y0).map(q => q * I), H])) : [...a, H, ...d, H]), ...L.slice(1).flatMap((h1, n) => [...a, L[n], ...a, h1]), ...a, Z, ...d, Z); for (const f of L.slice(1, -1)) E.push(...a, f, ...d, f); });
     }
     for (const [a, b] of extra.stray || []) E.push(...[a, b].flatMap(([x, y, z]) => [...rot(x, y), z].map(v => v * I)));
-    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), fa: fp.map(() => 1), e: b64(new Float32Array(E)), ep: Array.from({ length: E.length / 6 }, (_, i) => i) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: extra.c ?? -1, a: extra.a ?? 1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
+    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), fa: fp.map(() => 1), e: b64(new Float32Array(E)), ep: Array.from({ length: E.length / 6 }, (_, i) => i) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: extra.c ?? (MATERIALS.find(q => key.startsWith(q[0])) || [0, 0xe6dccb])[1], a: extra.a ?? 1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
   };
+  // Ground with hills, up to 5 m, as a terrain made in SketchUp: many small faces with soft edges. A level way is left through the park.
+  const terrain = (key, x0, x1, y0, y1, step, height) => {
+    const nx = Math.round((x1 - x0) / step), ny = Math.round((y1 - y0) / step), at = (i, j) => { const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny; return [...rot(x, y), .12 + height(x, y)].map(v => v * I); }, P = [], F = [], E = [], fp = [];
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (const t of [[[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 1], [0, 1]]]) { for (const [a, b] of t) P.push(...at(i + a, j + b)); F.push(fp.length); fp.push(key + ':t' + fp.length); }
+    for (let i = 0; i < nx; i++) for (const j of [0, ny]) E.push(...at(i, j), ...at(i + 1, j)); for (let j = 0; j < ny; j++) for (const i of [0, nx]) E.push(...at(i, j), ...at(i, j + 1));
+    defs.push({ o: [0, 0, 0], p: b64(new Float32Array(P)), f: b64(new Uint32Array(F)), fp, fc: fp.map(() => -1), fa: fp.map(() => 1), e: b64(new Float32Array(E)), ep: Array.from({ length: E.length / 6 }, (_, i) => i) }); inst.push({ d: defs.length - 1, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], k: key, c: MATERIALS.find(q => key.startsWith(q[0]))[1], a: 1, l: [LAYERS.findIndex(q => key.startsWith(q[0]))] });
+  };
+  const smooth = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); }, hill = (x, y, l) => l.reduce((s, [a, b, r, h]) => s + h * Math.exp(-((x - a) ** 2 + (y - b) ** 2) / (r * r)), 0);
+  const level = new URLSearchParams(location.search).has('flat'); // the tests of other things draw on level ground
   const X = [-330, -250, -175, -88, 0, 84, 175, 250, 330], Y = [-330, -265, -190, -120, -45, 30, 105, 170, 250, 330]; let k = 0;
   solid('roads', [[86, 104, -340, 340, .05], [-340, 340, -57, -44, .06], [-104, -90, -340, 340, .05]]);
   for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Y.length - 1; j++) {
@@ -27,9 +38,9 @@ function city(changed) {
     if (!(i === 3 && j === 4)) solid(`pave${i}-${j}`, [[x0 - 1, x1 + 1, y0 - 1, y1 + 1, .1]]); // every block has its pavement, as a group
     if (i === 4 && j === 4) {
       solid('proj/plinth', [[8, 56, -38, -14, 6]], true); solid('proj/tower', [[10, 32, -36, -17, changed ? 60 : 45, 6]], true); solid('proj/mid', [[34, 54, -36, -17, changed ? 21 : 30, 6]], true);
-      solid('proj/side', [[62, 80, -38, 4, 15]], true, { split: [66, 71.5, 74], stray: [[[60, -30, 15], [66, -24, 15]], [[78, -10, 15.02], [84, -4, 15.02]], [[70, -20, 15.02], [70.6, -20, 15.02]], [[70, -19, 15.02], [70.6, -19.300, 15.02]], [[68, -30, 15], [68, -30, 19]]] }); solid('proj/public', [[8, 40, 8, 24, 10]], true); solid('proj/yard', [[8, 60, -12, 6, .19]]); solid('proj/glass', [[45, 58, 10, 23, 7]], true, { c: 0x9fc7d8, a: .4 }); continue;
+      solid('proj/side', [[62, 80, -38, 4, 15]], true, { split: [66, 71.5, 74], stray: [[[60, -30, 15], [66, -24, 15]], [[78, -10, 15.02], [84, -4, 15.02]], [[70, -20, 15.02], [70.6, -20, 15.02]], [[70, -19, 15.02], [70.6, -19.300, 15.02]], [[68, -30, 15], [68, -30, 19]]] }); solid('proj/public', [[8, 40, 8, 24, 10]], true); if (level) solid('proj/yard', [[8, 60, -12, 6, .19]]); else terrain('proj/yard', 8, 60, -12, 6, 1, (x, y) => hill(x, y, [[20, -8, 5, 2], [46, -8, 6, 2.6]]) * smooth(Math.min(x - 8, 60 - x, y + 12, 6 - y) / 4) * smooth((-4 - y) / 3)); solid('proj/glass', [[45, 58, 10, 23, 7]], true, { c: 0x9fc7d8, a: .4 }); continue;
     }
-    if (i === 3 && j === 4) { solid('park', [[x0, x1, y0, y1, .04]]); continue; }
+    if (i === 3 && j === 4) { if (level) solid('park', [[x0, x1, y0, y1, .04]]); else terrain('park', x0, x1, y0, y1, 2, (x, y) => Math.min(5, hill(x, y, [[-62, -25, 13, 5.1], [-33, -28, 10, 3], [-47, 16, 12, 4.2], [-20, 17, 9, 2.4]])) * smooth(Math.min(x - x0, x1 - x, y - y0, y1 - y) / 9) * smooth((Math.abs(y + 2) - 3) / 8)); continue; }
     const base = 9 + r() * 10, dep = 11 + r() * 4;
     for (const [ax, bx, ay, by, along] of [[x0, x1, y0, y0 + dep, 0], [x0, x1, y1 - dep, y1, 0], [x0, x0 + dep, y0 + dep, y1 - dep, 1], [x1 - dep, x1, y0 + dep, y1 - dep, 1]]) {
       let a = along ? ay : ax; const e = along ? by : bx;

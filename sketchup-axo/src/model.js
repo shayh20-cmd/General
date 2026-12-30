@@ -6,7 +6,7 @@ export function loadModel(d) {
   const [ox, oy, oz] = d.origin;
   const defs = d.defs.map(q => ({ ...q, p: new Float32Array(bytes(q.p)), f: new Uint32Array(bytes(q.f)), e: new Float32Array(bytes(q.e)) }));
   let T = 0; for (const i of d.inst) T += defs[i.d].f.length;
-  const pos = new Float32Array(T * 9), triFace = new Uint32Array(T), faces = [], parts = [];
+  const pos = new Float32Array(T * 9), triFace = new Uint32Array(T), faces = [], parts = [], turners = [];
   let t = 0;
   for (const ins of d.inst) {
     const q = defs[ins.d], m = ins.t, o = q.o;
@@ -38,10 +38,19 @@ export function loadModel(d) {
       const c = comp ? comp.at(q.e, i) : 0;
       const P = parts[p0 + c]; P.edges.push(...s); P.edgeIds.push(q.ep ? q.ep[i / 6] : i / 6); if (P.edgeLayers) P.edgeLayers.push(q.el[i / 6]);
     }
+    if (ins.r) turners.push({ t0, t1: t, p0, p1: parts.length, x: (ins.r[0] - ox) * IN, z: -(ins.r[1] - oy) * IN });
   }
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < min[k]) min[k] = pos[i]; if (pos[i] > max[k]) max[k] = pos[i]; }
-  return { names: d.names || {}, layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
+  const look = d.cam ? [d.cam.target[0] - d.cam.eye[0], d.cam.target[1] - d.cam.eye[1]] : [0, 1];
+  return { turners, yaw: Math.atan2(look[1], look[0]), names: d.names || {}, layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
+}
+
+// Things that always face the viewer, like flat trees and people, came turned to the camera of SketchUp. Here they are turned on by an angle, each around the place where it stands.
+export function turn(m, by) {
+  const c = Math.cos(by), s = Math.sin(by), go = (a, i, q) => { const x = a[i] - q.x, z = a[i + 2] - q.z; a[i] = q.x + c * x + s * z; a[i + 2] = q.z - s * x + c * z; };
+  for (const q of m.turners) { for (let i = q.t0 * 9; i < q.t1 * 9; i += 3) go(m.pos, i, q); for (let p = q.p0; p < q.p1; p++) { const e = m.parts[p].edges; for (let i = 0; i < e.length; i += 3) go(e, i, q); } }
+  m.lines = m.frames = null;
 }
 
 function components(q) {

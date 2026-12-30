@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 900 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=6'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=6'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const bx = await p.locator('#over').boundingBox(), at = async (x, y, z) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
   const marked = () => p.evaluate(() => { const L = AXO.debug.model.lines, m = AXO.debug.model; return AXO.debug.marked().map(i => m.parts[L.part[i]].key + ':' + L.id(i)); }), cut = () => p.evaluate(() => AXO.debug.S.cut || null), click = q => p.mouse.click(...q), wait = () => p.waitForTimeout(450), find = k => p.click(`[data-find=${k}]`), num = async k => +(await p.textContent(`[data-find=${k}] b`)).replace(/\D/g, '');
   const box = async (a, c, shift) => { if (shift) await p.keyboard.down('Shift'); await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move((a[0] + c[0]) / 2, (a[1] + c[1]) / 2); await p.mouse.move(...c); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };

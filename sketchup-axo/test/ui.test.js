@@ -72,8 +72,8 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   assert.equal(s.schemes[0].items[5].text, 'רחוב הרצל'); assert.equal(s.schemes[0].items[7].what, 'man'); assert.equal(s.schemes[0].items[7].pts.length, 1);
   assert.equal(await p.evaluate(() => AXO.debug.R.marks.children.find(o => o.isInstancedMesh).count), 9, '62 m at 8 m steps'); const v = s.schemes[0].items[2]; assert(v.vertical && Math.abs(v.pts[1][2] - 46) < .3, 'vertical ' + JSON.stringify(v.pts));
   await settle(); await p.screenshot({ path: out + '/2-marked.png' });
-  // Text is selected on the model and edited in place; one undo brings it back.
-  await tool('בחירה'); await click(-45, -5, 0); await p.fill('[data-part=item] input[type=text]', 'שדרות'); await p.keyboard.press('Tab'); assert.equal((await S()).schemes[0].items[5].text, 'שדרות'); await p.click('#undo'); assert.equal((await S()).schemes[0].items[5].text, 'רחוב הרצל');
+  // This text lies behind a block, so a click there takes the block; the text is picked from the list and edited in place, and one undo brings it back.
+  await tool('בחירה'); await click(-45, -5, 0); assert.equal(await p.locator('[data-part=item] h2').textContent(), 'אלמנט'); await p.keyboard.press('Escape'); await p.click('[data-part=views] .fold'); await p.click('.tree [aria-label^="פתיחת טקסט"]'); await p.click('.tree .pick:has-text("רחוב הרצל")'); await p.click('[data-part=views] .fold'); await p.fill('[data-part=item] input[type=text]', 'שדרות'); await p.keyboard.press('Tab'); assert.equal((await S()).schemes[0].items[5].text, 'שדרות'); await p.click('#undo'); assert.equal((await S()).schemes[0].items[5].text, 'רחוב הרצל');
   // Select, drag a point, undo.
   await tool('בחירה'); await click(-35, -40, 0); assert.equal(await p.locator('.grip').count(), 2); await p.mouse.move(...await px(48, -40, 0)); await p.mouse.down(); await p.mouse.move(...await px(30, -44, 0), { steps: 3 }); await p.mouse.up();
   assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180030) < .3, 'drag'); await p.click('#undo'); assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180048) < .3, 'undo');

@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 860 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); const url = 'file://' + path.join(__dirname, '../dist/demo.html') + '?n=6'; await p.goto(url); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); const url = 'file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=6'; await p.goto(url); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const bx = await p.locator('#over').boundingBox(), at = async (x, y, z = .1) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
   const layer = n => p.locator(`.view.on .layer[aria-label="${n}"]`), tab = i => p.click(`#tabs button:nth-child(${i})`), S = f => p.evaluate(f);
   const shown = () => S(() => { const { R, model } = AXO.debug, q = {}; R.info.forEach((f, i) => { if (f.mode !== 'h') { const k = model.parts[model.faces[i].part].key.replace(/[\d/-].*/, ''); q[k] = 1; } }); return Object.keys(q).sort().join(); });

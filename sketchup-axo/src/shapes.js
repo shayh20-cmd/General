@@ -60,16 +60,17 @@ export function arrowGeometry({ pts: P, w, heads, from, to, flat, lift, grow = 0
 const seeded = id => { let h = 2166136261; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0; return (h >>> 0) / 4294967296; }; };
 
 // Trees stand on the line at even steps; people are spread loosely around it.
-export function scatter(it, pts) {
+// `ground(p)`: how high the ground is under a point of the line.
+export function scatter(it, pts, ground = p => p.y) {
   const r = seeded(it.seed || it.id), tree = it.what === 'tree', car = it.what === 'car', out = [], path = pts.length > 1 ? polyline(pts.filter((p, i) => !i || p.distanceTo(pts[i - 1]) > 1e-3)) : null;
   const len = path ? path.getLength() : 0, n = len ? Math.min(1500, Math.max(1, Math.round(len / it.gap))) : 0;
   for (let i = 0; i <= n; i++) {
     const p = n ? path.getPointAt(i / n) : pts[0].clone(), k = n ? it.gap : 0;
     if (car) { // in two lanes, each driving on its right
-      const t = path ? path.getTangentAt(Math.min(.9999, Math.max(1e-4, n ? i / n : .5))) : V(0, 0, 1), way = i % 2 ? -1 : 1, j = (r() - .5) * k * .35; p.addScaledVector(t, j).add(V(-t.z, 0, t.x).multiplyScalar(way * it.h * (path ? 1.15 : 0)));
+      const t = path ? path.getTangentAt(Math.min(.9999, Math.max(1e-4, n ? i / n : .5))) : V(0, 0, 1), way = i % 2 ? -1 : 1, j = (r() - .5) * k * .35; p.addScaledVector(t, j).add(V(-t.z, 0, t.x).multiplyScalar(way * it.h * (path ? 1.15 : 0))); p.y = ground(p);
       out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.atan2(t.x * way, t.z * way)), V(1, 1, 1).multiplyScalar(it.h * (.95 + r() * .12)))); continue;
     }
-    if (tree) { p.x += (r() - .5) * k * .15; p.z += (r() - .5) * k * .15; } else { p.x += (r() - .5) * k * 1.6; p.z += (r() - .5) * k * 1.6; }
+    if (tree) { p.x += (r() - .5) * k * .15; p.z += (r() - .5) * k * .15; } else { p.x += (r() - .5) * k * 1.6; p.z += (r() - .5) * k * 1.6; } p.y = ground(p);
     out.push(new T.Matrix4().compose(p, new T.Quaternion().setFromAxisAngle(V(0, 1, 0), r() * 6.28), V(1, 1, 1).multiplyScalar(it.h * (tree ? .8 + r() * .4 : .93 + r() * .14))));
   }
   // Shapes are one metre tall: [geometry, use the item's colour]
@@ -86,12 +87,16 @@ function walkway(path, c, r, out, n) {
   const len = path.getLength(), at = out.map((_, i) => (n ? i / n * len : len / 2)); return { path, at, off: out.map((x, i) => V().setFromMatrixPosition(x).sub(path.getPointAt(at[i] / len))) };
 }
 
-// Lettering centred on `c` in the plane [x, y, n], with a coloured plate behind it when asked for. Returns the meshes, back to front.
-export function lettering(it, c, [x, y, n], height, Mat) {
+const written = text => {
   const q = document.createElement('canvas'), g = q.getContext('2d'), px = 160, font = `600 ${px}px "Segoe UI",Arial,sans-serif`;
-  g.font = font; q.width = Math.min(8000, Math.ceil(g.measureText(it.text).width) + 40); q.height = px * 1.4;
-  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = /[\u0590-\u06ff]/.test(it.text) ? 'rtl' : 'ltr'; g.fillStyle = '#fff'; g.fillText(it.text, q.width / 2, q.height / 2, q.width);
-  const t = new T.CanvasTexture(q), h = height * 1.4, w = h * q.width / q.height, out = []; t.anisotropy = 8;
+  g.font = font; q.width = Math.min(8000, Math.ceil(g.measureText(text).width) + 40); q.height = px * 1.4;
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = /[\u0590-\u06ff]/.test(text) ? 'rtl' : 'ltr'; g.fillStyle = '#fff'; g.fillText(text, q.width / 2, q.height / 2, q.width);
+  const t = new T.CanvasTexture(q); t.anisotropy = 8; return { q, g, t };
+};
+// Lettering centred on `c` in the plane [x, y, n], with a coloured plate behind it when asked for. Returns the meshes, back to front.
+// `keep(key, make)` gives back the picture of a text that was written before.
+export function lettering(it, c, [x, y, n], height, Mat, keep) {
+  const { q, g, t } = keep ? keep('text ' + it.text, () => written(it.text)) : written(it.text), h = height * 1.4, w = h * q.width / q.height, out = [];
   const put = (geo, m) => { const o = new T.Mesh(geo, m); o.matrixAutoUpdate = false; o.matrix.makeBasis(x, y, n).setPosition(c); o.matrixWorld.copy(o.matrix); o.receiveShadow = true; out.push(o); };
   {
     const a = w / 2 + h * .1, b = h / 2, r = h * .16, s = new T.Shape(); s.moveTo(r - a, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, r - b); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(r - a, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, r - b); s.quadraticCurveTo(-a, -b, r - a, -b);
@@ -109,7 +114,7 @@ const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
 const cut = (c, d) => c.fill(new Path2D(d), 'evenodd'), pen = (c, d, w) => { c.lineWidth = w; c.lineJoin = 'round'; c.stroke(new Path2D(d)); };
 const sign = (c, t) => { let k = 62; const f = () => { c.font = `700 ${k}px "Segoe UI",Arial,sans-serif`; return c.measureText(t); }; let m = f(); if (m.width > 78) { k *= 78 / m.width; m = f(); } c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(t, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); };
 // Pictures the user added, by id. A one-colour picture on a clear background is tinted like the built-in signs; any other fills the disc as it is.
-const pictures = {};
+const pictures = {}; export const hasPicture = id => !!pictures[id];
 export const loadIcons = list => Promise.all((list || []).filter(q => !pictures[q.id]).map(q => new Promise(done => { const i = new Image(); i.onload = () => { pictures[q.id] = { i, tint: q.tint }; done(); }; i.onerror = done; i.src = q.src; })));
 export async function readIcon(file) {
   const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });

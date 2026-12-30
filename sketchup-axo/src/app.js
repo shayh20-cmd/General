@@ -1,11 +1,11 @@
 import { OLD } from './old.js';
 import { loadModel } from './model.js';
-import { restore, uid, STYLES, isPlain } from './state.js';
+import { restore, uid, STYLES, isPlain, SOURCE, BARE, isWord } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { TEXTURES, isTexture, readTexture, writeTexture } from './textures.js';
 import { target, move as moveTo } from './order.js';
 import { ICONS, drawIcon, iconColors, isSharp, SHAPES, loadIcons, readIcon } from './shapes.js';
-import { unitAt, looseBody, group, paintUnit, boxOf } from './units.js';
+import { unitAt, looseBody, group, paintUnit, boxOf, openFor } from './units.js';
 import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
 import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encoder';
 import plainWasm from './h264-plain.wasm'; // for Chromium 64, which can neither unpack the one inside the encoder nor run its threads
@@ -16,7 +16,7 @@ import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
-let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], timer;
+let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], ahead = [], timer;
 let fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', stand: false, stem: true, w: 0, d: 0, fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
 const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' }, car: { what: 'car', gap: 14, h: 1.6, color: '#e9ebec' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44', bg: '#ffffff', plate: false, stand: false, stem: true }, sca = PLANT.tree;
@@ -34,12 +34,15 @@ function setScene(d) {
   if (film && film.on) setMode(false);
   const first = !S;
   try { model = loadModel(d); model.title = d.title || ''; } catch (e) { return AXO.error(e.message); }
+  try { takeScene(d, first); } catch (e) { console.error(e); AXO.error(e.message); }
+}
+function takeScene(d, first) {
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
-  if ('state' in d || first) { S = restore(d.state, d.office); past = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
+  if ('state' in d || first) { S = restore(d.state, d.office); past = []; ahead = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
   layerList = modelLayers(model); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
   draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
   const lost = orphans();
-  if (!model.tris) note('המודל ריק, או שהכול בו מוסתר', true);
+  if (!model.tris) note(model.parts.some(P => P.edges.length) ? 'במודל יש רק קווים, בלי משטחים. אפשר לסמן עליו, אבל אין מה לצבוע' : 'המודל ריק, או שהכול בו מוסתר', true);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
 }
@@ -52,7 +55,7 @@ function go(c) {
   R.quick = slow; R.moving = true; R.setCamera({ ...angle(c), ...page }); hover = null; clearTimeout(going); going = setTimeout(rest, 160);
   if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (exporting || film.on) return; R.buildMarks(S); drift(); overlay(); }); }
 }
-function rest() { going = 0; R.moving = false; if (exporting) return; if (R.quick || R.rim) { R.quick = false; R.reset(); } if (S.style.sketch && !film.on) R.buildBase(S); } // strokes lie in the plane of the picture
+function rest() { going = 0; R.moving = false; if (exporting) return; if (!film.on && R.face()) R.buildBase(S); if (R.quick || R.rim) { R.quick = false; R.reset(); } if (S.style.sketch && !film.on) R.buildBase(S); } // strokes lie in the plane of the picture
 const inches = p => p.map(v => v / .0254);
 function under2(x, y) { const h = R.hit(x, y); return inches(R.toWorld(h ? h.point : R.focus)); }
 function walk(o) {
@@ -66,22 +69,23 @@ function walk(o) {
   for (const n of ['pointerup', 'pointercancel']) o.addEventListener(n, () => { held = null; });
   o.addEventListener('wheel', e => {
     e.preventDefault(); if (!S || exporting) return; const c = R.camData, k = Math.exp(Math.max(-1, Math.min(1, e.deltaY * (e.deltaMode ? 33 : 1) / 100)) * .14), span = c.persp ? R.unit * 100 : c.height * .0254;
-    if (k < 1 ? span > .5 : span < Math.max(R.diag0, 10) * 8) go(zoom(c, under2(...at(e)), k));
+    if (k < 1 ? span > Math.min(.5, R.diag0 / 20) : span < Math.max(R.diag0, 10) * 8) go(zoom(c, under2(...at(e)), k));
   }, { passive: false });
 }
 function whole() { if (!model.tris) return; const a = model.min, b = model.max, p = [[a[0], a[1], b[2]], [b[0], b[1], a[2]]].map(q => inches(R.toWorld({ x: q[0], y: q[1], z: q[2] }))); go(frameAll(R.camData, p[0], p[1], page.w / page.h)); }
 // One round of light in a frame, or a single sample where a round takes long: the mouse must never wait for the picture.
 function draw(now) {
-if (!R.ready()) return; if (R.cost > 55 && !R.quick) slow = true; if (R.quick) R.scale = R.cost > 45 ? Math.max(.45, R.scale * .85) : R.cost < 18 ? Math.min(1, R.scale * 1.05) : R.scale;
+if (!R.ready()) return; const three = !slow || R.cost < 20; // a weak card gets one sample in a frame, until it shows that it can do more
+  if (!slow && R.cost > 32) slow = true; else if (slow && !R.quick && R.batch > 2 && R.cost < 26) slow = false; if (R.quick) R.scale = R.costQuick > 45 ? Math.max(.45, R.scale * .85) : R.costQuick < 18 ? Math.min(1, R.scale * 1.05) : R.scale;
   if (slow && !R.quick && R.n >= 3 && now - busyAt < 250) return; // the hand comes first, the picture is finished when it rests
-  let did = false; if (!slow || R.quick) do did = R.step() || did; while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
+  let did = false; const from = R.n; if ((three && R.n % 3 === 0) || R.quick) do did = R.step() || did; while (R.n % 3 && R.n < R.max); // whole sun + sky rounds, so the picture never flickers
   else if (did = R.step(true)) { if (R.n % 3 === 0 || R.n === R.max) R.present(); }
-  if (did) R.sent();
+  if (did) { R.batch = R.n - from; R.sent(); }
 }
 let redraw = 0;
 function setView(c) {
   if (S.style.sketch) { clearTimeout(redraw); redraw = setTimeout(() => R.buildBase(S), 200); } // strokes lie in the plane of the picture
-  if ($('#write')) $('#write').blur(); const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); R.buildMarks(S); draft = null;
+  if ($('#write')) $('#write').blur(); const o = R.camData; page = { w: c.w, h: c.h }; R.setCamera(c); if (R.face()) R.buildBase(S); R.buildMarks(S); draft = null;
   drift();
   Math.abs(o.w / o.h - c.w / c.h) > 1e-4 ? fit() : overlay(); note('הזווית עודכנה');
 }
@@ -119,7 +123,16 @@ function orphans() {
 }
 
 // ---------- state
-const snap = () => { past.push(JSON.stringify(S)); if (past.length > 60) past.shift(); };
+let joined = false; // several changes that are one step for the user
+const record = json => { ahead = []; past.push(json); if (past.length > 60) past.shift(); }, snap = () => { if (!joined) record(JSON.stringify(S)); };
+const together = fn => { snap(); joined = true; try { fn(); } finally { joined = false; } };
+// One step back or forward. Steps that changed nothing, or only which view is shown, are passed over.
+function travel(from, to) {
+  const bare = q => JSON.stringify({ ...q, cur: 0 }), now = JSON.stringify(S), same = bare(S); let next = null; while (from.length && !next) { next = JSON.parse(from.pop()); if (bare(next) === same) next = null; }
+  if (!next) return false; to.push(now); S = next; alive(); return true;
+}
+// A type that is no longer there cannot stay in the hand.
+function alive() { if (!S.fillTypes.some(t => t.id === fill)) fill = S.fillTypes[0].id; if (!S.arrowTypes.some(t => t.id === arrow)) arrow = S.arrowTypes[0].id; }
 function change(fn, what = 'all') { snap(); fn(); after(what); }
 function after(what, live) { if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
 const store = () => { if (exporting) return keep(); /* the export walks through the views */ clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
@@ -128,7 +141,7 @@ addEventListener('pagehide', () => { if (timer) store(); });
 // ---------- the film screen
 let film = null;
 function setMode(on) { if (on === film.on || exporting) return; if (on) { closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); film.enter(); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
-function undo() { if (film.on) { if (!past.length) return; film.pause(); S = JSON.parse(past.pop()); film.refresh(); return keep(); } if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!past.length) return; S = JSON.parse(past.pop()); if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
+function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
 // ---------- layout
@@ -137,14 +150,18 @@ function fit() {
   const f = $('#frame'); f.style.width = Math.round(w) + 'px'; f.style.height = Math.round(h) + 'px';
   R.resize(w, h, Math.min(devicePixelRatio || 1, 2)); $('#over').setAttribute('viewBox', `0 0 ${R.W} ${R.H}`); overlay(); if (film && film.on) { film.legend(); film.light(); } else legend();
 }
-const note = (t, bad) => { const n = $('#note'); n.textContent = t; n.className = bad ? 'bad' : ''; };
+const note = (t, bad, act) => { const n = $('#note'); n.textContent = t; n.className = bad ? 'bad' : ''; if (act) n.append(' ', el('button', { textContent: act[0], onclick: () => { note(''); act[1](); } })); }; // `act`: a way back, [name, what it does]
 const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 
-const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [] }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
-const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => i.id = uid()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
+// The angle on the screen, when it is not the saved one: a new view starts from what is seen, and leaving a view does not lose it in silence.
+const turned = () => (drifted() ? { cam: angle(R.camData) } : {});
+function leave(fn) { const s = scheme(), c = turned().cam; fn(); if (c && s !== scheme() && S.schemes.includes(s)) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה.`, false, ['שמירה במבט', () => { change(() => { s.cam = c; }); panel(); note(`הזווית נשמרה במבט "${s.name}"`); }]); }
+const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
+const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { i.seed = i.seed || i.id; i.id = uid(); }); Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 function tabs() {
   camBar(drifted());
-  const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, onclick: () => { S.cur = i; sel = draft = null; all(); } })));
+  const t = $('#tabs'); t.replaceChildren(...S.schemes.map((s, i) => el('button', { textContent: s.name || 'ללא שם', 'aria-pressed': i === S.cur, title: s.name, onclick: () => leave(() => { S.cur = i; sel = draft = null; all(); }) })));
+  if (t.scrollWidth > t.clientWidth) t.children[S.cur].scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 const TOOL_ICONS = {
@@ -220,14 +237,25 @@ function modelColors() { if (ofModel && ofModel.m === model) return ofModel; con
 const hexOf = c => '#' + c.toString(16).padStart(6, '0');
 const chips = (list, title, on, pick) => list.map(c => { const b = el('button', { className: 'chip', title, 'aria-label': `${title} ${c}`, 'aria-pressed': c === on, onclick: () => pick(c) }); b.style.background = c; return b; });
 let lastTex = null;
-const wayOf = t => (isPlain(t) ? 'plain' : isTexture(t) ? 'tex' : 'type');
+const wayOf = t => (isPlain(t) || isWord(t) ? 'plain' : isTexture(t) ? 'tex' : 'type');
 function paintPick(icon, cur, pick, tab, ways = ['plain', 'type', 'tex']) {
   if (!lastTex) lastTex = { p: 'dots', fg: '#8d8782', bg: '#f6f3ef', s: Math.max(.3, +(R.unit * 1.6).toPrecision(1)) };
-  const way = tab ? tab.way : wayOf(cur), used = [...new Set(S.schemes.flatMap(s => [...Object.values(s.paint).map(p => p.t), ...s.items.flatMap(i => [i.type, i.fill])]).filter(isPlain))].slice(-8), list = tab ? [...new Set([lastPlain, ...used])] : used, act = tab ? tab.now : cur; if (tab && way === 'plain' && !isPlain(cur)) cur = lastPlain;
+  const way = tab ? tab.way : wayOf(cur), used = [...new Set(S.schemes.flatMap(s => [...Object.values(s.paint).map(p => p.t), ...s.items.flatMap(i => [i.type, i.fill])]).filter(isPlain))].slice(-8), list = tab ? [...new Set([lastPlain, ...used])] : used, act = tab ? tab.now : cur; if (way === 'plain' && !isPlain(cur)) cur = lastPlain;
   const names = { plain: 'צבע חופשי', type: 'לפי ייעוד', tex: 'טקסטורה' }, own = v => { lastPlain = v; pick(v); };
-  return [seg(Object.fromEntries(ways.map(k => [k, names[k]])), way, v => { if (v === way) return; if (tab) tab.set(v); else pick(v === 'plain' ? lastPlain : v === 'tex' ? writeTexture(lastTex) : fill); }),
+  return [seg(Object.fromEntries(ways.map(k => [k, names[k]])), isWord(act) && way === 'plain' ? '' : way, v => { if (v === way && !isWord(act)) return; if (tab) tab.set(v); else pick(v === 'plain' ? lastPlain : v === 'tex' ? writeTexture(lastTex) : fill); }),
     ...(way === 'plain' ? [el('div', { className: 'paint wrap' }, swatch(icon, 'בחירת צבע', cur, v => { lastPlain = v; pick(v, true); }), ...chips(list, 'צבע שכבר בשימוש', act, own)), el('div', { className: 'palette' }, ...chips(PALETTE, 'צבע מהלוח', act, own)), ...(modelColors().length ? [el('small', { className: 'dim', textContent: 'צבעי החומרים במודל' }), el('div', { className: 'palette' }, ...chips(modelColors(), 'צבע מהמודל', act, own))] : [])] : way === 'tex' ? texturePick(isTexture(act) ? readTexture(act) : null, pick) : fillTypes(act, pick))];
 }
+// Above the colours: the colour it had to begin with, or none.
+const wordBar = (now, pick, tips) => el('div', { className: 'seg words', role: 'group', 'aria-label': 'צבע מקורי או ללא צבע' }, ...[[SOURCE, 'צבע מקורי', SOURCE_PIC], [BARE, 'ללא צבע', SWATCH.noFill]].map(([k, name, svg]) => el('button', { innerHTML: `${svg}<span>${name}</span>`, title: tips[k], 'data-word': k, 'aria-pressed': k === now, onclick: () => { pick(k); const b = $(`[data-word="${k}"]`); if (b) b.focus({ preventScroll: true }); } })));
+const SOURCE_PIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="m12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg>';
+const ON_MODEL = { [SOURCE]: 'הצבע של החומר בסקצ\'אפ. מה שאין לו חומר נשאר בצבע הנפחים', [BARE]: 'בצבע הנפחים, כמו מאקט לבן' }, ON_ITEM = { [SOURCE]: 'הצבע שיש בסקצ\'אפ למשטח שמתחת', [BARE]: 'רק קו המתאר, בלי מילוי' };
+// The colour in SketchUp of the surface under a drawn element.
+function underneath(it) {
+  const p = it.pts.map(q => R.toLocal(q)), c = p.reduce((s, q) => s.add(q), p[0].clone().multiplyScalar(0)).multiplyScalar(1 / p.length), h = R.hit(...R.project(c)), f = h && model.faces[h.face]; return f && f.color >= 0 ? hexOf(f.color) : S.style.base;
+}
+// Gives an element a paint of any kind. Without a fill the outline is all there is to see, so there has to be one.
+function dress(it, v) { const k = it.kind === 'area' ? 'type' : 'fill'; if (v === BARE) { it.noFill = true; if (it.kind === 'area' && !it.line) Object.assign(it, { line: lastLine.c, lw: lastLine.w }); delete it.noLine; return; } delete it.noFill; it[k] = v === SOURCE ? underneath(it) : k === 'fill' && !isPlain(v) && !isTexture(v) ? (S.fillTypes.find(t => t.id === v) || S.fillTypes[0]).color : v; }
+const itemWords = (it, set) => wordBar(it.noFill ? BARE : '', v => set(() => { if (v === BARE && it.noFill) delete it.noFill; else dress(it, v); }), ON_ITEM);
 function texturePick(now, pick) {
   if (now) lastTex = now; const t = { ...(now || lastTex) }, cvs = Object.keys(TEXTURES).map(() => el('canvas')), show = () => R.patternPics(t.fg, t.bg, cvs), put = live => { lastTex = { ...t }; pick(writeTexture(t), live); }; show();
   const LO = Math.log(.1), HI = Math.log(30), size = v => `${v < 1 ? Math.round(v * 100) + ' ס"מ' : +v.toFixed(1) + ' מ\''}`, bar = range((Math.log(t.s) - LO) / (HI - LO), 0, 1, .01, v => { t.s = +Math.exp(LO + v * (HI - LO)).toPrecision(2); bar.previousElementSibling.textContent = `קנה מידה ${size(t.s)}`; put(true); });
@@ -289,7 +317,7 @@ function setUnits(list) {
 }
 function pickUnit(x, y, more) {
   const h = R.hit(x, y); if (!h) { if (!more) dropUnits(); return; }
-  const P = model.parts[h.part], inside = ctx && (P.key === ctx || P.key.startsWith(ctx + '/')); if (!more && !inside) ctx = '';
+  const P = model.parts[h.part]; if (!more) ctx = openFor(ctx, P);
   const body = P.alias && units.find(q => q.kind === 'body' && q.part === h.part), u = body || unitAt(model, h, ctx), on = units.some(q => q.k === u.k && q.kind === u.kind);
   if (!more) { if (!(on && units.length === 1)) setUnits([u]); return; }
   setUnits(on ? units.filter(q => q.k !== u.k || q.kind !== u.kind) : [...units, u]);
@@ -304,16 +332,17 @@ function openUnit(x, y, more) {
 function closeUnit() { const up = units.length === 1 && ctx; if (!up) return dropUnits(); ctx = up.includes('/') ? up.slice(0, up.lastIndexOf('/')) : ''; setUnits([group(model, up)]); }
 // What all the picked units share: undefined where they differ. `shown` is the colour they have on the screen.
 function unitLook() {
-  const all = { t: new Set(), m: new Set(), a: new Set(), shown: new Set() }, paint = scheme().paint; let part = -1, q; const byFace = Object.keys(paint).some(k => k.startsWith('f:'));
-  for (const u of units) for (const i of u.faces) { const f = model.faces[i], w = R.info[i]; if (byFace || f.part !== part) { q = R.look(f.part, i, paint); part = f.part; } all.t.add(q.t || ''); all.m.add(w.mode); all.a.add(Math.round(w.a * 100) / 100); all.shown.add(w.top); }
+  const all = { t: new Set(), m: new Set(), a: new Set(), shown: new Set() }, paint = scheme().paint; const some = units.some(u => u.faces.some(i => R.info[i].mode !== 'h')); let part = -1, q; const byFace = Object.keys(paint).some(k => k.startsWith('f:'));
+  for (const u of units) for (const i of u.faces) { const f = model.faces[i], w = R.info[i]; if (w.mode === 'h' && some) continue; if (byFace || f.part !== part) { q = R.look(f.part, i, paint); part = f.part; } all.t.add(q.t || ''); all.m.add(w.mode); all.a.add(Math.round(w.a * 100) / 100); all.shown.add(w.top); }
   const one = s => (s.size === 1 ? [...s][0] : undefined), c = new Set([...all.shown].map(v => '#' + v.getHexString())); return { t: one(all.t), m: one(all.m), a: one(all.a), shown: one(c) };
 }
 const brushUnit = (u, how, v) => paintUnit(model, scheme().paint, u, how, v, (...a) => R.look(...a));
 function paintUnits(how, v, live) {
   bare = true; const go = () => { for (const u of units) brushUnit(u, how, v); }; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); }
+  if (how === 'h') { const was = units.map(u => u.k), sc = scheme(); note('הוסתר.', false, ['החזרה', () => { change(() => { for (const k of was) if (sc.paint[k]) { delete sc.paint[k].m; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }, 'base'); panel(); }]); }
 }
 // ---------- fill and outline, the same rows for a part of the model and for a drawn element
-const opacity = (v, put) => { const say = x => `אטימות ${Math.round(x)}%`, r = row(say(v * 100), range(Math.round(v * 100), 5, 100, 5, x => { r.firstChild.textContent = say(x); put(x / 100); })); r.querySelector('input').setAttribute('aria-label', 'אטימות'); r.querySelector('input').addEventListener('change', () => panel()); return r; };
+const opacity = (v, put) => { const say = x => `אטימות ${Math.round(x)}%`, r = row(say(v * 100), range(Math.round(v * 100), 5, 100, 5, x => { r.firstChild.textContent = say(x); put(x / 100); })); r.querySelector('input').setAttribute('aria-label', 'אטימות'); r.querySelector('input').addEventListener('change', () => { panel(); const n = $('#panel input[aria-label="אטימות"]'); if (n) n.focus({ preventScroll: true }); }); return r; };
 const LINES = { none: ['בלי קו', '<path d="M5 19 19 5" stroke-width="1.200"/><circle cx="12" cy="12" r="8.500"/>'], solid: ['קו רציף', '<path d="M3 12h18" stroke-width="2.600"/>'], dashed: ['קו מקווקו', '<path d="M2.500 12h19" stroke-width="2.600" stroke-linecap="butt" stroke-dasharray="4.600 2.600"/>'], dotted: ['קו נקודות', '<path d="M2.500 12h19" stroke-width="2.600" stroke-linecap="butt" stroke-dasharray="2.600 2.900"/>'] };
 let lastLine = { c: '#1f2a33', w: 2.5, d: 'solid' };
 // `q`: colour, width and kind of the line, or null for none. `put(next, live)`.
@@ -338,35 +367,38 @@ function unitPanel() {
   const { t, m, a, shown } = unitLook(), way = unitPlain ?? (t ? wayOf(t) : 'plain'), paint = scheme().paint, one = units.length === 1 && units[0], own = one ? paint[one.k] : null, seen = shown || lastPlain;
   const o = own && own.o, solid = a === undefined ? 1 : a;
   return sec('צביעה', el('p', { textContent: unitCount() }), ...(one && one.kind !== 'body' ? [levels()] : []), el('h3', { textContent: 'מילוי' }), lookBar(['solid', 'x', 'h', 'none'], m === undefined ? '' : m || 'solid', v => paintUnits(v)),
-    ...paintPick('base', t && wayOf(t) === way ? t : way === 'plain' ? seen : fill, (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { way, set: v => { unitPlain = v; panel(); }, now: t || (way === 'plain' ? seen : t) }),
+    wordBar(t === undefined ? '' : t || (S.style.materials ? SOURCE : BARE), v => { unitPlain = null; paintUnits('type', v); }, ON_MODEL), ...paintPick('base', t && wayOf(t) === way ? t : way === 'plain' ? seen : fill, (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { way, set: v => { unitPlain = v; panel(); }, now: t || (way === 'plain' ? seen : t) }),
     ...(m === 'h' ? [] : [opacity(solid, v => paintUnits(v < 1 ? 'alpha' : 'solid', v, true))]),
-    ...lineBox('קו מתאר חיצוני', units.map(u => (paint[u.k] || {}).o).find(Boolean) && (o || (paint[units.find(u => (paint[u.k] || {}).o).k]).o), (q, live) => { const go = () => { for (const u of units) { const e = { ...paint2()[u.k] }; if (q) e.o = { ...q }; else delete e.o; if (Object.keys(e).length) paint2()[u.k] = e; else delete paint2()[u.k]; } }; bare = true; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); } }),
+    ...lineBox('קו מתאר חיצוני', units.map(u => (paint[u.k] || {}).o).find(Boolean) && (o || (paint[units.find(u => (paint[u.k] || {}).o).k]).o), (q, live) => { const go = () => { for (const u of units) { const e = { ...paint2()[u.k] }; if (q) e.o = { ...q }; else delete e.o; if (Object.keys(e).length) paint2()[u.k] = e; else delete paint2()[u.k]; } }; bare = 'line'; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); } }),
     el('button', { className: 'ghost', textContent: 'ביטול הבחירה', title: 'Esc', onclick: () => { dropUnits(); panel(); overlay(); } }));
 }
 const paint2 = () => scheme().paint;
+// Takes one way of showing off everything in the view: 'h' brings back what was hidden, 'x' makes the see-through solid again.
+function bring(sc, m = 'h') { for (const k in sc.paint) if (sc.paint[k].m === m) { delete sc.paint[k].m; if (m === 'x') delete sc.paint[k].a; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }
 // ---------- the bucket
 const brush = { a: 1, back: false }; // how solid; `back`: gives things the material they came with
 let poured = null;
 function brushPanel() {
   const cur = plain || fill;
   return sec('דלי צבע', levels(), el('p', { className: 'dim', textContent: 'לחיצה צובעת קבוצה שלמה. לחיצה כפולה נכנסת פנימה, עד למשטח הבודד. Shift ולחיצה דוגמים צבע מהתמונה.' }),
-    ...paintPick('base', cur, (v, live) => { brush.back = false; takePaint(v, live); }), opacity(brush.a, v => { brush.a = v; brush.back = false; }),
-    el('button', { className: 'ghost', textContent: 'החזרה לחומר המקורי', 'aria-pressed': brush.back, title: 'הדלי מוחק את הצביעה ממה שלוחצים עליו', onclick: () => { brush.back = !brush.back; panel(); } }));
+    wordBar(brush.back ? '' : cur, v => { brush.back = false; takePaint(v); }, ON_MODEL), ...paintPick('base', cur, (v, live) => { brush.back = false; takePaint(v, live); }), opacity(brush.a, v => { brush.a = v; brush.back = false; }),
+    el('button', { className: 'ghost', textContent: 'הסרת הצביעה', 'aria-pressed': brush.back, title: 'הדלי מוחק את הצביעה ממה שלוחצים עליו', onclick: () => { brush.back = !brush.back; panel(); } }));
 }
 const flatItem = (x, y) => R.markAt(x, y, scheme().items.filter(i => (i.kind === 'area' || i.kind === 'shape') && !isHidden(i, scheme().hide)));
-function openAt(h) { const P = model.parts[h.part]; if (ctx && !(P.key === ctx || P.key.startsWith(ctx + '/'))) ctx = ''; }
+function openAt(h) { ctx = openFor(ctx, model.parts[h.part]); }
 function pour(e) {
-  const [x, y] = at(e), twice = poured && e.timeStamp - poured.t < 400 && Math.hypot(poured.x - x, poured.y - y) < 6; aimed2 = null;
+  const [x, y] = at(e), twice = poured && e.timeStamp - poured.t < 500 && Math.hypot(poured.x - x, poured.y - y) < 6; aimed2 = null;
   if (e.shiftKey || e.altKey) { poured = null; return dip(x, y); }
-  const id = !(twice && poured.u) && flatItem(x, y);
-  if (id) { const it = item(id); poured = null; if (brush.back) return note('החזרה לחומר המקורי מתאימה לחלקים של המודל. מילוי של אלמנט משנים אחרי שבוחרים אותו', true); change(() => { delete it.noFill; if (it.kind === 'area') it.type = plain || fill; else it.fill = plain || S.fillTypes.find(t => t.id === fill).color; it.a = brush.a; }, 'marks'); panel(); return overlay(); }
+  if (twice && !poured.u) return; // a second click on a drawn thing: it has its paint
+  const id = !twice && flatItem(x, y);
+  if (id) { const it = item(id); poured = { x, y, t: e.timeStamp }; if (brush.back) return note('הסרת הצביעה מתאימה לחלקים של המודל. מילוי של אלמנט משנים אחרי שבוחרים אותו', true); change(() => { dress(it, plain || fill); it.a = brush.a; }, 'marks'); panel(); return overlay(); }
   const h = R.hit(x, y); if (!h) { ctx = ''; poured = null; panel(); return overlay(); }
   let u;
   if (twice && poured.u) { // the first click painted the whole group: that is taken back, and the same paint goes to the part inside it
     S = JSON.parse(past.pop()); if (poured.u.kind === 'group') { ctx = poured.u.k; u = unitAt(model, h, ctx); } else u = model.parts[h.part].alias ? looseBody(model, h.part) : poured.u; poured = null;
   } else { openAt(h); u = unitAt(model, h, ctx); poured = { x, y, t: e.timeStamp, u }; }
   change(() => brushUnit(u, brush.back ? 'none' : 'fill', { t: plain || fill, a: brush.a }), 'base'); aimed2 = u; bare = true; panel(); overlay();
-  note(`${brush.back ? 'הוחזר לחומר המקורי' : 'נצבע'}: ${u.kind === 'face' ? 'משטח אחד' : u.kind === 'body' ? 'גוף שלם' : nameOf(u.k)}`);
+  note(`${brush.back ? 'הצביעה הוסרה' : 'נצבע'}: ${u.kind === 'face' ? 'משטח אחד' : u.kind === 'body' ? 'גוף שלם' : nameOf(u.k)}`);
 }
 // Takes the paint of what is under the pointer into the bucket.
 function dip(x, y) {
@@ -374,10 +406,10 @@ function dip(x, y) {
   else { const h = R.hit(x, y); if (!h) return; const q = R.info[h.face]; t = R.look(h.part, h.face, scheme().paint).t || '#' + q.top.getHexString(); a = Math.round(q.a * 100) / 100; }
   brush.a = a; brush.back = false; if (isPlain(t)) lastPlain = t; takePaint(t); note('הצבע נדגם לדלי');
 }
-const takePaint = (v, live) => { if (isPlain(v) || isTexture(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
+const takePaint = (v, live) => { if (isWord(v) || isPlain(v) || isTexture(v)) plain = v; else { plain = null; fill = v; } if (!live) panel(); };
 function fillTypes(cur, pick) {
   return [...S.fillTypes.map(t => typeRow(S.fillTypes, t, t.id === cur, () => pick(t.id), [el('div', { className: 'sub' }, check('גרדיאנט', t.grad, v => change(() => { t.grad = v; })), check('במקרא', !t.hide, v => change(() => { t.hide = !v; }, 'marks')))])),
-    el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); } })];
+    el('button', { className: 'ghost', textContent: '+ ייעוד', onclick: () => { const id = uid(); together(() => { change(() => S.fillTypes.push({ id, name: 'ייעוד חדש', color: '#c9a227', grad: false })); pick(id); }); } })];
 }
 const sec = (t, ...k) => ({ t, k });
 // ---------- the parts of the panel: which are shown, which are folded, and in what order. Kept on this computer, for every model.
@@ -422,8 +454,8 @@ function panel() {
     const set = (k, v, w = 'marks') => { change(() => { it[k] = v; }, w); panel(); };
     const k = [];
     const setAll = fn => { change(fn, 'marks'); panel(); }, live = () => after('marks');
-    if (it.kind === 'arrow') k.push(...arrowOpts(it, setAll, live), ...corners(it), el('button', { textContent: 'היפוך כיוון', onclick: () => set('pts', [...it.pts].reverse()) }));
-    if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), el('h3', { textContent: 'מילוי' }), ...paintPick('area', it.type, (v, now) => { const go = () => { it.type = v; delete it.noFill; }; if (now) { go(); live(); } else setAll(go); }), el('div', { className: 'paint' }, noFill(it, 'noFill', setAll)), ...(it.noFill ? [] : [seeThrough(it, .85, live)]), ...itemLine('קו מתאר', it, null, setAll, live), ...corners(it));
+    if (it.kind === 'arrow') k.push(...arrowOpts(it, setAll, live), ...corners(it), ...landOpt(it), el('button', { textContent: 'היפוך כיוון', onclick: () => set('pts', [...it.pts].reverse()) }));
+    if (it.kind === 'area') k.push(el('p', { textContent: `שטח: ${Math.round(areaOf(R.areaLine(it))).toLocaleString()} מ"ר (בהיטל)` }), el('h3', { textContent: 'מילוי' }), itemWords(it, setAll), ...paintPick('area', it.type, (v, now) => { const go = () => { it.type = v; delete it.noFill; }; if (now) { go(); live(); } else setAll(go); }), ...(it.noFill ? [] : [seeThrough(it, .85, live)]), ...itemLine('קו מתאר', it, null, setAll, live), ...corners(it), ...landOpt(it));
     if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...letterOpt(it.icon, it, true), ...pinColors(it, setAll, live));
     if (it.kind === 'text') k.push(...textOpts(it, setAll, live));
     if (it.kind === 'shape') k.push(...shapeOpts(it, setAll, live));
@@ -432,10 +464,11 @@ function panel() {
   }
   const painting = () => {
     if (tool === 'paint') return brushPanel(); if (units.length) return unitPanel();
-    return sec('צביעה', el('p', { className: 'dim', textContent: 'בוחרים קבוצה או משטח בתמונה כדי לשנות מילוי וקו מתאר, או עוברים לכלי הדלי. את צבע הקרקע משנים תחת סגנון ← רקע.' }), el('button', { className: 'ghost', textContent: 'החזרת כל המוסתרים והשקופים', disabled: !Object.values(sc.paint).some(q => q.m), onclick: () => change(() => { for (const k in sc.paint) { delete sc.paint[k].m; delete sc.paint[k].a; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }, 'base') }));
+    return sec('צביעה', el('p', { className: 'dim', textContent: 'בוחרים קבוצה או משטח בתמונה כדי לשנות מילוי וקו מתאר, או עוברים לכלי הדלי. את צבע הקרקע משנים תחת סגנון ← רקע.' }), el('div', { className: 'pair' }, el('button', { className: 'ghost', textContent: 'הצגת המוסתרים', disabled: !Object.values(sc.paint).some(q => q.m === 'h'), onclick: () => { change(() => bring(sc), 'base'); panel(); } }),
+      el('button', { className: 'ghost', textContent: 'ביטול השקיפות', title: 'כל מה שנעשה שקוף במבט הזה חוזר להיות כמו במודל', disabled: !Object.values(sc.paint).some(q => q.m === 'x'), onclick: () => { change(() => bring(sc, 'x'), 'base'); panel(); } })));
   };
   if (isOpen('paint')) have.paint = painting();
-  if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'area') have.item = (sec('פוליגון', surf(), ...paintPick('area', plain || fill, takePaint)));
+  if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'area') have.item = (sec('פוליגון', surf(), wordBar(plain, takePaint, ON_ITEM), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') have.item = (sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
   else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
@@ -458,10 +491,14 @@ function panel() {
   const top = $('#panel').scrollTop; $('#panel').replaceChildren(filterBar(), ...parts.order.filter(k => !parts.gone[k]).map(k => partView(k, have[k] || sec(PARTS[k])))); $('#panel').scrollTop = top;
 }
 const standOpts = (o, set, turn) => [seg({ lie: 'על המשטח', stand: 'מול הצופה' }, o.stand ? 'stand' : 'lie', v => { if ((v === 'stand') !== !!o.stand) set(() => { o.stand = v === 'stand'; if (o.id) turn(); delete o.z; }); }), ...(o.stand ? [check('קו שמחבר לקרקע', o.stem !== false, v => set(() => { o.stem = v; }))] : [])];
+// A text box that counts from the first letter, with no need for Enter. `saved`: every stay in the box is one step to undo. `empty`: what to say when nothing was left; the old text then comes back.
+function typing(value, saved, put, empty, more = {}) {
+  let old = value, on = false; return el('input', { type: 'text', value, ...more, oninput: e => { if (saved && !on) { snap(); on = true; } put(e.target.value); }, onchange: e => { on = false; if (empty && !e.target.value.trim()) { e.target.value = old; put(old); note(empty); } old = e.target.value; } });
+}
 function textOpts(o, set, live) {
   // Lying text runs between two points, standing text hangs over one.
   const turn = () => { const p = o.pts.map(q => R.toLocal(q)); if (o.stand) o.pts = [R.toWorld(p.length > 1 ? p[0].clone().lerp(p[1], .5) : p[0])]; else { const n = R.normal(o.n), r = R.facing()[0]; r.addScaledVector(n, -r.dot(n)).normalize().multiplyScalar(R.unit * 6); o.pts = [p[0].clone().sub(r), p[0].clone().add(r)].map(q => R.toWorld(q)); } point = null; };
-  return [row('טקסט', el('input', { type: 'text', value: o.text, onchange: e => { if (o.id) snap(); o.text = e.target.value; live(); } })), ...standOpts(o, set, turn), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; live(); })),
+  return [row('טקסט', typing(o.text, !!o.id, v => { o.text = v; live(); }, o.id ? 'טקסט ריק לא נשמר. למחיקת הטקסט: Delete' : '')), ...standOpts(o, set, turn), row('גודל', range(o.size, .6, 8, .1, v => { o.size = v; live(); })),
     el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; live(); }), el('i'), swatch('area', 'צבע הרקע', o.bg || '#ffffff', v => { o.bg = v; o.plate = true; $('[data-none=plate]').setAttribute('aria-pressed', 'false'); live(); }),
       el('button', { className: 'swatch', innerHTML: SWATCH.noFill, 'data-tip': 'בלי רקע', 'aria-label': 'בלי רקע', 'data-none': 'plate', 'aria-pressed': !o.plate, onclick: () => { set(() => { o.plate = !o.plate; o.bg = o.bg || '#ffffff'; }); $('[data-none=plate]').focus(); } })), ...(o.plate ? [seeThrough(o, 1, live)] : []), ...itemLine('מסגרת', o, null, set, live)];
 }
@@ -478,7 +515,7 @@ const orderBar = it => el('div', { className: 'order', role: 'group', 'aria-labe
 function corners(it) {
   if (it.vertical) return []; const inner = i => it.kind === 'area' || (i > 0 && i < it.pts.length - 1), all = it.pts.map((_, i) => i).filter(inner), state = l => l.every(i => isSharp(it, i)) ? 'sharp' : l.some(i => isSharp(it, i)) ? '' : 'round';
   const make = (l, v) => { change(() => setCorner(it, l, v === 'sharp'), 'marks'); panel(); }, names = { sharp: 'חדות', round: 'מעוגלות' }, out = [];
-  if (all.length) out.push(row('כל הפינות', seg(names, state(all), v => make(all, v))), row('רדיוס', range(it.round ?? .7, .05, 1, .05, v => { it.round = v; after('marks'); })));
+  if (all.length) out.push(row('כל הפינות', seg(names, state(all), v => make(all, v))), ...(state(all) === 'sharp' ? [] : [row('רדיוס', range(it.round ?? .7, .05, 1, .05, v => { it.round = v; after('marks'); }))]));
   if (point !== null && inner(point)) out.push(row('הנקודה שנבחרה', seg({ sharp: 'חדה', round: 'מעוגלת' }, state([point]), v => make([point], v))));
   if (point !== null) out.push(el('button', { textContent: 'מחיקת הנקודה', disabled: it.pts.length <= least(it), onclick: () => dropPoint(point) }));
   return out;
@@ -496,9 +533,9 @@ function pinColors(o, set, live) {
 }
 // An arrow takes its look from its type. What is changed here belongs to this arrow alone, and can be given up again.
 function arrowOpts(it, set, live) {
-  const t = S.arrowTypes.find(q => q.id === it.type) || S.arrowTypes[0], now = { ...t, ...it.own }, put = q => { it.own = { ...it.own, ...q }; };
+  const t = S.arrowTypes.find(q => q.id === it.type) || S.arrowTypes[0], now = { ...t, ...it.own }, back = el('button', { className: 'ghost', textContent: `חזרה למראה של "${t.name}"`, hidden: !it.own, onclick: () => set(() => { delete it.own; }) }), put = q => { it.own = { ...it.own, ...q }; back.hidden = false; };
   return [el('h3', { textContent: 'החץ הזה' }), el('div', { className: 'paint' }, swatch('arrow', 'צבע החץ', now.color, v => { put({ color: v }); live(); }), pickOne({ solid: 'רציף', dashed: 'מקווקו', dotted: 'נקודות' }, now.dash, v => set(() => put({ dash: v })), 'סוג הקו של החץ'), pickOne({ 1: 'ראש אחד', 2: 'שני ראשים', 0: 'בלי ראש' }, now.heads, v => set(() => put({ heads: +v })), 'ראשי החץ')),
-    row('עובי', range(now.width, .4, 5, .1, v => { put({ width: v }); live(); })), seeThrough(it, 1, live), ...(it.own ? [el('button', { className: 'ghost', textContent: `חזרה למראה של "${t.name}"`, onclick: () => set(() => { delete it.own; }) })] : []),
+    row('עובי', range(now.width, .4, 5, .1, v => { put({ width: v }); live(); })), seeThrough(it, 1, live), back,
     ...(now.dash === 'solid' ? itemLine('קו מתאר', it, S.style.halo ? { c: '#ffffff', w: 2 } : null, set, live, ['none', 'solid']) : []), el('h3', { textContent: 'סוג החץ' }), el('p', { className: 'dim', textContent: 'שינוי בסוג משנה את כל החצים שלו ואת המקרא.' }), ...arrowTypes(it.type, v => set(() => { it.type = v; delete it.own; }))];
 }
 // New shapes start at a size that suits the view.
@@ -507,7 +544,7 @@ function shapeOpts(o, set, live) {
   const big = Math.max(o.w, o.d, Math.ceil(R.unit * 60)), bar = (name, k, a = .5, b = big, d = .5) => row(name, range(o[k] || 0, a, b, d, v => { o[k] = v; live(); }));
   const pic = p => `<svg viewBox="-.62 -.62 1.24 1.24" aria-hidden="true"><path d="M${p.map(([x, y]) => x.toFixed(3) + ' ' + (-y).toFixed(3)).join('L')}Z"/></svg>`;
   return [el('div', { className: 'icons shapes' }, ...Object.entries(SHAPES).map(([k, [name, p]]) => el('button', { innerHTML: pic(p), 'data-tip': name, 'aria-label': name, 'aria-pressed': k === o.shape, onclick: () => set(() => { o.shape = k; }) }))),
-    ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), el('h3', { textContent: 'מילוי' }), ...paintPick('fill', o.fill, (v, now) => { const go = () => { o.fill = v; delete o.noFill; }; if (now) { go(); live(); } else set(go); }, null, ['plain', 'tex']), el('div', { className: 'paint' }, noFill(o, 'noFill', set)), ...(o.noFill ? [] : [seeThrough(o, o.stand ? 1 : .9, live)]), ...itemLine('קו מתאר', o, { c: '#1f2a33', w: 1.5 }, set, live)];
+    ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), el('h3', { textContent: 'מילוי' }), itemWords(o, set), ...paintPick('fill', o.fill, (v, now) => { const go = () => { o.fill = v; delete o.noFill; }; if (now) { go(); live(); } else set(go); }, null, ['plain', 'tex']), ...(o.noFill ? [] : [seeThrough(o, o.stand ? 1 : .9, live)]), ...itemLine('קו מתאר', o, { c: '#1f2a33', w: 1.5 }, set, live)];
 }
 // A new element shows even when its layer was off.
 function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); if (isOpen('views')) panel(); }
@@ -519,7 +556,8 @@ function itemName(it) {
   const type = l => (l.find(t => t.id === it.type) || (isTexture(it.type) && { name: 'טקסטורה: ' + TEXTURES[readTexture(it.type).p] }) || { name: 'צבע חופשי' }).name;
   return { pin: () => it.icon === 'letter' ? `אות ${it.letter || 'א'}` : ICONS[it.icon] ? ICONS[it.icon][0] : (S.icons.find(q => q.id === it.icon) || { name: 'אייקון' }).name, text: () => it.text, arrow: () => type(S.arrowTypes), area: () => type(S.fillTypes), shape: () => SHAPES[it.shape][0], scatter: () => it.pts.length > 1 ? 'שורה' : 'בודד' }[it.kind]();
 }
-function goTo(i, id = null) { S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }
+function goTo(i, id = null) { leave(() => shift(i, id)); }
+function shift(i, id) { S.cur = i; tool = 'select'; draft = null; point = null; sel = id && item(id) && !isHidden(item(id), scheme().hide) ? id : null; all(); }
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 19.500l1-4.500L16 4.500l3.500 3.500L9 18.500zM13.500 7l3.500 3.500"/></svg>', BIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9 7V4.500h6V7M6.500 7l1 13h9l1-13M10 10.500v6M14 10.500v6"/></svg>';
 let renaming = null;
 function rename(k) { renaming = k; panel(); const f = $('.rename'); f.focus(); f.select(); }
@@ -556,11 +594,11 @@ function layers() {
         el('button', { className: 'act', innerHTML: PENCIL, 'data-k': '=' + k, 'aria-label': 'שינוי השם של ' + s.name, title: 'שינוי שם', onclick: () => rename(k) }),
         el('button', { className: 'act', innerHTML: BIN, 'aria-label': 'מחיקת ' + s.name, title: S.schemes.length < 2 ? 'חייב להישאר מבט אחד' : 'מחיקה', disabled: S.schemes.length < 2, onclick: () => dropView(k) })])), ...out);
   });
-  const sc = scheme(), any = Object.keys(sc.hide || {}).length || sc.items.some(q => q.off), tree = el('div', { className: 'tree', onscroll: e => { treeTop = e.target.scrollTop; } }, ...views); requestAnimationFrame(() => { tree.scrollTop = treeTop; });
+  const sc = scheme(), any = Object.keys(sc.hide || {}).length || sc.items.some(q => q.off) || Object.values(sc.paint).some(q => q.m === 'h'), tree = el('div', { className: 'tree', onscroll: e => { treeTop = e.target.scrollTop; } }, ...views); requestAnimationFrame(() => { tree.scrollTop = treeTop; });
   return sec('מבטים ושכבות', el('div', { className: 'pair views' },
     el('button', { innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>מבט חדש</span>', title: 'מבט ריק, בלי צביעות ובלי אלמנטים', onclick: newView }),
     el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${CLIP.copy[2]}</svg><span>שכפול מבט</span>`, title: `עותק של "${sc.name}", עם הצביעות, האלמנטים והזווית`, onclick: copyView })), tree, el('div', { className: 'pair' },
-    el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; sc.items.forEach(q => { delete q.off; }); }) }),
+    el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי: שכבות, אלמנטים וחלקים של המודל', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; bring(sc); sc.items.forEach(q => { delete q.off; }); }) }),
     el('button', { textContent: 'החלה על כל המבטים', title: 'מעתיק את מצב השכבות של המבט הנוכחי', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...sc.hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} המבטים`); panel(); } })));
 }
 // Copy and paste of an element, between views too; it lands exactly where it was.
@@ -568,7 +606,7 @@ let clip = null;
 function copy() { const it = sel && item(sel); if (!it) return false; clip = { it: JSON.parse(JSON.stringify(it)) }; note(`הועתק: ${itemName(it)}. עוברים למבט אחר ומדביקים עם Ctrl+V`); return true; }
 function paste() {
   if (!clip) return; const c = JSON.parse(JSON.stringify(clip.it)), here = scheme().items.some(i => i.kind === c.kind && JSON.stringify(i.pts) === JSON.stringify(c.pts) && i.icon === c.icon && i.text === c.text && i.shape === c.shape);
-  delete c.z; delete c.off; c.id = uid(); tool = 'select'; draft = null; point = null; add(c); sel = c.id; panel(); overlay(); note(here ? 'הודבק בדיוק מעל אותו אלמנט. אפשר לגרור אותו הצידה' : `הודבק במבט "${scheme().name}", באותו מיקום`);
+  delete c.z; delete c.off; c.seed = c.seed || c.id; c.id = uid(); tool = 'select'; draft = null; point = null; add(c); sel = c.id; panel(); overlay(); note(here ? 'הודבק בדיוק מעל אותו אלמנט. אפשר לגרור אותו הצידה' : `הודבק במבט "${scheme().name}", באותו מיקום`);
 }
 function cut() { if (!copy()) return false; const name = itemName(clip.it); remove(); overlay(); note(`נגזר: ${name}. ההדבקה תחזיר אותו לאותו מיקום, בכל מבט`); return true; }
 // The menu of the right button. On an element: its actions. Elsewhere: paste, when there is something to paste.
@@ -620,10 +658,10 @@ const CLIP = {
 const clipBar = () => el('div', { className: 'order', role: 'group', 'aria-label': 'עריכה' }, el('span', { textContent: 'עריכה' }), ...Object.entries(CLIP).map(([k, [name, key, svg, fn]]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>`, 'data-tip': `${name} ${key}`, 'aria-label': name, 'data-clip': k, disabled: k === 'paste' && !clip, onclick: () => { fn(); const b = $(`[data-clip=${k}]`); if (b) b.focus(); } })));
 // A copy of the selected element in another view, at the same place.
 const copyTo = it => S.schemes.length < 2 ? [] : [row('העתקה למבט', pickOne({ '': 'בחירת מבט…', ...Object.fromEntries(S.schemes.map((s, i) => [i, s.name || 'ללא שם']).filter(([i]) => i !== S.cur).map(([i, n]) => ['v' + i, n])) }, '', v => {
-  if (!v) return; const to = S.schemes[+v.slice(1)]; change(() => { const c = JSON.parse(JSON.stringify(it)); c.id = uid(); delete c.z; to.items.push(c); }, 'marks'); note(`הועתק למבט "${to.name}"${isHidden(it, to.hide) ? ', אבל השכבה שלו מוסתרת שם' : ''}`); panel();
+  if (!v) return; const to = S.schemes[+v.slice(1)]; change(() => { const c = JSON.parse(JSON.stringify(it)); c.seed = c.seed || c.id; c.id = uid(); delete c.z; to.items.push(c); }, 'marks'); note(`הועתק למבט "${to.name}"${isHidden(it, to.hide) ? ', אבל השכבה שלו מוסתרת שם' : ''}`); panel();
 }, 'העתקה למבט'))];
 const letterOpt = (kind, o, saved) => {
-  if (kind === 'letter') return [row('אות', el('input', { type: 'text', maxLength: 3, value: o.letter || 'א', onchange: e => { if (saved) snap(); o.letter = e.target.value.trim() || 'א'; after('marks'); } }))];
+  if (kind === 'letter') return [row('אות', typing(o.letter || 'א', saved, v => { o.letter = v.trim() || 'א'; after('marks'); }, '', { maxLength: 3 }))];
   const own = S.icons.find(q => q.id === kind); if (!own) return [];
   const used = S.schemes.some(s => s.items.some(i => i.icon === kind && i.id !== (saved && o.id)));
   return saved ? [] : [el('button', { className: 'ghost', textContent: 'מחיקת האייקון מהרשימה', disabled: used, title: used ? 'האייקון בשימוש ולכן אי אפשר למחוק אותו' : '', onclick: () => { change(() => { S.icons.splice(S.icons.indexOf(own), 1); }, 'marks'); icon = 'person'; panel(); } })];
@@ -642,14 +680,20 @@ function locate(x, y) {
   if (tool === 'vert' && draft) return R.onVertical(x, y, draft.pts[0]);
   if (tool === 'text' && draft && draft.n) return R.onSurface(x, y, draft.n, draft.pts[0]);
   const h = R.hit(x, y, true), near = h && tool !== 'text' && tool !== 'scatter' && R.snap(h, x, y);
+  if ((tool === 'area' || tool === 'arrow') && (draft ? draft.land : h && R.lands.has(h.part))) { // on a slope each point is where the mouse is, not on a level plane
+    return h && R.lands.has(h.part) ? near || h.point : R.onPlane(x, y, draft.pts[draft.pts.length - 1].y);
+  }
   if (draft && (!surface || tool === 'text')) { const y0 = draft.pts[0].y, p = R.onPlane(x, y, y0); if (near && p && Math.abs(near.y - y0) < .5) { near.y = y0; return near; } return p; }
   if (h) return near || h.point;
   return R.onPlane(x, y, draft ? draft.pts[draft.pts.length - 1].y : model.min[1]);
 }
+// The points of an element that lies on the land take its height.
+function seat(it) { if (it.land) it.pts = it.pts.map(q => { const p = R.toLocal(q), y = R.landAt(p.x, p.z); if (y === null) return q; p.y = y; return [...R.toWorld(p), ...q.slice(3)]; }); }
+const landOpt = it => (R.lands.size && !it.vertical ? [check('צמוד לפני הקרקע', !!it.land, v => { change(() => { if (v) { it.land = true; seat(it); } else { delete it.land; const top = Math.max(...it.pts.map(p => p[2])); it.pts = it.pts.map(p => [p[0], p[1], top, ...p.slice(3)]); } }, 'marks'); panel(); })] : []);
 function finish() {
-  if (!draft) return; const need = { area: 3, scatter: 1 }[tool] || 2, p = draft.pts, n = draft.n; draft = null;
-  if (p.length < need) return overlay();
-  const it = { id: uid(), kind: tool === 'area' ? 'area' : 'arrow', type: tool === 'area' ? plain || fill : arrow, pts: p.map(v => R.toWorld(v)) }; if (tool === 'vert') it.vertical = true;
+  if (!draft) return; const need = { area: 3, scatter: 1 }[tool] || 2, p = draft.pts, n = draft.n, land = draft.land; draft = null;
+  if (p.length < need) { note(`צריך לפחות ${need} נקודות, והציור בוטל`); return overlay(); }
+  const it = { id: uid(), kind: tool === 'area' ? 'area' : 'arrow', type: tool === 'area' ? plain || fill : arrow, pts: p.map(v => R.toWorld(v)) }; if (tool === 'vert') it.vertical = true; else if (land) it.land = true; if (tool === 'area' && isWord(plain)) { it.type = fill; dress(it, plain); }
   if (tool === 'text' || tool === 'scatter') { delete it.type; Object.assign(it, { kind: tool }, tool === 'text' ? { ...txt, n } : sca); }
   add(it);
 }
@@ -661,11 +705,16 @@ function grips(it) {
   return out;
 }
 const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x, g.at[1] - y) })).filter(g => g.d < 11).sort((a, b) => a.d - b.d)[0];
-function escape() { if ($('#note').classList.contains('bad')) note(''); if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; }
+function escape() { if ($('#note').classList.contains('bad')) note('');
+  if (drag && drag.saved) { S = JSON.parse(past.pop()); drag = null; point = null; after('marks'); return panel(); } // a drag that is given up goes back to where it began
+  if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; }
   if (tool === 'paint' && ctx) { ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; aimed2 = null; panel(); return overlay(); }
   if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else if (units.length) closeUnit(); else sel = null; panel(); overlay(); }
+let last = {}; // the last press of a drawing tool
+// Is the pointer on the first corner of the polygon that is being drawn? Then a click closes it.
+const closing = (x, y) => { if (tool !== 'area' || !draft || draft.pts.length < 3) return false; const q = R.project(draft.pts[0]); return Math.hypot(q[0] - x, q[1] - y) < 11; };
 function down(e) {
-  if (!S || exporting || e.button) return; const [x, y] = at(e);
+  if (!S || exporting || e.button) return; const [x, y] = at(e), typed = document.activeElement; if (typed && typed.type === 'text') typed.blur();
   if (tool === 'clean') { const twice = e.timeStamp - tap.t < 400 && tap.at && Math.hypot(tap.at[0] - x, tap.at[1] - y) < 6; tap = { at: [x, y], t: twice ? 0 : e.timeStamp }; box = { x, y, x1: x, y1: y, off: e.shiftKey, twice }; $('#over').setPointerCapture(e.pointerId); return; }
   if (tool === 'select') {
     const it = sel && item(sel), g = it && grip(it, x, y), begin = d => { drag = { x, y, before: JSON.stringify(S), ...d }; $('#over').setPointerCapture(e.pointerId); };
@@ -677,10 +726,11 @@ function down(e) {
     panel(); overlay(); return;
   }
   if (tool === 'paint') return pour(e);
-  const p = locate(x, y); if (!p) return;
+  const again = last.tool === tool && e.timeStamp - last.t < 450 && Math.hypot(last.x - x, last.y - y) < 6; last = { tool, x, y, t: e.timeStamp }; if (again) return; // the second press of a double click ends the drawing, it is not another point
+  if (closing(x, y)) return finish(); const p = locate(x, y); if (!p) return;
   if (tool === 'pin') return add({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] });
   if (tool === 'shape') { sized(); const f = R.surface(x, y), turn = f ? f.rot : 0; return add({ id: uid(), kind: 'shape', ...shapeNew, n: f ? f.n : [0, 0, 1], turn, rot: shapeNew.stand ? 0 : turn, pts: [R.toWorld(p)] }); }
-  if (tool === 'text' && !draft) { const f = R.surface(x, y), n = f ? f.n : [0, 0, 1]; if (txt.stand) return txt.text ? add({ id: uid(), kind: 'text', ...txt, n, pts: [R.toWorld(p)] }) : note('קודם כותבים את הטקסט בצד', true); draft = { pts: [p], n }; } else if (!draft) draft = { pts: [p] }; else if (p.distanceTo(draft.pts[draft.pts.length - 1]) > R.unit * .15) draft.pts.push(p);
+  if (tool === 'text' && !txt.text.trim()) return note('קודם כותבים את הטקסט בצד', true); if (tool === 'text' && !draft) { const f = R.surface(x, y), n = f ? f.n : [0, 0, 1]; if (txt.stand) return add({ id: uid(), kind: 'text', ...txt, n, pts: [R.toWorld(p)] }); draft = { pts: [p], n }; } else if (!draft) { const h = R.hit(x, y, true); draft = { pts: [p], land: (tool === 'area' || tool === 'arrow') && !!h && R.lands.has(h.part) }; } else if (p.distanceTo(draft.pts[draft.pts.length - 1]) > R.unit * .15) draft.pts.push(p);
   if ((tool === 'vert' || tool === 'text') && draft.pts.length === 2) return finish();
   overlay();
 }
@@ -689,34 +739,34 @@ function move(e) {
   if (tool === 'clean') { if (box) { box.x1 = x; box.y1 = y; box.moved = box.moved || Math.hypot(x - box.x, y - box.y) > 4; nearLine = null; } else if (!e.buttons) nearLine = R.lineAt(x, y, lines()); return overlay(); }
   if (drag) {
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; drag.moved = true;
-    if (!drag.saved) { past.push(drag.before); if (past.length > 60) past.shift(); drag.saved = true; }
+    if (!drag.saved) { record(drag.before); drag.saved = true; }
     const { it, i } = drag;
     if (it.kind === 'shape' || (it.kind === 'text' && it.stand)) { // slides over the model and takes the direction of the surface below it
       const [u, v] = R.project(R.toLocal(drag.start || (drag.start = it.pts[0]))), a = x - drag.x + u, b = y - drag.y + v, f = R.surface(a, b), q = f ? f.point : R.onPlane(a, b, R.toLocal(it.pts[0]).y); if (!q) return;
       const n = f ? f.n : [0, 0, 1], turned = !it.n || n.some((k, j) => Math.abs(k - it.n[j]) > .02); it.pts = [R.toWorld(q)]; if (turned) { it.n = n; it.turn = f ? f.rot : 0; if (it.kind === 'shape' && !it.stand) it.rot = it.turn; } after('marks'); return;
     }
     if (drag.from) { // the whole element
-      const p = it.kind === 'text' && it.n ? R.onSurface(x, y, it.n, drag.from) : R.onPlane(x, y, drag.from.y); if (p) { const a = R.toWorld(drag.from), b = R.toWorld(p); it.pts = drag.pts.map(q => [q[0] + b[0] - a[0], q[1] + b[1] - a[1], q[2] + b[2] - a[2], ...q.slice(3)]); after('marks'); } return;
+      const p = it.kind === 'text' && it.n ? R.onSurface(x, y, it.n, drag.from) : R.onPlane(x, y, drag.from.y); if (p) { const a = R.toWorld(drag.from), b = R.toWorld(p); it.pts = drag.pts.map(q => [q[0] + b[0] - a[0], q[1] + b[1] - a[1], q[2] + b[2] - a[2], ...q.slice(3)]); seat(it); after('marks'); } return;
     }
     const old = R.toLocal(it.pts[i]); let p;
-    if (it.vertical) p = i ? R.onVertical(x, y, R.toLocal(it.pts[0])) : R.onPlane(x, y, old.y); else if (it.kind === 'pin') { const h = R.hit(x, y); p = h ? h.point : R.onPlane(x, y, old.y); } else if (it.kind === 'text' && it.n) p = R.onSurface(x, y, it.n, old); else p = R.onPlane(x, y, old.y);
+    if (it.vertical) p = i ? R.onVertical(x, y, R.toLocal(it.pts[0])) : R.onPlane(x, y, old.y); else if (it.kind === 'pin' || (it.land && (h => h && R.lands.has(h.part))(R.hit(x, y, true)))) { const h = R.hit(x, y); p = h ? h.point : R.onPlane(x, y, old.y); } else if (it.kind === 'text' && it.n) p = R.onSurface(x, y, it.n, old); else p = R.onPlane(x, y, old.y);
     if (p) { const q = R.toWorld(p); if (it.vertical && !i) it.pts[1] = [q[0], q[1], it.pts[1][2]]; it.pts[i] = [...q, ...it.pts[i].slice(3)]; after('marks'); } return;
   }
-  if (tool === 'paint') { dipping(e.shiftKey || e.altKey); if (e.buttons) return; const h = R.hit(x, y), P = h && model.parts[h.part], u = h ? unitAt(model, h, ctx && (P.key === ctx || P.key.startsWith(ctx + '/')) ? ctx : '', aimed2) : null; if (u !== aimed2) { aimed2 = u; bare = false; overlay(); } return; }
-  if (tool === 'select') return; hover = ['area', 'arrow', 'vert', 'text', 'scatter'].includes(tool) ? locate(x, y) : null; overlay();
+  if (tool === 'paint') { dipping(e.shiftKey || e.altKey); if (e.buttons) return; const h = R.hit(x, y), P = h && model.parts[h.part], u = h ? unitAt(model, h, openFor(ctx, P), aimed2) : null; if (u !== aimed2) { aimed2 = u; bare = false; overlay(); } return; }
+  if (tool === 'select') return; hover = ['area', 'arrow', 'vert', 'text', 'scatter'].includes(tool) ? (closing(x, y) ? draft.pts[0] : locate(x, y)) : null; overlay();
 }
 const dipping = on => $('#over').classList.toggle('dip', on);
 // The box around a group, as in SketchUp.
 function drawBox(s, u, cls) { const q = R.m; if (u.boxed !== q) { u.boxed = q; u.box = boxOf(q, u.tris).map(e => e.map(p => ({ x: p[0], y: p[1], z: p[2] }))); } const l = u.box.map(e => e.map(p => R.project(R.toLocal(R.toWorld(p))))); s('path', { d: l.map(([a, b]) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`).join(''), class: cls }); }
 let openUnit2 = null;
 function overlay() {
-  const o = $('#over'); if (!S || !R.cam) return; const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(marked2, bare ? 0 : tool === 'paint' ? .5 : 1); o.replaceChildren(); o.dataset.tool = tool;
+  const o = $('#over'); if (!S || !R.cam) return; const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : 1); o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
   if (tool === 'clean') return drawLines(s);
-  if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach(q => s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' })); }
+  if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach((q, i) => s('circle', { cx: q[0], cy: q[1], r: !i && hover === draft.pts[0] ? 8 : 4, class: 'dot' })); }
   else if (hover && tool !== 'select') { const q = R.project(hover); s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' }); }
   if (ctx && !exporting) { if (!openUnit2 || openUnit2.k !== ctx || openUnit2.m !== model) openUnit2 = Object.assign(group(model, ctx), { m: model }); drawBox(s, openUnit2, 'openbox'); }
-  if (units.length && units.length < 40) for (const u of units) if (u.kind !== 'face') { drawBox(s, u, 'boxhalo'); drawBox(s, u, 'unitbox'); }
+  if (units.length && !bare && units.length < 40) for (const u of units) if (u.kind !== 'face') { drawBox(s, u, 'boxhalo'); drawBox(s, u, 'unitbox'); }
   for (const u of units) s('g', { class: 'unit', 'data-k': u.k }); // the line around them is part of the drawing
   const it = sel && item(sel); if (!it) return;
   if (it.pts.length > 1 && !it.vertical) s(it.kind === 'area' ? 'polygon' : 'polyline', { points: it.pts.map(p => R.project(R.toLocal(p)).join()).join(' '), class: 'guide' });
@@ -750,23 +800,30 @@ function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#leg
 let exportGo = null;
 const frame = () => new Promise(r => setTimeout(r, 0));
 const ask = (n, ...a) => new Promise(r => su[n](...a, { onCompleted: r }));
-async function render(width) {
-  R.resize(R.W, R.H, width / R.W); R.max = R.samples;
-  while (R.step()) if (R.n % 4 === 0) await frame();
+async function render(width, stopped) {
+  R.resize(width, Math.round(width * page.h / page.w), 1); R.max = R.samples; // everything in the picture goes by its height, so it is the same picture, only larger
+  let t = performance.now(); while (R.step()) if (R.n % 4 === 0 || performance.now() - t > 60) { await frame(); t = performance.now(); if (stopped()) return null; }
   const c = el('canvas', { width: R.cv.width, height: R.cv.height }), x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); drawLegend(x, c.width, c.height, legendRows()); return c.toDataURL('image/png').split(',')[1];
 }
+// While a file is made nothing else can be pressed, only the button that gives it up.
+function hold(first) {
+  let stop = false; const text = el('span'), quit = el('button', { textContent: 'ביטול', onclick: () => { stop = true; } }), keys = e => { if (e.key === 'Escape') stop = true; if (e.target !== quit || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); } };
+  document.body.classList.add('making'); addEventListener('keydown', keys, true); busy(' '); $('#busy').replaceChildren(text, quit); quit.focus(); text.textContent = first;
+  return { say: t => { text.textContent = t; }, stopped: () => stop || !exporting, last: () => { quit.disabled = true; }, end: () => { removeEventListener('keydown', keys, true); document.body.classList.remove('making'); busy(''); } };
+}
 async function exportPng(multi) {
-  if (exporting || !S) return; exporting = true; draft = null; overlay();
-  const was = S.cur, W = +$('#size').value, sent = [], seen = R.camData;
+  if (exporting || !S) return; exporting = true; draft = null; closeMenu(); overlay();
+  const was = S.cur, W = +$('#size').value, sent = [], seen = R.camData; let h;
   try {
     const ok = su ? await new Promise(r => { exportGo = r; call('export_begin', scheme().name, multi); }) : true; if (!ok) return note('הייצוא בוטל');
+    h = hold('מתחיל…'); const n = multi ? S.schemes.length : 1;
     for (let i = 0; i < S.schemes.length; i++) {
-      if (!multi && i !== was) continue; S.cur = i; busy(`מייצא: ${scheme().name}`); await frame(); if (multi) look(angleOf(scheme())); R.buildBase(S); R.buildMarks(S);
-      const png = await render(W), name = `${String(i + 1).padStart(2, '0')} ${scheme().name}`; sent.push(png);
+      if (!multi && i !== was) continue; S.cur = i; h.say(`מייצא: ${scheme().name}${n > 1 ? ` (${i + 1} מתוך ${n})` : ''}`); await frame(); if (multi) look(angleOf(scheme())); R.buildBase(S); R.buildMarks(S);
+      const png = await render(W, h.stopped); if (!png) { if (exporting) note(sent.length ? `הייצוא נעצר. ${sent.length === 1 ? 'תמונה אחת כבר נשמרה' : `${sent.length} תמונות כבר נשמרו`}` : 'הייצוא בוטל'); return sent; } const name = `${String(i + 1).padStart(2, '0')} ${scheme().name}`; sent.push(png);
       if (su) { await ask('export_file', name); for (let k = 0; k < png.length; k += 1e6) await ask('export_chunk', png.slice(k, k + 1e6)); await ask('export_write'); }
     }
     if (su && multi) call('export_done'); if (exporting) note(sent.length > 1 ? `יוצאו ${sent.length} תמונות` : 'התמונה יוצאה');
-  } catch (e) { note('הייצוא נכשל: ' + e.message, true); } finally { exportGo = null; exporting = false; S.cur = was; R.setCamera(seen); busy(''); fit(); all(); }
+  } catch (e) { note('הייצוא נכשל: ' + e.message, true); } finally { exportGo = null; exporting = false; if (h) h.end(); S.cur = was; R.setCamera(seen); busy(''); fit(); all(); }
   return sent;
 }
 
@@ -780,42 +837,55 @@ async function encoder(width, height) {
 }
 const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode.apply(null, b.subarray(i, i + 30000)); return btoa(s); };
 async function exportFilm(kind = $('#film-size').value) {
-  if (exporting || !S || !film.on) return; exporting = true; film.pause(); const [width, samples] = FILM[kind], name = (model.title || 'סרטון').trim(); let enc, stop = false, bytes = null;
-  const text = el('span'), quit = el('button', { textContent: 'ביטול', onclick: () => { stop = true; } }), keys = e => { if (e.key === 'Escape') stop = true; if (e.target !== quit || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); } };
+  if (exporting || !S || !film.on) return; exporting = true; film.pause(); const [width, samples] = FILM[kind], name = (model.title || 'סרטון').trim(); let enc, h, bytes = null;
   try {
     if (su && !await new Promise(r => { exportGo = r; call('export_begin', name, false, 'mp4'); })) return note('הייצוא בוטל');
-    document.body.classList.add('making'); addEventListener('keydown', keys, true); busy(' '); $('#busy').replaceChildren(text, quit); quit.focus(); text.textContent = 'מתחיל…'; await breath(); const t0 = performance.now();
-    await film.record({ width, samples, fps: FPS, stopped: () => stop || !exporting, picture: async (c, k, n) => {
+    h = hold('מתחיל…'); await breath(); const t0 = performance.now();
+    await film.record({ width, samples, fps: FPS, stopped: h.stopped, picture: async (c, k, n) => {
       if (!enc) enc = await encoder(c.width, c.height); await enc.addFrame(c);
-      const left = (performance.now() - t0) / (k + 1) * (n - k - 1) / 1000; text.textContent = `מייצא סרטון: ${Math.floor((k + 1) / n * 100)}%${k > 8 ? ` · נשארו ${left > 90 ? `כ-${Math.round(left / 60)} דקות` : `כ-${Math.max(1, Math.round(left))} שניות`}` : ''}`; await breath();
+      const left = (performance.now() - t0) / (k + 1) * (n - k - 1) / 1000; h.say(`מייצא סרטון: ${Math.floor((k + 1) / n * 100)}%${k > 8 ? ` · נשארו ${left > 90 ? `כ-${Math.round(left / 60)} דקות` : `כ-${Math.max(1, Math.round(left))} שניות`}` : ''}`); await breath();
     } });
-    if (stop || !exporting) return exporting && note('הייצוא בוטל'); text.textContent = 'שומר את הקובץ…'; quit.disabled = true; await breath(); bytes = await enc.finalize();
+    if (h.stopped()) return exporting && note('הייצוא בוטל'); h.say('שומר את הקובץ…'); h.last(); await breath(); bytes = await enc.finalize();
     if (su) { await ask('export_file', name); for (let k = 0; k < bytes.length; k += 750000) await ask('export_chunk', base64(bytes.subarray(k, k + 750000))); await ask('export_write'); } // whole groups of 3 bytes, so the pieces join into one text
     if (exporting) note(`הסרטון יוצא (${(bytes.length / 1e6).toFixed(1)} MB)`);
-  } catch (e) { note('ייצוא הסרטון נכשל: ' + e.message, true); } finally { if (enc) enc.delete(); removeEventListener('keydown', keys, true); document.body.classList.remove('making'); exportGo = null; exporting = false; busy(''); fit(); film.restore(); }
+  } catch (e) { note('ייצוא הסרטון נכשל: ' + e.message, true); } finally { if (enc) enc.delete(); if (h) h.end(); exportGo = null; exporting = false; busy(''); fit(); film.restore(); }
   return bytes;
 }
 
+// ---------- a measurement of the speed on this computer (Ctrl+Shift+P), to be sent when something is slow
+async function measure() {
+  if (exporting || film.on || !model.tris) return; const next = () => new Promise(requestAnimationFrame), seen = R.camData, sort = l => [...l].sort((a, b) => a - b), mid = (l, k = .5) => Math.round(sort(l)[Math.floor(l.length * k)] * 10) / 10, say = [];
+  note('מודד מהירות, כמה שניות…'); let t = performance.now(); R.reset(); while (R.n < R.max && performance.now() - t < 20000) await next(); const full = performance.now() - t, frames = [], hands = []; t = performance.now();
+  for (let i = 0; i < 90; i++) { const a = performance.now(); go(orbit(R.camData, inches(R.toWorld(R.focus)), i < 45 ? 6 : -6, 0)); hands.push(performance.now() - a); await next(); frames.push(performance.now() - t); t = performance.now(); }
+  go(seen); const x = R.gl.getContext(), info = x.getExtension('WEBGL_debug_renderer_info'), st = S.style, w = st.edgeW, a = performance.now(); R.buildBase(S); const build = performance.now() - a; st.edgeW = w;
+  say.push('Axo Diagrams', navigator.userAgent.replace(/.*(Chrom\w*\/\d+).*/, '$1'), info ? x.getParameter(info.UNMASKED_RENDERER_WEBGL) : '?', `${R.full.x}x${R.full.y}`, `tris ${model.tris}, faces ${model.faces.length}, parts ${model.parts.length}, edges ${lineTable(R.m).n}, items ${scheme().items.length}`, `turn: frame ${mid(frames)} ms (95%: ${mid(frames, .95)}), hand ${mid(hands)} ms, slow ${slow}, scale ${R.scale.toFixed(2)}`, `round ${R.cost.toFixed(1)} ms, quick ${R.costQuick.toFixed(1)} ms, full picture ${Math.round(full)} ms, repaint ${Math.round(build)} ms`);
+  const text = say.join('\n'); let ok = true; try { await navigator.clipboard.writeText(text); } catch (e) { const q = el('textarea', { value: text }); document.body.append(q); q.select(); ok = document.execCommand('copy'); q.remove(); }
+  console.info(text); note(ok ? `סיבוב: ${mid(frames)} אלפיות שנייה לתמונה. הפירוט הועתק, אפשר להדביק ולשלוח` : text); return text;
+}
+
 // ---------- start
+let byKeys = false; // was the control that has the focus reached with the keyboard? Then the space bar belongs to it
 function start() {
   try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': t[0], 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', () => { drag = null; endBox(); }); o.addEventListener('pointercancel', () => { box = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; aimed2 = null; nearLine = null; overlay(); });
   o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint') return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
   addEventListener('keydown', e => {
-    if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(); }
+    if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(e.shiftKey); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && e.target.type !== 'text') { e.preventDefault(); return undo(true); }
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); return measure(); }
     if (film.on) return film.key(e);
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
     if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type === 'text') return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^Key[CXV]$/.test(e.code)) { if (e.code === 'KeyV' ? clip : !String(getSelection()) && (e.code === 'KeyX' ? cut() : copy())) { e.preventDefault(); if (e.code === 'KeyV') paste(); else panel(); } return; }
     if ((e.ctrlKey || e.metaKey) && /^Bracket/.test(e.code)) { e.preventDefault(); const up = e.code === 'BracketRight'; return reorder(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down'); }
     if (tool === 'paint' && (e.key === 'Shift' || e.key === 'Alt')) { dipping(true); if (e.key === 'Alt') e.preventDefault(); return; }
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName)) { if (e.code === 'KeyB') return setTool('paint'); if (e.code === 'Space') { e.preventDefault(); return setTool('select'); } } // as in SketchUp
-    if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if (e.key === 'Delete' || e.key === 'Backspace') tool === 'clean' ? wipe() : point !== null ? dropPoint(point) : remove();
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'SELECT' && !(e.code === 'Space' && byKeys && /^(INPUT|BUTTON)$/.test(e.target.tagName))) { if (e.code === 'KeyB') return setTool('paint'); if (e.code === 'Space') { e.preventDefault(); if (e.target.blur) e.target.blur(); return setTool('select'); } } // as in SketchUp
+    if (e.key === 'Enter' && draft) { e.preventDefault(); finish(); } else if ((e.key === 'Delete' || e.key === 'Backspace') && !/^(INPUT|SELECT)$/.test(e.target.tagName)) tool === 'clean' ? wipe() : point !== null ? dropPoint(point) : remove();
   });
+  addEventListener('keydown', e => { if (e.key === 'Tab' || /^Arrow/.test(e.key)) byKeys = true; }, true); addEventListener('pointerdown', () => { byKeys = false; }, true);
   addEventListener('keyup', e => { if (e.key === 'Shift' || e.key === 'Alt') dipping(false); });
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = cameraMenu; $('#cam-save').onclick = () => keepAngle(scheme(), R.camData);
-  $('#undo').onclick = undo; $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
+  $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#one').onclick = () => exportPng(false); $('#many').onclick = () => exportPng(true); $('#film-export').onclick = () => exportFilm();
   film = createVideo({ drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
@@ -825,5 +895,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, exportFilm, get model() { return model; }, units: () => units, marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, marked: () => [...marked], get film() { return film; } };
 start();

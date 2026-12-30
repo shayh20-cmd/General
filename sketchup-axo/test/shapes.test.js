@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 760 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=3'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const bx = await p.locator('#over').boundingBox(), at = async (x, y, z = .1) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
   const paint = () => p.evaluate(() => AXO.debug.S.schemes[0].paint), shapes = () => p.evaluate(() => AXO.debug.S.schemes[0].items.filter(i => i.kind === 'shape')), tool = n => p.click(`#tools [aria-label="${n}"]`), btn = t => p.click(`#panel button:text-is("${t}")`);
   // The outline closes a volume, where it meets the ground too; no line on an outward corner or a flat pavement edge.
@@ -29,7 +29,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   const pick = async (x, y, z) => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.mouse.click(...await at(x, y, z)); };
   await pick(71, -17, 15); assert.equal(await p.locator('.shapes').count(), 1); await p.locator('[data-part=item] [aria-label="בחירת צבע"]').fill('#3366cc'); await p.locator('[aria-label="צבע קו המתאר"]').fill('#cc0000'); s = await shapes(); assert.deepEqual([s[1].fill, s[1].line], ['#3366cc', '#cc0000']); await p.waitForFunction(() => AXO.debug.R.n >= 3); await p.screenshot({ path: out + '/shapes.png' });
   await btn('מול הצופה'); assert((await shapes())[1].stand); await btn('על המשטח'); s = await shapes(); assert(!s[1].stand && Math.abs(s[1].rot - s[1].turn) < .01);
-  await p.click('[data-none=fill]'); await pick(-20, 24, .1); assert.equal(await p.locator('.shapes').count(), 0); await pick(71, -17, 15); assert.equal(await p.locator('.shapes').count(), 1, 'see-through shape can be picked');
+  await p.click('[data-word="@none"]'); await pick(-20, 24, .1); assert.equal(await p.locator('.shapes').count(), 0); await pick(71, -17, 15); assert.equal(await p.locator('.shapes').count(), 1, 'see-through shape can be picked');
   await p.keyboard.press('Delete'); assert.equal((await shapes()).length, 3); await p.click('#undo'); assert.equal((await shapes()).length, 4);
   await pick(-40, 3, .1); const a = await at(-40, 3), w = await at(21, -36, 20); await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move((a[0] + w[0]) / 2, (a[1] + w[1]) / 2, { steps: 3 }); await p.mouse.move(...w, { steps: 3 }); await p.mouse.up(); s = await shapes(); assert(Math.abs(s[0].n[2]) < .01 && s[0].rot === 0, 'climbs the wall ' + s[0].n);
   // Text: along the ground, straight on a wall, facing the viewer; with a plate behind it.

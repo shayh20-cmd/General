@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 760 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=2'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=2'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const bx = await p.locator('#over').boundingBox(), cars = i => p.evaluate(i => AXO.debug.S.schemes[i].items.filter(q => q.icon === 'car').map(q => ({ id: q.id, pts: q.pts, color: q.color })), i), tab = n => p.click(`#tabs button:nth-child(${n})`), menu = () => p.locator('#menu button span').allTextContents(), act = t => p.click(`#menu button:has(span:text-is("${t}"))`);
   // The head of the pin, above its point.
   const spot = async () => { const q = await p.evaluate(() => { const { R, S } = AXO.debug, it = S.schemes[2].items.find(q => q.icon === 'car'), [x, y] = R.project(R.toLocal(it.pts[0])); for (let d = 0; d < 120; d += 3) if (R.markAt(x, y - d, S.schemes[2].items) === it.id && R.markAt(x, y - d - 6, S.schemes[2].items) === it.id) return [x, y - d - 3]; }); return [q[0] + bx.x, q[1] + bx.y]; };

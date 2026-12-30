@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 900 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text().slice(0, 600))); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=12'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text().slice(0, 600))); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=12'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const bx = await p.locator('#over').boundingBox(), at = async (x, y, z) => { const q = await p.evaluate(([x, y, z]) => { const { R } = AXO.debug; return R.project(R.toLocal([x * .94 - y * .34, x * .34 + y * .94, z])); }, [x, y, z]); return [q[0] + bx.x, q[1] + bx.y]; };
   const paint = () => p.evaluate(() => AXO.debug.S.schemes[0].paint), T = '[data-part=paint] ', settle = () => p.waitForFunction(() => AXO.debug.R.n >= 12), col = (n, v) => p.locator(`${T}input[aria-label="${n}"]`).fill(v);
   // Mean and spread of the picture around a place in the model.

@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 860 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=6'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=6'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
   const S = (f, a) => p.evaluate(f, a), tab = i => p.click(`#tabs button:nth-child(${i})`), cam = () => S(() => { const c = AXO.debug.R.camData; return [...c.eye, ...c.target, c.persp ? -c.fov : c.height].map(v => Math.round(v)); }), box = await p.locator('#over').boundingBox();
   const turn = async (dx, dy) => { await p.mouse.move(box.x + 300, box.y + 300); await p.mouse.down({ button: 'right' }); await p.mouse.move(box.x + 300 + dx, box.y + 300 + dy, { steps: 4 }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(150); };
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3), state = async () => (await drift()) ? 'שונתה' : (await S(() => AXO.debug.S.schemes[AXO.debug.S.cur].cam)) ? 'שמורה' : 'משותפת', drift = () => p.locator('#cam-save').isVisible();

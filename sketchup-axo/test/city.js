@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), errs = [], part = process.argv[2] || 'use', n = process.argv[3] || 12; // parts: look, use, size
-  const open = async (c, size) => { const p = await c.newPage(); await p.setViewportSize(size); p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?n=' + n); await p.waitForFunction(() => AXO.debug.S); return p; };
+  const open = async (c, size) => { const p = await c.newPage(); await p.setViewportSize(size); p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=' + n); await p.waitForFunction(() => AXO.debug.S); return p; };
   if (part !== 'size') {
   const c = await b.newContext(), p = await open(c, { width: 1360, height: 860 }), settle = () => p.waitForFunction(() => AXO.debug.R.n >= AXO.debug.R.max, null, { timeout: 90000 }), S = () => p.evaluate(() => JSON.parse(JSON.stringify(AXO.debug.S)));
   if (part === 'look') for (const [i, t] of ['מצב קיים', 'פרוגרמה', 'תנועה', 'שטחים ירוקים'].entries()) { await p.click(`#tabs button:text-is("${t}")`); await settle(); await p.screenshot({ path: `${out}/demo-${i + 1}.png` }); }
