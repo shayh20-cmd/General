@@ -10,6 +10,7 @@ import { paintOf, SOURCE, BARE } from './state.js';
 import { PATTERN, TEXTURES, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { lineTable, cutSets, owner } from './lines.js';
 import { contours, part as firstPart } from './contour.js';
+import { landParts, shareOf } from './topo.js';
 import { heightKey, heights, deform } from './heights.js';
 import { layerTest, isHidden } from './layers.js';
 import { turn } from './model.js';
@@ -180,6 +181,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     return m.faces.map((f, i) => {
       const L = own[f.part] ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
       const [mode, a] = off(m.parts[f.part], f.layer) ? ['h', 1] : this.showing(L, f); if (mode !== 'h' && L.t) used.add(L.t);
+      const land = f.land && state.land && state.land[f.land]; if (land && land.fill === 'steps' && !(sc.noLand || {})[f.land]) return { mode, a, top: f.band < 0 ? C(land.side) : C(land.from).lerp(C(land.to), shareOf(m.topo.get(f.land), f.band)) };
       return { mode, a, top: t ? T0.c : L.t !== BARE && (st.materials || L.t === SOURCE) && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
     });
   }
@@ -206,7 +208,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const parted = this.partModes(paint), info = this.faceInfo(state, state.schemes[state.cur]), tex = info.some(q => q.tex && q.mode !== 'h');
     // When only colours changed, only they are written again: in a big model that is the difference between at once and half a second.
     const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide]), was = this.built; this.unfair = true;
-    if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.restyle(st); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
+    if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.landLines(state, state.schemes[state.cur]); this.restyle(st); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; this.glass = null; lineTable(m); const cuts = cutSets(state.cut); this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
     const base = C(st.base), place = new Int32Array(m.tris), made = [];
     this.info = info;
@@ -241,9 +243,20 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       if (st.edgeW > 0) { if (a.length) this.shift.push([this.line(this.base, a, st.edge, st.edgeW), near]); if (b.length) this.shift.push([this.line(this.base, b, C(st.edge).lerp(WHITE, .3), Math.max(.4, st.edgeW * .6)), near]); }
     } else if (st.edgeW > 0 && E[0].length) this.shift.push(edges[0] = [this.line(this.base, E[0], st.edge, st.edgeW), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
     if (st.edgeW > 0 && E[1].length) edges[1] = [this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7))];
-    const ground = this.base.userData.ground = this.groundOf(st); this.rims(state, true);
+    const ground = this.base.userData.ground = this.groundOf(st); this.landLines(state, state.schemes[state.cur]); this.rims(state, true);
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.built = { base: this.base, m, want, parted, info, tex, sketch: st.sketch, place, made, edges, turned, yaw: m.yaw, ground, low: low.clone() }; this.reset();
+  }
+  // The contour lines of the land that are seen in a view, as [part, colour, width, dash, points]. Every fifth can be bolder.
+  landSet(state, sc, how) {
+    const m = this.m, off = m.topo && layerTest(m, sc.hide), out = []; if (m.topo) for (const [key, T] of m.topo) {
+      const L = state.land && state.land[key]; if (!L || !L.line || (sc.noLand || {})[key] || off(m.parts[T.part]) || this.look(T.part, null, sc.paint).m === 'h') continue; const [a, b] = how ? how[T.part] : [1, 0];
+      for (const bold of [false, true]) { const p = []; for (const { k, pts } of T.lines) if ((L.bold && k % 5 === 0) === bold) for (let i = 1; i < pts.length; i++) p.push(pts[i - 1][0], pts[i - 1][1] * a + b, pts[i - 1][2], pts[i][0], pts[i][1] * a + b, pts[i][2]); if (p.length) out.push([T.part, L.line.c, L.line.w * (bold ? 2 : 1), L.line.d, p]); }
+    } return out;
+  }
+  landLines(state, sc) {
+    const was = this.landL; if (was && was.base === this.base) for (const l of was.list) { this.base.remove(l); l.geometry.dispose(); l.material.dispose(); this.shift = this.shift.filter(q => q[0] !== l); } this.landL = { base: this.base, list: [] };
+    for (const [, c, w, d, p] of this.landSet(state, sc, this.m !== this.m0 ? heights(this.m0, sc.paint) : null)) { const l = this.line(this.base, p, c, w, d); this.shift.push([l, 0, w]); this.landL.list.push(l); }
   }
   // Another colour or width of the lines, another background: the same model.
   restyle(st) {
@@ -614,12 +627,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // Parts that are land: many sloped faces that look up, over a place much wider than it is high. `step` is the usual size of a face.
   get lands() {
-    const m = this.m; if (m.lands) return m.lands; const q = m.parts.map(() => ({ n: 0, up: 0, all: 0, e: 0, b: [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity] })), P = m.pos;
-    for (let t = 0; t < m.tris; t++) {
-      const i = t * 9, o = q[m.faces[m.triFace[t]].part], ax = P[i + 3] - P[i], ay = P[i + 4] - P[i + 1], az = P[i + 5] - P[i + 2], bx = P[i + 6] - P[i], by = P[i + 7] - P[i + 1], bz = P[i + 8] - P[i + 2], nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, l = Math.hypot(nx, ny, nz) || 1, u = Math.abs(ny) / l;
-      o.all += l; if (u > .3) { o.up += l; if (u < .9999) { o.n++; o.e += Math.hypot(ax, az); } } for (let k = 0; k < 9; k += 3) for (let c = 0; c < 3; c++) { const v = P[i + k + c]; if (v < o.b[c * 2]) o.b[c * 2] = v; if (v > o.b[c * 2 + 1]) o.b[c * 2 + 1] = v; }
-    }
-    m.lands = new Map(); q.forEach((o, i) => { const w = Math.min(o.b[1] - o.b[0], o.b[5] - o.b[4]), h = o.b[3] - o.b[2]; if (o.n >= 12 && o.up > o.all * .45 && w > h * 2) m.lands.set(i, { step: o.e / o.n }); }); return m.lands;
+    const m = this.m; return m.lands || (m.lands = landParts(m));
   }
   // Height of the land at a place in plan, or null where there is none.
   landAt(x, z) {

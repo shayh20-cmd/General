@@ -185,6 +185,9 @@ export function prepare(R, state, n, subj) {
         if (mode[i]) add(mode[i] > 0 ? b : a, 0); else if (ia && ib && (a === 'x') === (b === 'x')) add(b, 0); else { if (ia) add(a, -1); if (ib) add(b, 1); }
       }
     });
+    // Contour lines go with their land; those of one view only come or go with the lines.
+    { const a = R.landSet(state, A, hB), b = R.landSet(state, B, hB), id = q => JSON.stringify(q.slice(0, 4)), inA = new Set(a.map(id)), inB = new Set(b.map(id));
+      for (const [q, show] of [...b.map(q => [q, inA.has(id(q)) ? 0 : 1]), ...a.filter(q => !inB.has(id(q))).map(q => [q, -1])]) { const [i, c, w, d, p] = q, P = [], K = [], at = [], put = (l, fl, bl) => { P.push(...l[0], ...l[1]); at.push(i, mode[i] ? 0 : show); K.push(fl, bl, 0); }; for (let e = 0; e < p.length; e += 6) { const l = [p.slice(e, e + 3), p.slice(e + 3, e + 6)]; if (apart.has(i)) pieces(apart.get(i), l, put); else put(l, 0, 0); } if (P.length) clip.shift.push([moving(R.line(clip.base, P, c, w, d), at, u, K), 0, w]); } }
     if (st.edgeW > 0) { if (E[0].p.length) clip.shift.push([moving(R.line(clip.base, E[0].p, st.edge, st.edgeW), E[0].a, u, E[0].k), 0, st.edgeW]); if (E[1].p.length) moving(R.line(clip.base, E[1].p, C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7)), E[1].a, u, E[1].k); }
     R.seen = clip.seen; R.seenCut = clip.seenCut; R.shift = clip.shift; R.groundOf(st); if (rim) R.rim = clip.rim = rimsOf(R, clip, rimKeys, rim.on, oA, oB);
     // ---------- drawn elements: the same one in both views stands still
