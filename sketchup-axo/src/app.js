@@ -1114,9 +1114,9 @@ function legendRows(film) { // `film`: what shows at that moment
 function drawLegend(c, W, H, rows) {
   if (!rows.length) return; const k = H / 700, x = W - 26 * k, up = 23, head = rows.title ? 28 : 0, tall = rows.length * up + head + 14, font = (n, b) => `${b ? '600 ' : ''}${n * k}px "Segoe UI",Arial,sans-serif`;
   c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.font = font(15, true); const room = W * .4; let title = rows.title || ''; if (c.measureText(title).width > room) { while (title && c.measureText(title + '…').width > room) title = title.slice(0, -1); title += '…'; }
-  const wide = c.measureText(title).width; c.font = font(14); const w = Math.max(wide, ...rows.map(r => c.measureText(r.t.name).width + (r.line ? 38 : 24) * k)) + 28 * k; let y = H - (tall + 14) * k;
+  const wide = c.measureText(title).width, bare = rows.bare; c.font = font(14); const w = Math.max(wide, ...rows.map(r => c.measureText(r.t.name).width + (r.line ? 38 : 24) * k)) + 28 * k; let y = H - (tall + 14) * k;
   // An almost solid card: the names are read over a busy city too.
-  c.fillStyle = '#fffffff4'; c.strokeStyle = '#00000018'; c.lineWidth = k; c.beginPath(); c.rect(x - w + 14 * k, y, w, tall * k); c.fill(); c.stroke(); y += 7 * k + up * k / 2;
+  c.fillStyle = '#fffffff4'; c.strokeStyle = '#00000018'; c.lineWidth = k; c.beginPath(); c.rect(x - w + 14 * k, y, w, tall * k); const box = [x - w + 14 * k, y, w, tall * k]; if (!bare) { c.fill(); c.stroke(); } y += 7 * k + up * k / 2;
   if (title) { c.fillStyle = '#1b2126'; c.font = font(15, true); c.fillText(title, x, y + k); y += head * k; c.font = font(14); }
   for (const { t, line } of rows) {
     c.fillStyle = c.strokeStyle = t.color;
@@ -1124,6 +1124,12 @@ function drawLegend(c, W, H, rows) {
     else { const s = Math.max(2, Math.min(6, t.width * 2)) * k; c.lineWidth = s; c.lineCap = t.dash === 'dotted' ? 'round' : 'butt'; c.setLineDash(t.dash === 'dashed' ? [s * 2, s * 1.2] : t.dash === 'dotted' ? [.01, s * 1.8] : []); c.beginPath(); c.moveTo(x - 28 * k, y); c.lineTo(x, y); c.stroke(); c.setLineDash([]); }
     c.fillStyle = '#23292e'; c.fillText(t.name, x - (line ? 38 : 24) * k, y + k); y += up * k;
   }
+  return box;
+}
+// The legend as a picture of its own, in the size it has in a picture of W by H. On white, without the frame of the card.
+function legendAlone(W, H) {
+  const rows = legendRows(); if (!rows.length) return null; rows.bare = true; const c = el('canvas', { width: W, height: H }), [x, y, w, h] = drawLegend(c.getContext('2d'), W, H, rows).map(Math.round), o = el('canvas', { width: w, height: h }), g = o.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.drawImage(c, -x, -y); return o.toDataURL('image/png').split(',')[1];
 }
 function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, rows); }
 
@@ -1131,11 +1137,11 @@ function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#leg
 let exportGo = null;
 const frame = () => new Promise(r => setTimeout(r, 0));
 const ask = (n, ...a) => new Promise(r => su[n](...a, { onCompleted: r }));
-async function render(width, stopped) {
+async function render(width, stopped, apart) {
   R.resize(width, Math.round(width * page.h / page.w), 1); R.max = R.samples; // everything in the picture goes by its height, so it is the same picture, only larger
   const cost = R.cost; let t = performance.now(), some = 1; while (R.step()) if (R.n % some === 0 || performance.now() - t > 60) { R.sent(); do await frame(); while (!R.ready()); some = performance.now() - t > 150 * some ? 1 : 4; t = performance.now(); if (stopped()) return null; } // never far ahead of the graphics card, or the button that stops would wait for it
   R.cost = cost;
-  const c = el('canvas', { width: R.cv.width, height: R.cv.height }), x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); drawLegend(x, c.width, c.height, legendRows()); return c.toDataURL('image/png').split(',')[1];
+  const c = el('canvas', { width: R.cv.width, height: R.cv.height }), x = c.getContext('2d'); x.drawImage(R.cv, 0, 0); if (!apart) drawLegend(x, c.width, c.height, legendRows()); return c.toDataURL('image/png').split(',')[1];
 }
 // While a file is made nothing else can be pressed, only the button that gives it up.
 function hold(first) { setBulb(false);
@@ -1143,18 +1149,21 @@ function hold(first) { setBulb(false);
   document.body.classList.add('making'); addEventListener('keydown', keys, true); busy(' '); $('#busy').replaceChildren(text, quit); quit.focus(); text.textContent = first;
   return { say: t => { text.textContent = t; }, stopped: () => stop || !exporting, last: () => { quit.disabled = true; }, end: () => { removeEventListener('keydown', keys, true); document.body.classList.remove('making'); busy(''); } };
 }
+// Is there a legend in what is exported: in the open view, or in any of them?
+const keysIn = multi => legendRows().length > 0 || (multi && S.schemes.some(s => styleOf(S, s).legend));
 async function exportPng(multi) {
   if (exporting || !S) return; exporting = true; draft = null; closeMenu(); overlay();
-  const was = S.cur, W = +$('#size').value, sent = [], seen = R.camData; let h;
+  const was = S.cur, W = +$('#size').value, sent = [], seen = R.camData, apart = $('#keys').value === 'apart' && keysIn(multi); let h, keys = 0;
+  const put = async (name, png) => { if (!su) return; await ask('export_file', name); for (let k = 0; k < png.length; k += 1e6) await ask('export_chunk', png.slice(k, k + 1e6)); await ask('export_write'); };
   try {
-    const ok = su ? await new Promise(r => { exportGo = r; call('export_begin', scheme().name, multi); }) : true; if (!ok) return note('הייצוא בוטל');
+    const ok = su ? await new Promise(r => { exportGo = r; call('export_begin', scheme().name, multi || apart); /* two files go into a folder */ }) : true; if (!ok) return note('הייצוא בוטל');
     h = hold('מתחיל…'); const n = multi ? S.schemes.length : 1;
     for (let i = 0; i < S.schemes.length; i++) {
       if (!multi && i !== was) continue; S.cur = i; h.say(`מייצא: ${scheme().name}${n > 1 ? ` (${i + 1} מתוך ${n})` : ''}`); await frame(); wear(); if (multi) look(angleOf(scheme())); R.buildBase(S); R.buildMarks(S);
-      const png = await render(W, h.stopped); if (!png) { if (exporting) note(sent.length ? `הייצוא נעצר. ${sent.length === 1 ? 'תמונה אחת כבר נשמרה' : `${sent.length} תמונות כבר נשמרו`}` : 'הייצוא בוטל'); return sent; } const name = `${String(i + 1).padStart(2, '0')} ${scheme().name}`; sent.push(png);
-      if (su) { await ask('export_file', name); for (let k = 0; k < png.length; k += 1e6) await ask('export_chunk', png.slice(k, k + 1e6)); await ask('export_write'); }
+      const png = await render(W, h.stopped, apart); if (!png) { if (exporting) note(sent.length ? `הייצוא נעצר. ${sent.length === 1 ? 'תמונה אחת כבר נשמרה' : `${sent.length} תמונות כבר נשמרו`}` : 'הייצוא בוטל'); return sent; } const name = `${String(i + 1).padStart(2, '0')} ${scheme().name}`; sent.push(png);
+      await put(name, png); const key = apart && legendAlone(W, Math.round(W * page.h / page.w)); if (key) { await put(name + ' - מקרא', key); keys++; }
     }
-    if (su && multi) call('export_done'); if (exporting) note(sent.length > 1 ? `יוצאו ${sent.length} תמונות` : 'התמונה יוצאה');
+    if (su && (multi || apart)) call('export_done'); if (exporting) note((sent.length > 1 ? `יוצאו ${sent.length} תמונות` : 'התמונה יוצאה') + (keys ? (keys > 1 ? `, ו־${keys} מקראות בקבצים נפרדים` : ', והמקרא בקובץ נפרד') : ''));
   } catch (e) { note('הייצוא נכשל: ' + e.message, true); } finally { exportGo = null; exporting = false; if (h) h.end(); S.cur = was; R.setCamera(seen); busy(''); fit(); all(); }
   return sent;
 }
@@ -1234,7 +1243,7 @@ function start() {
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#tabs').addEventListener('wheel', e => { const t = $('#tabs'); if (e.deltaY && t.scrollWidth > t.clientWidth) { e.preventDefault(); t.scrollLeft -= e.deltaY; } }, { passive: false }); // the first view is on the right
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
-  const out = on => { $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
+  const out = on => { if (on) $('#keys-row').hidden = !S || !keysIn(true); $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
   $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();
   film = createVideo({ drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: () => R.setCamera({ ...angle(S.cam || free), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };

@@ -4,7 +4,7 @@ require 'sketchup.rb'
 require 'extensions.rb'
 
 module AxoDiagrams
-  VERSION = '0.39.0'
+  VERSION = '0.40.0'
   unless file_loaded?(__FILE__)
     ext = SketchupExtension.new('Axo Diagrams', File.join('axo_diagrams', 'main'))
     ext.description = 'Axonometric analysis diagrams drawn over the current view.'
