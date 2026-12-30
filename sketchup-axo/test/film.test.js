@@ -134,4 +134,13 @@ async function mp4() {
   await p.evaluate(() => { calls.length = 0; }); await p.click('#film-export'); await p.waitForFunction(() => /\d%/.test(document.querySelector('#busy').textContent)); await p.click('#busy button'); await p.waitForFunction(() => document.querySelector('#busy').hidden); assert.deepEqual((await p.evaluate(() => calls)).map(c => c[0]), ['export_begin']); assert.equal(await p.locator('#note').textContent(), 'הייצוא בוטל'); assert.deepEqual(await size(), was);
   assert.deepEqual(errs, []); await b.close();
 }
-({ odd, library, fade, styles, moves, rings, extras, mp4 }[process.argv[2]] || main)().then(() => console.log('film ok', process.argv[2] || '')).catch(e => { console.error(e); process.exit(1); });
+// A see-through volume throws the same part of a shadow in the film as in the still picture, with few samples as with many.
+async function glass() {
+  const { b, p, errs } = await open(); await p.evaluate(() => { const { S, R } = AXO.debug; for (const s of S.schemes.slice(0, 2)) { for (const k in s.paint) if (k.startsWith('proj')) delete s.paint[k]; s.items = []; s.paint.proj = { t: '#ffffff', m: 'x', a: .6 }; } S.schemes.splice(2); S.style.edgeW = 0; S.style.legend = false; S.cur = 1; R.samples = 24; R.buildBase(S); R.buildMarks(S); window.pics = {}; });
+  const take = (name, n) => p.evaluate(([name, n]) => { const { R } = AXO.debug, c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); R.reset(); R.max = Math.max(n, R.max); while (R.n < n) R.step(true); R.present(); c.width = 600; c.height = 400; x.drawImage(R.cv, 0, 0, 600, 400); pics[name] = x.getImageData(0, 0, 600, 400).data; }, [name, n]);
+  await take('still', 24); await film(p); await p.evaluate(() => AXO.debug.film.seek(7.99)); await take('many', 24); await take('few', 6); await p.screenshot({ path: out + '/film-glass.png' });
+  const off = await p.evaluate(() => { const l = []; AXO.debug.R.base.traverse(o => { if (o.isMesh && o.material.transparent && o.castShadow) { o.castShadow = false; l.push(o); } }); return l.length; }); await take('none', 24);
+  const t = await p.evaluate(() => { const o = { size: 0, still: 0, many: 0, few: 0, none: 0 }; for (let i = 0; i < pics.none.length; i += 4) if (pics.none[i] - pics.many[i] > 8) { o.size++; for (const k in pics) o[k] += pics[k][i]; } for (const k in pics) o[k] = Math.round(o[k] / o.size * 10) / 10; return o; }); console.log('glass', off, t);
+  assert(off > 0 && t.size > 1500, 'there is a shadow'); assert(t.none - t.many > 10); assert(Math.abs(t.still - t.many) < 5, 'as in the still picture'); assert(Math.abs(t.few - t.many) < 6, 'and while it plays'); assert.deepEqual(errs, []); await b.close();
+}
+({ glass, odd, library, fade, styles, moves, rings, extras, mp4 }[process.argv[2]] || main)().then(() => console.log('film ok', process.argv[2] || '')).catch(e => { console.error(e); process.exit(1); });

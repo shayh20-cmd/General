@@ -62,7 +62,7 @@ function inject(s, u, look, tex, whole, glass) {
   s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (glass ? 'attribute vec2 aO;varying vec2 vO;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
     .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (glass ? 'vO=aO;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
     .replace('#include <project_vertex>', '#include <project_vertex>\nif(aOff)gl_Position=vec4(2.,2.,2.,1.);');
-  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (glass ? 'varying vec2 vO;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole));
+  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (glass ? 'varying vec2 vO;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole) + (glass === 'shade' ? 'if(aGrain()>=mix(vO.x,vO.y,aShow)*.7)discard;\n' : ''));
   if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (glass ? 'diffuseColor.a=mix(vO.x,vO.y,aShow);' : '') + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);if(vY.y>2.5&&vX.x>0.&&vX.x<1.&&abs(vX.z)<.5){float d=(vX.y-vX.x)*15.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.25,1.4,1.5),exp(-d*d)*.95);}}');
 }
 const withKey = (m, f, key) => { m.onBeforeCompile = f; m.customProgramCacheKey = () => key; return m; };
@@ -167,14 +167,14 @@ export function prepare(R, state, n, subj) {
     buf.forEach((Q, x) => {
       if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
       const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
-      if (x) { withKey(mat, s => inject(s, u, true, tex, false, true), key + 'x'); farFirst(g, R.cam, R.dir); } else {
+      if (x) { withKey(mat, s => inject(s, u, true, tex, false, true), key + 'x'); farFirst(g, R.cam, R.dir); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u, false, false, false, 'shade'), 'filmshade'); } else { // a part of a shadow, as in the still picture: by grain, so that even one sample has the right tone
         R.shaded(mat, s => inject(s, u, true, tex), key); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u), 'filmdepth');
         const nm = new T.Mesh(g, withKey(new T.MeshNormalMaterial({ side: T.DoubleSide, ...off }), s => inject(s, u, false, false, true), 'filmnormal')); nm.frustumCulled = false; clip.solid.add(nm);
         const mb = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vS=aRow(aX.x,2).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vS;' + GRAIN + 'void main(){' + CUT(true) + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mb);
         body.frustumCulled = false; clip.mask.add(body); clip.body = { on: new Float32Array(N), free: () => mb.dispose() };
       }
       if (rim) rimBody(clip, g, u, x);
-      mesh.castShadow = !x; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
     });
     // ---------- lines
     const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [], e: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
