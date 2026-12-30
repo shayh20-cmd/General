@@ -109,10 +109,9 @@ window.sketchup = {
 addEventListener('DOMContentLoaded', () => {
   const button = (id, text, fn, before) => { const b = document.createElement('button'); b.id = id; b.textContent = text; b.onclick = fn; before.before(b); return b; };
   $('#view').textContent = 'איפוס זווית'; $('#view').title = ''; $('#refresh').textContent = 'הדמיית שינוי במודל'; $('#refresh').title = 'משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
-  $('#one').textContent = 'תצוגת ייצוא'; $('#many').textContent = 'כל המבטים';
   button('copy', 'העתקת הסגנון', async () => {
     const t = JSON.stringify({ style: AXO.debug.S.style, arrowTypes: AXO.debug.S.arrowTypes, fillTypes: AXO.debug.S.fillTypes });
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }
-  }, $('#note'));
-  button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } changed = false; send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#note'));
+  }, $('#tip'));
+  button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } changed = false; send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#tip'));
 });

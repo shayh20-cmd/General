@@ -1,31 +1,40 @@
-// The parts of the panel: filter, folding, order by dragging and by keyboard, kept after a reload.
+// The arrangement of the screen: three fixed parts of the panel, the views as pictures, the export button, the message over the picture.
 const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), fs = require('fs'), out = path.join(__dirname, 'out');
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1200, height: 760 } }), errs = [];
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=2'); const ready = () => p.waitForFunction(() => window.AXO && AXO.debug.S); await ready();
-  const order = () => p.locator('#panel section').evaluateAll(q => q.map(s => s.dataset.part).join()), open = () => p.locator('#panel section:has(.body)').evaluateAll(q => q.map(s => s.dataset.part).join()), head = k => p.locator(`[data-part=${k}] h2`), tool = n => p.click(`#tools [aria-label="${n}"]`);
-  assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), 'item,style');
-  // Folding by the title and by the arrow.
-  await head('style').click(); assert.equal(await open(), 'item'); await p.click('[data-part=style] .fold'); assert.equal(await open(), 'item,style'); await p.click('[data-part=views] .fold'); assert.equal(await open(), 'views,item,style'); assert.equal(await p.locator('#layers').count(), 0); await head('views').click(); assert.equal(await open(), 'item,style');
-  assert.deepEqual(await p.locator('#tabs button').allTextContents(), ['מצב קיים', 'פרוגרמה', 'תנועה', 'שטחים ירוקים'], 'only the views');
-  // Filter.
-  await p.click('#filter'); await p.screenshot({ path: out + '/panel-filter.png' }); const box = n => p.locator('.choices label', { hasText: n }).locator('input'); await box('סגנון').uncheck(); await box('אלמנט').uncheck(); assert.equal(await order(), 'views,paint'); assert(/2 מתוך 4/.test(await p.textContent('#filter')));
-  // A tool brings its part back; with nothing picked the paint part only says what to do.
-  await tool('טקסט'); assert.equal(await order(), 'views,item,paint'); assert.equal(await head('item').textContent(), 'טקסט'); await head('paint').click(); assert.equal(await p.locator('#tools [data-t=paint]').count(), 1); assert(/בוחרים קבוצה/.test(await p.textContent('[data-part=paint] .body'))); assert.equal(await p.locator('[data-part=paint] button:disabled').count(), 2); await box('סגנון').check(); await p.click('#filter');
-  // The order is dragged inside the filter list only: nothing on a plain click, a new order on release, no change on Escape.
-  assert.equal(await p.locator('.grab').count(), 0, 'clean panel'); await p.click('#filter');
-  const drag = async (k, rows, end) => { const g = p.locator(`[data-row=${k}] .grab`); await g.scrollIntoViewIfNeeded(); const q = await g.boundingBox(), x = q.x + 14, y = q.y + 13, dy = rows * 30; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + dy / 2); await p.mouse.move(x, y + dy); if (end) await end(); await p.mouse.up(); };
-  const was = await open(); await drag('views', .06); assert.equal(await order(), 'views,item,paint,style'); assert.equal(await open(), was);
-  await drag('views', 2, () => p.screenshot({ path: out + '/panel-drag.png' })); assert.equal(await order(), 'item,paint,views,style');
-  await drag('style', -9, () => p.keyboard.press('Escape')); assert.equal(await order(), 'item,paint,views,style'); await drag('style', -9); assert.equal(await order(), 'style,item,paint,views');
-  await p.focus('[data-row=style] .grab'); await p.keyboard.press('ArrowDown'); assert.equal(await order(), 'item,style,paint,views'); await p.keyboard.press('ArrowUp'); assert.equal(await order(), 'style,item,paint,views');
-  // A part that is filtered out can be placed too, and shows there when it returns.
-  await box('אלמנט').uncheck(); await drag('item', 2); assert.equal(await order(), 'style,paint,views'); await box('אלמנט').check(); assert.equal(await order(), 'style,paint,views,item');
-  const kept = [await order(), await open()]; await p.reload(); await ready(); assert.deepEqual([await order(), await open()], kept);
-  // Picking a unit opens the paint part, letting go folds it; one opened by hand stays.
-  const paintOpen = () => p.locator('[data-part=paint] .body').count(); if (await paintOpen()) await head('paint').click(); await tool('בחירה'); const spot = await p.evaluate(() => { const { R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(), [x, y] = R.project(R.toLocal([20 * .94 + 26 * .34, 20 * .34 - 26 * .94, 45])); return [x + o.x, y + o.y]; }), pick = () => p.mouse.click(...spot); await pick(); assert.equal(await paintOpen(), 1); await p.keyboard.press('Escape'); assert.equal(await paintOpen(), 0); await pick(); await tool('טקסט'); assert.equal(await paintOpen(), 0); await tool('בחירה'); await head('paint').click(); await pick(); await p.keyboard.press('Escape'); assert.equal(await paintOpen(), 1);
-  // Folding does not lose what is selected, and the panel stays where it was scrolled.
-  await p.click('[data-part=style] .seg button:nth-child(2)'); assert.equal(await p.getAttribute('[data-part=style] .seg button:nth-child(2)', 'aria-pressed'), 'true');
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1280, height: 820 } }), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.join(__dirname, '../dist/demo.html') + '?flat&n=2'); await p.waitForFunction(() => window.AXO && AXO.debug.S);
+  const parts = () => p.locator('#panel section').evaluateAll(q => q.map(s => s.dataset.part).join()), now = () => p.getAttribute('#parts [aria-pressed=true]', 'data-tab'), go = k => p.click(`[data-tab=${k}]`), tool = n => p.click(`#tools [aria-label="${n}"]`), S = () => p.evaluate(() => JSON.parse(JSON.stringify(AXO.debug.S))), names = () => p.locator('#tabs .card').allTextContents(), note = () => p.textContent('#note');
+  // ---- three parts
+  assert.equal(await now(), 'edit'); assert.equal(await parts(), 'item'); await go('layers'); assert.equal(await parts(), 'views'); await go('style'); assert.equal(await parts(), 'style'); await p.click('[data-part=style] .seg button:nth-child(2)'); assert.equal(await now(), 'style', 'work in a part does not leave it');
+  // What is picked, or a tool, always comes under the first one.
+  const spot = await p.evaluate(() => { const { R } = AXO.debug, o = document.querySelector('#over').getBoundingClientRect(), [x, y] = R.project(R.toLocal([20 * .94 + 26 * .34, 20 * .34 - 26 * .94, 45])); return [x + o.x, y + o.y]; });
+  await p.mouse.click(...spot); assert.equal(await now(), 'edit'); assert.equal(await parts(), 'paint'); await go('layers'); await go('edit'); assert.equal(await parts(), 'paint', 'still picked'); await p.keyboard.press('Escape'); assert.equal(await parts(), 'item');
+  await go('style'); await tool('טקסט'); assert.equal(await now(), 'edit'); assert.equal(await p.textContent('[data-part=item] h2'), 'טקסט'); await tool('דלי צבע'); assert.equal(await parts(), 'paint'); await tool('בחירה');
+  // An element that is picked in the list keeps the list.
+  await go('layers'); await p.click('[data-k^=">"][aria-label="פתיחת טקסטים"]'); await p.click('.pick:text-is("רחוב הרצל")'); assert.equal(await now(), 'layers'); assert.equal(await p.evaluate(() => AXO.debug.chosen().length), 1); await p.keyboard.press('Escape');
+  // ---- the views as pictures
+  assert.deepEqual(await names(), ['מצב קיים', 'פרוגרמה', 'תנועה', 'שטחים ירוקים']);
+  const pics = () => p.evaluate(() => [...document.querySelectorAll('.card canvas')].map(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0, on = 0; for (let i = 0; i < d.length; i += 4) { s = (s * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) % 1e9; on += d[i + 3] > 0; } return on ? s : 0; })), ready = was => p.waitForFunction(was => { const l = [...document.querySelectorAll('.card canvas')].map(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0, on = 0; for (let i = 0; i < d.length; i += 4) { s = (s * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) % 1e9; on += d[i + 3] > 0; } return on ? s : 0; }); return l.every(Boolean) && (!was || JSON.stringify(l) !== was); }, was, { timeout: 60000, polling: 400 });
+  await ready(null); const a = await pics(); assert.equal(new Set(a).size, 4, 'each its own picture'); await p.screenshot({ path: out + '/screen.png' });
+  // Making them leaves the state and the large picture alone.
+  const s0 = JSON.stringify(await S()), n0 = await p.evaluate(() => AXO.debug.R.n); await p.waitForTimeout(1500); assert.equal(JSON.stringify(await S()), s0); assert.equal(await p.evaluate(() => AXO.debug.R.n), n0);
+  // Paint in one view changes its picture only.
+  await p.mouse.click(...spot); await p.click('#float [data-f=x]'); await ready(JSON.stringify(a)); const a2 = await pics(); assert.notEqual(a2[0], a[0]); assert.deepEqual(a2.slice(1), a.slice(1)); await p.keyboard.press('Escape');
+  await p.click('.card:nth-child(2)'); assert.equal((await S()).cur, 1); await p.keyboard.press('PageDown'); assert.equal((await S()).cur, 2); await p.keyboard.press('PageUp'); await p.keyboard.press('PageUp'); await p.keyboard.press('PageUp'); assert.equal((await S()).cur, 0, 'stops at the first');
+  // Name: a double click, Enter keeps, Escape does not.
+  await p.dblclick('.card:nth-child(3)'); await p.fill('.card input', 'תנועה ורחובות'); await p.keyboard.press('Enter'); assert.equal((await S()).schemes[2].name, 'תנועה ורחובות'); await p.dblclick('.card:nth-child(3)'); await p.fill('.card input', 'לא'); await p.keyboard.press('Escape'); assert.equal((await names())[2], 'תנועה ורחובות'); assert.equal(await p.locator('.card canvas').count(), 4);
+  // Order: by dragging and by the menu. The view that is shown stays the same one.
+  const drag = async (i, to, end) => { const q = await p.locator(`.card:nth-child(${i})`).boundingBox(), t = await p.locator(`.card:nth-child(${to})`).boundingBox(), y = q.y + 30; await p.mouse.move(q.x + 60, y); await p.mouse.down(); await p.mouse.move((q.x + t.x) / 2 + 60, y); await p.mouse.move(t.x + 60, y); if (end) await end(); await p.mouse.up(); await p.waitForTimeout(50); };
+  await p.click('.card:nth-child(1)'); const id = (await S()).schemes[0].id; await drag(1, 3); let s = await S(); assert.equal(s.schemes[2].id, id); assert.equal(s.cur, 2); assert.deepEqual((await names()).slice(0, 3), ['פרוגרמה', 'תנועה ורחובות', 'מצב קיים']);
+  await drag(3, 1, () => p.keyboard.press('Escape')); assert.equal((await S()).schemes[2].id, id, 'given up'); await p.click('#undo'); assert.equal((await S()).schemes[0].id, id); assert.equal((await names())[0], 'מצב קיים');
+  await p.click('.card:nth-child(1)', { button: 'right' }); await p.click('#menu button:has-text("הזזה שמאלה")'); assert.equal((await S()).schemes[1].id, id); await p.click('#undo');
+  // New, copy, delete, and the way back from the message.
+  await p.click('#view-copy'); assert.equal((await names())[1], 'מצב קיים (עותק)'); await p.click('#view-new'); assert.equal((await S()).schemes.length, 6); await p.click('.card:nth-child(6)', { button: 'right' }); await p.click('#menu button:has-text("מחיקה")'); await p.click('#sure button[value=yes]'); await p.waitForFunction(() => AXO.debug.S.schemes.length === 5); assert(/נמחק/.test(await note())); await p.click('#note button'); assert.equal((await S()).schemes.length, 6);
+  await p.click('.card:nth-child(1)'); await p.keyboard.press('Control+a'); const k = (await S()).schemes[0].items.length; await p.keyboard.press('Delete'); assert.equal((await S()).schemes[0].items.length, 0); await p.click('#note button:text-is("ביטול")'); assert.equal((await S()).schemes[0].items.length, k);
+  // ---- export: one button, closes by itself
+  assert(!await p.isVisible('#one')); await p.click('#out-open'); assert(await p.isVisible('#one') && await p.isVisible('#many') && await p.isVisible('#size')); await p.keyboard.press('Escape'); assert(!await p.isVisible('#one')); await p.click('#out-open'); await p.mouse.click(spot[0], spot[1]); assert(!await p.isVisible('#one'));
+  // A low window keeps the names and gives the room to the picture. Nothing hangs outside.
+  for (const [w, h] of [[1280, 640], [900, 700], [1920, 1000]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); assert.equal(await p.isVisible('.card canvas'), h > 680); const out2 = await p.evaluate(() => ['#panel', '#tools', '#strip', '#stage', '#bar', 'header', 'footer'].filter(q => { const r = document.querySelector(q).getBoundingClientRect(); return r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || !r.width; })); assert.deepEqual(out2, [], `${w}x${h}`); }
   assert.deepEqual(errs, []); await b.close(); console.log('panel ok');
 })().catch(e => { console.error(e); process.exit(1); });

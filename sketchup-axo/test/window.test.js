@@ -27,7 +27,7 @@ const T0 = Date.now(), step = n => process.env.STEPS && console.log(((Date.now()
 
   step('refresh');
   // The picture is saved by the browser.
-  await p.evaluate(() => { AXO.debug.R.samples = 6; }); await p.selectOption('#size', '1920'); const [d] = await Promise.all([p.waitForEvent('download', { timeout: 25000 }), p.click('#one')]).catch(async e => { console.log(await p.textContent('#note'), '|', await p.textContent('#busy'), await p.evaluate(() => AXO.debug.R.n)); throw e; }); assert(d.suggestedFilename().endsWith('.png'), d.suggestedFilename()); assert(require('fs').statSync(await d.path()).size > 20000);
+  await p.evaluate(() => { AXO.debug.R.samples = 6; }); await p.click('#out-open'); await p.selectOption('#size', '1920'); const [d] = await Promise.all([p.waitForEvent('download', { timeout: 25000 }), p.click('#one')]).catch(async e => { console.log(await p.textContent('#note'), '|', await p.textContent('#busy'), await p.evaluate(() => AXO.debug.R.n)); throw e; }); assert(d.suggestedFilename().endsWith('.png'), d.suggestedFilename()); assert(require('fs').statSync(await d.path()).size > 20000);
 
   step('export');
   // Only one window writes. The other says so.
