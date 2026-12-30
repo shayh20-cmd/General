@@ -1122,7 +1122,7 @@ async function measure() {
 // ---------- start
 let byKeys = false; // was the control that has the focus reached with the keyboard? Then the space bar belongs to it
 function start() {
-  try { R = new Renderer($('#gl')); } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
+  try { R = new Renderer($('#gl')); R.home = angleOf; } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': `${t[0]} · ${LETTERS[k]}`, 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', up); o.addEventListener('pointercancel', () => { box = lasso = drag = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; aimed2 = null; nearLine = null; overlay(); });
   o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint' || bulb) return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (e.ctrlKey || e.metaKey || stylus) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);

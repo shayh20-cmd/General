@@ -144,6 +144,11 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     this.focus = this.cam.position.clone().addScaledVector(dir, dist); this.reach = at.map(p => p.distanceTo(this.focus)).sort((a, b) => a - b)[Math.floor(at.length * .85)] || 0;
     this.reset();
   }
+  // The unit as it would be from another angle.
+  unitOf(c) {
+    if (!c.persp) return c.height * .0254 / 100; const key = JSON.stringify([c.eye, c.target, c.up, c.fov]); if (this.known !== this.m) { this.known = this.m; this.units = new Map(); }
+    if (!this.units.has(key)) { const was = this.camData; this.setCamera({ ...c, w: was.w, h: was.h }); this.units.set(key, this.unit); this.setCamera(was); } return this.units.get(key);
+  }
   // unit = 1% of the picture height, in metres; widths and icons follow the page, not the site.
   resize(w, h, ratio) {
     this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h));
@@ -367,6 +372,8 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const spare = new Map(), where = this.shape; if (!list) for (const o of [...this.marks.children]) if (o.userData.same) { this.marks.remove(o); spare.set(o.userData.same, [...(spare.get(o.userData.same) || []), o]); } // rows of trees and people do not depend on the angle
     const round = this.round = (this.round || 0) + 1, pic = list ? null : (key, make) => { let q = this.pics.get(key); if (!q) { this.pics.set(key, q = make()); q.t.userData.kept = true; } q.round = round; return q; };
     this.dispose(this.marks); this.front = [];
+    // Arrows belong to the model: their width fits the page at the saved angle of the view (`home`), and coming closer enlarges them with the buildings.
+    const saved = !list && this.home && this.home(state.schemes[state.cur]), wide = saved ? this.unitOf(saved) : this.unit;
     const st = state.style, u = this.unit, lift = u * .06, hide = state.schemes[state.cur].hide;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     const pile = stack(list || state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
@@ -376,9 +383,9 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
         const t = at[it.type] && { ...at[it.type], ...it.own }, seen = it.a ?? 1; if (!t || pts.length < 2) return; // `own`: what was changed on this arrow only
-        const w = t.width * u, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts: outline(pts, pts.map((_, i) => isSharp(it, i)), it.round ?? .7), w, heads: t.heads, from: a, to: C(t.color), flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
+        const w = t.width * wide, up = it.vertical ? 0 : lift * (2 + n * .05), a = C(t.color).lerp(WHITE, st.fade * (t.heads === 2 || t.dash !== 'solid' ? .5 : 1)), o = { pts: outline(pts, pts.map((_, i) => isSharp(it, i)), it.round ?? .7), w, heads: t.heads, from: a, to: C(t.color), flat: it.vertical ? this.dir.clone().cross(V(0, 1, 0)).normalize() : null, lift: up };
         const mat = x => { const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, ...x }); dash(m, t.dash, !!list); return m; };
-        const over = it.land && !it.vertical && this.lands.size, shapeOf = q => { const g = arrowGeometry(q); return over && g ? this.drape(g, up + .12) : g; }, g = shapeOf(o), rimC = it.line ? C(it.line) : WHITE, rim = { grow: it.line ? (it.lw || 1.5) * u * 100 / PAGE : u * .3, from: rimC, to: rimC }; if (!g) return;
+        const over = it.land && !it.vertical && this.lands.size, shapeOf = q => { const g = arrowGeometry(q); return over && g ? this.drape(g, up + .12) : g; }, g = shapeOf(o), rimC = it.line ? C(it.line) : WHITE, rim = { grow: it.line ? (it.lw || 1.5) * wide * 100 / PAGE : wide * .3, from: rimC, to: rimC }; if (!g) return;
         if (t.dash === 'solid' && !it.noLine && (it.line || st.halo)) { const h = new T.Mesh(shapeOf({ ...o, ...rim }), this.flat(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, opacity: seen }))); h.renderOrder = z - .03; this.marks.add(h); }
         own.grow = p => { // only the first part of the way
           const all = o.pts, L = []; let d = 0; for (let i = 1; i < all.length; i++) d += all[i].distanceTo(all[i - 1]); d *= p; for (let i = 0; i < all.length; i++) { const s = i ? all[i].distanceTo(all[i - 1]) : 0; if (i && s >= d) { L.push(all[i - 1].clone().lerp(all[i], s ? d / s : 1)); break; } L.push(all[i]); d -= s; }
