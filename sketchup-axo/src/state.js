@@ -62,9 +62,7 @@ export function restore(json, office) {
   if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
   if (src && Array.isArray(src.styles)) d.styles = src.styles.filter(a => isObject(a) && a.id && isObject(a.style)).map(a => ({ id: a.id, name: String(a.name || 'סגנון'), style: whole(a.style) }));
-  if (!d.styles.length) { // before 0.37 one style served all views: it stays the first, and the ready ones stand beside it
-    const { name, ...rest } = d.style, own = STYLES[rest.preset] ? rest.preset : 'model'; d.styles = [own, ...Object.keys(STYLES).filter(k => k !== own)].map(k => { const { name: n, ...p } = STYLES[k]; return { id: 'st-' + k, name: n, style: k === own ? { ...rest } : { ...rest, ...p, preset: k } }; });
-  }
+  if (!d.styles.length) { const { name, ...rest } = d.style; d.styles = [{ id: 'st-1', name: 'סגנון 1', style: { ...rest } }]; } // before 0.37 one style served all views
   const views = s && Array.isArray(s.schemes) ? s.schemes.filter(isObject) : []; // a damaged file loses what is damaged in it, not the whole drawing
   if (views.length) { d.schemes = views.map(q => ({ ...q, id: q.id || uid(), name: String(q.name || 'מבט'), paint: isObject(q.paint) ? Object.fromEntries(Object.entries(q.paint).filter(([, v]) => isObject(v))) : {}, items: Array.isArray(q.items) ? q.items.filter(sound) : [] })); d.cur = Math.max(0, Math.min(Math.floor(+s.cur) || 0, views.length - 1)); }
   for (const q of d.schemes) if (q.cam) { // before 0.35 a view kept its angle itself: it becomes one of the list, named after the view
@@ -72,6 +70,12 @@ export function restore(json, office) {
     delete q.cam;
   }
   for (const q of d.schemes) { if (!d.styles.some(a => a.id === q.look)) q.look = (!s && src && d.styles.find(a => a.id === src.look) || d.styles[0]).id; if (isObject(q.st)) q.st = whole(q.st); else delete q.st; }
+  // In 0.37 and 0.38 the four bases stood in the list as styles. Those that serve a view or were changed stay, by a number; the others are the buttons now.
+  const ready = a => { const p = STYLES[a.id.slice(3)]; return /^st-/.test(a.id) && p && a.name === p.name ? p : null; }, served = a => d.schemes.some(q => q.look === a.id);
+  if (d.styles.some(ready)) {
+    d.styles = d.styles.filter(a => { const p = ready(a); return !p || served(a) || Object.keys(p).some(k => k !== 'name' && a.style[k] !== p[k]); });
+    for (const a of d.styles) if (ready(a)) { let k = 1; while (d.styles.some(q => q.name === 'סגנון ' + k)) k++; a.name = 'סגנון ' + k; }
+  }
   d.style = JSON.parse(JSON.stringify(styleOf(d, d.schemes[d.cur]))); d.look = d.schemes[d.cur].look; return d;
 }
 export const styleIn = (d, view) => d.styles.find(a => a.id === view.look) || d.styles[0], styleOf = (d, view) => view.st || styleIn(d, view).style;

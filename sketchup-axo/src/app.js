@@ -1,6 +1,6 @@
 import { OLD } from './old.js';
 import { loadModel } from './model.js';
-import { restore, uid, styleIn, styleOf, isPlain, SOURCE, BARE, isWord } from './state.js';
+import { restore, uid, STYLES, styleIn, styleOf, isPlain, SOURCE, BARE, isWord } from './state.js';
 import { Renderer, faceKey } from './render.js';
 import { TEXTURES, isTexture, readTexture, writeTexture } from './textures.js';
 import { target, move as moveTo } from './order.js';
@@ -74,7 +74,7 @@ AXO.sameState = json => JSON.stringify(restore(json)) === JSON.stringify(S);
 // ---------- moving around the model
 let slow = false, going = 0, busyAt = 0, queued = false; addEventListener('pointermove', () => { busyAt = performance.now(); }, true); addEventListener('pointerdown', () => { busyAt = performance.now(); }, true);
 function go(c) {
-  if (R.camData && c.persp !== R.camData.persp) $('#persp').setAttribute('aria-pressed', !!c.persp);
+  if (R.camData && c.persp !== R.camData.persp) kindOfView(c.persp);
   R.quick = slow; R.moving = true; R.setCamera({ ...angle(c), ...page }); hover = null; clearTimeout(going); going = setTimeout(rest, 160);
   if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (exporting || film.on) return; R.buildMarks(S); drift(); overlay(); }); }
 }
@@ -126,7 +126,9 @@ function aim() {
   const s = scheme(), a = angleIn(s), key = s.id + JSON.stringify(a.id ? a.cam : S.cam || 0); if (key === aimed) { drift(); return false; } aimed = key; const same = sameAngle(angleOf(s), R.camData); if (same) { drift(); return false; }
   look(angleOf(s)); call('follow_view', JSON.stringify(R.camData)); drift(); return true;
 }
-function drift() { const on = drifted(); $('#persp').setAttribute('aria-pressed', !!R.camData.persp); camBar(on); }
+// The icon is what is seen now: a box with parallel edges, or one whose edges run together.
+function kindOfView(p) { const b = $('#persp'); b.setAttribute('aria-pressed', !!p); b.dataset.tip = p ? 'פרספקטיבה. לחיצה עוברת לאקסונומטריה' : 'אקסונומטריה. לחיצה עוברת לפרספקטיבה'; }
+function drift() { const on = drifted(); kindOfView(R.camData.persp); camBar(on); }
 function camBar(on) {
   const n = angleIn(scheme()).name, b = $('#cam-view'); b.children[1].textContent = n; b.title = on ? `חזרה לזווית "${n}"` : `הזווית של המבט: "${n}"`; b.setAttribute('aria-label', `זווית: ${n}. ${on ? 'חזרה למיקום השמור' : 'במיקום השמור'}`); $('#cam-save').hidden = !on; $('#cam-save').dataset.tip = `עדכון "${n}" לפי התצוגה`; $('#cam-save').setAttribute('aria-label', $('#cam-save').dataset.tip);
 }
@@ -144,7 +146,7 @@ function nameMenu(w, naming) {
       box.keep = () => { if (done) return; done = true; const t = box.value.trim(); if (t && t !== a.name) w.rename(a, t); }; return el('div', { className: 'ang' }, box);
     }
     const k = w.uses(a), on = a.id === w.now;
-    return el('div', { className: 'ang' }, el('button', { className: 'to', 'aria-pressed': on, title: on ? `${w.one} של המבט הזה` : 'שימוש במבט הזה', onclick: () => { closeMenu(); w.use(a); } }, el('span', { textContent: a.name }), el('kbd', { textContent: k ? (k > 1 ? k + ' מבטים' : 'מבט אחד') : '' })),
+    return el('div', { className: 'ang' }, el('button', { className: 'to', 'aria-pressed': on, title: on ? `${w.one} של המבט הזה` : 'שימוש במבט הזה', onclick: () => { closeMenu(); w.use(a); } }, el('span', { textContent: a.name }), ...(w.tail ? [el('small', { textContent: w.tail(a) })] : []), el('kbd', { textContent: k ? (k > 1 ? k + ' מבטים' : 'מבט אחד') : '' })),
       el('button', { className: 'act', innerHTML: PENCIL, title: 'שינוי שם', 'aria-label': `שינוי השם של ${w.one} ${a.name}`, onclick: () => nameMenu(w, a.id) }), w.canDrop(a) ? el('button', { className: 'act', innerHTML: BIN, title: 'מחיקה', 'aria-label': `מחיקת ${w.one} ${a.name}`, onclick: () => { closeMenu(); w.drop(a); } }) : el('i'));
   };
   m.append(el('div', { className: 'list' }, ...w.list.map(row)), el('hr'), ...w.acts.map(([t, fn]) => el('button', { onclick: () => { closeMenu(); fn(); } }, el('span', { textContent: t }))));
@@ -174,12 +176,22 @@ function wear() {
   S.look = styleIn(S, s).id; worn = { S, id: s.id, json: JSON.stringify(S.style) }; styleBar();
 }
 const wearers = a => S.schemes.filter(s => styleIn(S, s).id === a.id).length;
+const baseOf = st => (STYLES[st.preset] ? `(${STYLES[st.preset].name})` : '');
+// The four bases, each drawn the way it draws: lines, shading, shadow and ground.
+function baseIcon(k) {
+  const p = STYLES[k], id = 'bi-' + k, poly = (l, f) => `<polygon points="${l.map(q => q.join()).join(' ')}" fill="${f}"/>`, dim = { model: ['#fffdfa', '#ded8d0', '#c6bfb6'], soft: ['#ffffff', '#eef1f2', '#dde3e5'], line: ['#fff', '#fff', '#fff'], vivid: ['#ffffff', '#dfe3e7', '#c3c9cf'] }[k], hot = { model: ['#f2ddc6', '#dcbf9f', '#c5a482'], soft: ['#dcebd9', '#c5dcc1', '#b0ccab'], line: ['#fff', '#fff', '#fff'], vivid: ['#ff9d5c', '#f0702a', '#cf5213'] }[k];
+  const box = (x, y, w, h, c) => poly([[x, y - h], [x + w, y - h - w / 2], [x + 2 * w, y - h], [x + w, y - h + w / 2]], c[0]) + poly([[x, y - h], [x + w, y - h + w / 2], [x + w, y + w / 2], [x, y]], c[1]) + poly([[x + 2 * w, y - h], [x + w, y - h + w / 2], [x + w, y + w / 2], [x + 2 * w, y]], c[2]);
+  const shade = (x, y, w, l) => poly([[x + w, y + w / 2], [x + 2 * w, y], [x + 2 * w + l, y + l * .3], [x + w + l, y + w / 2 + l * .3]], '#000');
+  return `<svg viewBox="0 0 64 44" aria-hidden="true"><defs><filter id="${id}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="${k === 'soft' ? 1.8 : .3}"/></filter></defs><rect width="64" height="44" fill="${p.ground}"/>${k === 'line' ? '' : `<g filter="url(#${id})" opacity="${{ model: .26, soft: .2, vivid: .32 }[k]}">${shade(10, 27, 11, 16)}${shade(33, 33, 8, 13)}</g>`}<g stroke="${p.edge}" stroke-width="${{ model: .7, soft: .4, line: 1.5, vivid: 1 }[k]}" stroke-linejoin="round">${box(10, 27, 11, 17, dim)}${box(33, 33, 8, 10, hot)}</g></svg>`;
+}
+// A base gives its values to this view alone, like any change here; what is not part of a base, such as the direction of the shadow, stays.
+const useBase = k => { change(() => { const { name, ...p } = STYLES[k]; Object.assign(S.style, p, { preset: k }); }); panel(); const b = $(`[data-base=${k}]`); if (b) b.focus({ preventScroll: true }); };
 function styleBar() {
-  const b = $('#look-view'); if (!b) return; const s = scheme(), n = styleIn(S, s).name, on = !!s.st; b.textContent = n; b.title = on ? `ביטול השינויים וחזרה ל"${n}"` : `הסגנון של המבט: "${n}"`; b.setAttribute('aria-label', `סגנון: ${n}. ${on ? 'חזרה לסגנון השמור' : 'כמו שנשמר'}`);
+  const b = $('#look-view'); if (!b) return; const s = scheme(), n = styleIn(S, s).name, on = !!s.st; b.replaceChildren(el('span', { textContent: n }), el('small', { textContent: baseOf(S.style) })); b.title = on ? `ביטול השינויים וחזרה ל"${n}"` : `הסגנון של המבט: "${n}"`; b.setAttribute('aria-label', `סגנון: ${n}. ${on ? 'חזרה לסגנון השמור' : 'כמו שנשמר'}`);
   const v = $('#look-save'); v.hidden = !on; v.dataset.tip = `עדכון "${n}"`; v.setAttribute('aria-label', v.dataset.tip); $('#look-tip').textContent = on ? 'השינויים חלים רק על המבט הזה. אייקון השמירה מעדכן את הסגנון בכל המבטים שלו.' : 'שינוי כאן חל על המבט הזה, עד שמעדכנים את הסגנון.';
 }
 function styleMenu(naming) {
-  const s = scheme(), now = styleIn(S, s); nameMenu({ at: '#look-more', all: 'סגנונות', one: 'הסגנון', list: S.styles, now: now.id, uses: wearers, use: useStyle, canDrop: () => S.styles.length > 1, drop: dropStyle,
+  const s = scheme(), now = styleIn(S, s); nameMenu({ at: '#look-more', all: 'סגנונות', one: 'הסגנון', list: S.styles, now: now.id, tail: a => baseOf(a.style), uses: wearers, use: useStyle, canDrop: () => S.styles.length > 1, drop: dropStyle,
     rename: (a, t) => { change(() => { S.styles.find(q => q.id === a.id).name = t; }, 'view'); styleBar(); },
     acts: [['הוספת סגנון חדש', addStyle], ...(s.st ? [[`עדכון "${now.name}" לפי המבט`, keepStyle]] : []), ...(S.schemes.length > 1 ? [['שימוש בסגנון הזה בכל המבטים', sameStyle]] : [])] }, typeof naming === 'string' ? naming : undefined);
 }
@@ -627,7 +639,7 @@ function panel() {
   else if (!have.paint) have.item = sec('לא נבחר דבר', el('p', { className: 'dim', textContent: 'לוחצים על בניין, משטח או אלמנט בתמונה כדי לשנות אותו, או בוחרים כלי מהסרגל.' }), ...(clip ? [el('button', { textContent: `הדבקת "${countOf(clip.its)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []),
     ...[['h', 'הצגת המוסתרים', 'כל מה שהוסתר בצביעה של המבט הזה'], ['x', 'ביטול השקיפות', 'כל מה שנעשה שקוף במבט הזה חוזר להיות כמו במודל']].filter(([m]) => Object.values(sc.paint).some(q => q.m === m)).map(([m, textContent, title]) => el('button', { className: 'ghost', textContent, title, onclick: () => { change(() => bring(sc, m), 'base'); panel(); } })));
   const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }, k === 'az' || k === 'el' ? '°' : undefined));
-  if (part === 'style') have.style = (sec('סגנון', el('div', { id: 'look', role: 'group', 'aria-label': 'הסגנון של המבט' }, el('button', { id: 'look-view', onclick: backToStyle }), el('button', { id: 'look-save', innerHTML: DISK, hidden: true, onclick: keepStyle }), el('button', { id: 'look-more', innerHTML: CHEVRON, title: 'כל הסגנונות', 'aria-label': 'כל הסגנונות: בחירה, הוספה, שינוי שם ומחיקה', 'aria-haspopup': 'dialog', onclick: () => ($('#menu') ? closeMenu() : styleMenu()) })), el('p', { id: 'look-tip', className: 'dim' }),
+  if (part === 'style') have.style = (sec('סגנון', el('div', { id: 'bases', role: 'group', 'aria-label': 'בסיס גרפי' }, ...Object.entries(STYLES).map(([k, v]) => el('button', { 'data-base': k, 'data-tip': v.name, 'aria-label': `בסיס: ${v.name}`, 'aria-pressed': st.preset === k, innerHTML: baseIcon(k), onclick: () => useBase(k) }))), el('div', { id: 'look', role: 'group', 'aria-label': 'הסגנון של המבט' }, el('button', { id: 'look-view', onclick: backToStyle }), el('button', { id: 'look-save', innerHTML: DISK, hidden: true, onclick: keepStyle }), el('button', { id: 'look-more', innerHTML: CHEVRON, title: 'כל הסגנונות', 'aria-label': 'כל הסגנונות: בחירה, הוספה, שינוי שם ומחיקה', 'aria-haspopup': 'dialog', onclick: () => ($('#menu') ? closeMenu() : styleMenu()) })), el('p', { id: 'look-tip', className: 'dim' }),
     ...[['כיוון הצל', 'az', 0, 360, 1], ['גובה השמש', 'el', 15, 80, 1], ['עוצמת צל', 'shadow', 0, 1, .02], ['רכות צל', 'blur', 0, 1, .02], ['הצללה בין נפחים', 'ao', 0, 1, .02], ['הצללה על הפאות', 'face', 0, 1, .02], ['טווח ההצללה', 'reach', 2, 24, .5], ['חום האור', 'warm', 0, 1, .02]].map(q => s(...q, 'light')),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
       ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {

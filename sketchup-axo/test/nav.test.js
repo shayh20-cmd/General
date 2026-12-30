@@ -8,7 +8,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const stays = async (why, far = 1.5) => { const q = await where(); assert(Math.hypot(q[0] - at[0], q[1] - at[1]) < far, `${why}: ${q} instead of ${at}`); };
   const pull = async (button, dx, dy) => { await p.mouse.move(...on); await p.mouse.down({ button }); await p.mouse.move(on[0] + dx, on[1] + dy, { steps: 5 }); await p.mouse.up({ button }); await idle(); };
   for (const kind of ['parallel', 'perspective']) {
-    if (kind === 'perspective') { await p.click('#whole'); await p.click('#persp'); await idle(); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'true'); assert((await cam()).persp); }
+    if (kind === 'perspective') { await p.click('#whole'); await p.click('#persp'); await idle(); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'true'); assert((await cam()).persp); assert(await p.isVisible('#persp .pe') && !await p.isVisible('#persp .ax')); }
     await grab(); const c0 = await cam(); await pull('right', 90, 30); await stays(kind + ' orbit'); assert.notDeepEqual((await cam()).eye, c0.eye);
     await pull('middle', -60, -20); await stays(kind + ' orbit with the wheel button');
     await p.mouse.move(...on); await p.mouse.wheel(0, -300); await idle(); await stays(kind + ' zoom');
@@ -17,7 +17,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
     const out = await p.evaluate(() => { const { R, model: m } = AXO.debug; let n = 0; for (let i = 0; i < 8; i++) { const q = R.project(held.clone().set(i & 1 ? m.max[0] : m.min[0], i & 2 ? m.max[1] : m.min[1], i & 4 ? m.max[2] : m.min[2])); if (q[0] < -1 || q[1] < -1 || q[0] > R.W + 1 || q[1] > R.H + 1) n++; } return n; }); assert.equal(out, 0, kind + ': all of it in the picture');
   }
   console.log('moving ok');
-  await p.click('#persp'); await idle(); assert(!(await cam()).persp); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'false');
+  await p.click('#persp'); await idle(); assert(!(await cam()).persp); assert.equal(await p.getAttribute('#persp', 'aria-pressed'), 'false'); assert(await p.isVisible('#persp .ax') && !await p.isVisible('#persp .pe'));
   // A line half drawn stays while the picture turns.
   await p.click('[data-t=area]'); await p.mouse.click(...on); await p.mouse.click(on[0] + 60, on[1]); await pull('right', 40, 0); assert.equal(await p.locator('#over polygon.draft').count(), 1); await p.keyboard.press('Escape');
 

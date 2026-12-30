@@ -77,8 +77,8 @@ const persp = process.argv[2] === 'persp', ruby = (...a) => run('ruby', [path.jo
   // Select, drag a point, undo.
   await tool('בחירה'); await click(-35, -40, 0); assert.equal(await p.locator('.grip').count(), 2); await p.mouse.move(...await px(48, -40, 0)); await p.mouse.down(); await p.mouse.move(...await px(30, -44, 0), { steps: 3 }); await p.mouse.up();
   assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180030) < .3, 'drag'); await p.click('#undo'); assert(Math.abs((await S()).schemes[0].items[1].pts[1][0] - 180048) < .3, 'undo');
-  await p.click('[data-tab=style]'); for (const [i, t] of ['קווי', 'צבע רווי'].entries()) { await p.click('#look-more'); await p.click(`#menu .to:has(span:text-is("${t}"))`); await settle(); await p.screenshot({ path: `${out}/${3 + i}-style.png` }); }
-  await p.click('#look-more'); await p.click(`#menu .to:has(span:text-is("${'מאקט'}"))`); await p.click('#view-copy'); await p.click('#out-open'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
+  await p.click('[data-tab=style]'); for (const [i, t] of ['line', 'vivid'].entries()) { await p.click(`[data-base=${t}]`); await settle(); await p.screenshot({ path: `${out}/${3 + i}-style.png` }); }
+  await p.click('[data-base=model]'); await p.click('#view-copy'); await p.click('#out-open'); await p.selectOption('#size', '1920'); await p.waitForTimeout(400);
   // Both schemes through the page and back into the real Ruby writer.
   await p.click('#many'); await p.waitForFunction(() => calls.some(c => c[0] === 'export_done'), null, { timeout: 100000 });
   const f = out + '/calls.json'; fs.writeFileSync(f, JSON.stringify(await p.evaluate(() => calls.filter(c => c[0] !== 'ready'))));
