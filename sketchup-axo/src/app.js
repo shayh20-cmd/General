@@ -12,6 +12,7 @@ import { lineTable, setCut, chain, under, twins, survey } from './lines.js';
 import { createH264MP4WorkerEncoder, createH264MP4Encoder } from 'h264-mp4-encoder';
 import plainWasm from './h264-plain.wasm'; // for Chromium 64, which can neither unpack the one inside the encoder nor run its threads
 import { createVideo } from './video.js';
+import { sortCard, sorting } from './sort.js';
 import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
 import { hiddenItems, hiddenThings, unhide } from './bulb.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
@@ -239,7 +240,7 @@ addEventListener('pagehide', () => { if (timer) store(); });
 let film = null;
 const floor = {}; // how far back and forth the film may go: what was done in the still pictures is undone there
 function setMode(on) { if (on === film.on || exporting) return; if (on) { setBulb(false); closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); Object.assign(floor, { past: past[past.length - 1], ahead: ahead[ahead.length - 1] }); const s = scheme(), c = drifted() && angle(R.camData);
-    film.enter(() => { if (c) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה, ולכן בסרטון מופיעה הזווית השמורה.`, false, ['שמירה כזווית חדשה', () => { if (S.schemes.includes(s)) change(() => { s.ang = newAngle(c); }); }]); }); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · רווח: ניגון'; }
+    film.enter(() => { if (c) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה, ולכן בסרטון מופיעה הזווית השמורה.`, false, ['שמירה כזווית חדשה', () => { if (S.schemes.includes(s)) change(() => { s.ang = newAngle(c); }); }]); }); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'בוחרים שכבה בציר הזמן ואפקט מהספרייה · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · גוררים שלב כדי לשנות סדר · רווח: ניגון'; }
 function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); const l = redo ? ahead : past; if (l.length && l[l.length - 1] === (redo ? floor.ahead : floor.past)) return note(redo ? 'אין מה לבצע שוב בסרטון' : 'אין עוד מה לבטל בסרטון. שינויים שנעשו בסטילס מבטלים שם.'); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(false, true); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
 function all() { stir(); wear(); mold(); aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
@@ -261,7 +262,7 @@ function leave(fn) { const s = scheme(), c = drifted() && angle(R.camData); fn()
 const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], look: styleIn(S, scheme()).id, ...(scheme().st ? { st: clone(scheme().st) } : {}), ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
 // What the film knows about an element by its id goes along with the copy.
 const renamed = (q, a, b) => { const s = k => (k === a ? b : k.endsWith('/' + a) ? k.slice(0, -a.length) + b : k); return typeof q === 'string' ? s(q) : Array.isArray(q) ? q.map(v => renamed(v, a, b)) : q && typeof q === 'object' ? Object.fromEntries(Object.entries(q).map(([k, v]) => [s(k), renamed(v, a, b)])) : q; };
-const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { const old = i.id; i.seed = i.seed || old; i.id = uid(); if (c.vid) c.vid = renamed(c.vid, old, i.id); }); Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
+const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { const old = i.id; i.seed = i.seed || old; i.id = uid(); if (c.vid) c.vid = renamed(c.vid, old, i.id); }); if (c.vid) delete c.vid.off; Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 const cards = new Map(); // the button of each view, kept, so that a second click finds the same one
 function tabs() {
   camBar(drifted()); const t = $('#tabs'), list = S.schemes.map((s, i) => { let c = cards.get(s.id); if (!c) cards.set(s.id, c = card(s.id)); c.lastChild.textContent = c.title = s.name || 'ללא שם'; c.setAttribute('aria-pressed', i === S.cur); return c; });
@@ -271,7 +272,7 @@ function tabs() {
 }
 const indexOf = id => S.schemes.findIndex(s => s.id === id), show = i => { if (i !== S.cur && S.schemes[i]) leave(() => { S.cur = i; sel = draft = null; point = null; all(); }); };
 function card(id) {
-  const c = el('button', { className: 'card', 'data-view': id, onclick: () => { if (!sorted) show(indexOf(id)); }, ondblclick: () => renameCard(id), onpointerdown: e => sortCards(e, id), oncontextmenu: e => { e.preventDefault(); cardMenu(id, e.clientX, e.clientY); } }, shotOf(id), el('span')); return c;
+  const c = el('button', { className: 'card', 'data-view': id, onclick: () => { if (!sorting()) show(indexOf(id)); }, ondblclick: () => renameCard(id), onpointerdown: e => sortCard(e, id, S.schemes.map(s => s.id), k => cards.get(k), placeView), oncontextmenu: e => { e.preventDefault(); cardMenu(id, e.clientX, e.clientY); } }, shotOf(id), el('span')); return c;
 }
 function placeView(id, to) { const i = indexOf(id), now = scheme(); if (to < 0 || to >= S.schemes.length || to === i) return; change(() => { S.schemes.splice(to, 0, ...S.schemes.splice(i, 1)); S.cur = S.schemes.indexOf(now); }, 'marks'); tabs(); panel(); }
 function cardMenu(id, x, y) {
@@ -280,17 +281,6 @@ function cardMenu(id, x, y) {
 function renameCard(id) {
   const c = cards.get(id), s = S.schemes[indexOf(id)]; let done = false; const end = keep => { if (done) return; done = true; const n = f.value.trim(); c.append(name); box.replaceWith(c); c.prepend(shotOf(id)); if (keep && n && n !== s.name) change(() => { S.schemes[indexOf(id)].name = n; }, 'marks'); tabs(); panel(); };
   const name = c.lastChild, f = el('input', { type: 'text', value: s.name, 'aria-label': 'שם המבט', onkeydown: e => { e.stopPropagation(); if (e.key === 'Enter') end(true); else if (e.key === 'Escape') { e.preventDefault(); end(false); } }, onblur: () => end(true) }), box = el('div', { className: 'card' }, shotOf(id), f); c.replaceWith(box); f.focus(); f.select();
-}
-// Dragging a card changes the order of the views, which is also the order of the film and of the files.
-let sorted = false;
-function sortCards(e, id) {
-  sorted = false; if (e.button || S.schemes.length < 2) return; const x0 = e.clientX, t = $('#tabs'), from = indexOf(id), mids = S.schemes.map(s => { const b = cards.get(s.id).getBoundingClientRect(); return (b.left + b.right) / 2; }); let to = from, on = false;
-  const go = q => {
-    if (!on) { if (Math.abs(q.clientX - x0) < 7) return; on = sorted = true; cards.get(id).classList.add('held'); }
-    const x = mids[from] + q.clientX - x0; to = mids.reduce((b, m, i) => (Math.abs(m - x) < Math.abs(mids[b] - x) ? i : b), 0); const l = S.schemes.map(s => s.id).filter(k => k !== id); l.splice(to, 0, id); l.forEach((k, i) => { cards.get(k).style.order = i; });
-  };
-  const end = q => { for (const [n, f, c] of all3) removeEventListener(n, f, c); if (!on) return; cards.get(id).classList.remove('held'); [...t.children].forEach(c => { c.style.order = ''; }); if (q.type === 'pointerup') placeView(id, to); setTimeout(() => { sorted = false; }); }, esc = q => { if (q.key === 'Escape') { q.preventDefault(); q.stopPropagation(); end(q); } };
-  const all3 = [['pointermove', go], ['pointerup', end], ['pointercancel', end], ['keydown', esc, true]]; for (const [n, f, c] of all3) addEventListener(n, f, c);
 }
 // ---------- the small pictures of the views. A second, small renderer makes them while the hand rests, so the large picture is never disturbed.
 const shots = new Map(); let mini = null, job = null, due = 0, asked = false, pause = 900; // `due`: when something last changed. `pause`: how long to rest first; longer where a model is heavy
@@ -1249,7 +1239,7 @@ function start() {
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
   const out = on => { if (on) $('#keys-row').hidden = !S || !keysIn(true); $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
   $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();
-  film = createVideo({ drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: s => ({ ...angle(angleOf(s)), ...page }) });
+  film = createVideo({ eye: EYE,  drawLegend: (x, w, h, q) => drawLegend(x, w, h, legendRows(q)), itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => legend(legendRows(q)), angle: s => ({ ...angle(angleOf(s)), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) { draw(now); miniature(now); }
