@@ -262,7 +262,11 @@ function leave(fn) { const s = scheme(), c = drifted() && angle(R.camData); fn()
 const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], look: styleIn(S, scheme()).id, ...(scheme().st ? { st: clone(scheme().st) } : {}), ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
 // What the film knows about an element by its id goes along with the copy.
 const renamed = (q, a, b) => { const s = k => (k === a ? b : k.endsWith('/' + a) ? k.slice(0, -a.length) + b : k); return typeof q === 'string' ? s(q) : Array.isArray(q) ? q.map(v => renamed(v, a, b)) : q && typeof q === 'object' ? Object.fromEntries(Object.entries(q).map(([k, v]) => [s(k), renamed(v, a, b)])) : q; };
-const copyView = () => { change(() => { const c = JSON.parse(JSON.stringify(scheme())); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { const old = i.id; i.seed = i.seed || old; i.id = uid(); if (c.vid) c.vid = renamed(c.vid, old, i.id); }); if (c.vid) delete c.vid.off; Object.assign(c, turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
+// A copy with ids of its own. It is not hidden in the film, and what is built in the view is not built again in the copy.
+function twin(s) {
+  const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name += ' (עותק)'; c.items.forEach(i => { const old = i.id; i.seed = i.seed || old; i.id = uid(); if (c.vid) c.vid = renamed(c.vid, old, i.id); }); if (c.vid) { delete c.vid.off; delete c.vid.rise; } return c;
+}
+const copyView = () => { change(() => { const c = Object.assign(twin(scheme()), turned()); S.schemes.splice(S.cur + 1, 0, c); S.cur++; }); sel = null; tabs(); panel(); };
 const cards = new Map(); // the button of each view, kept, so that a second click finds the same one
 function tabs() {
   camBar(drifted()); const t = $('#tabs'), list = S.schemes.map((s, i) => { let c = cards.get(s.id); if (!c) cards.set(s.id, c = card(s.id)); c.lastChild.textContent = c.title = s.name || 'ללא שם'; c.setAttribute('aria-pressed', i === S.cur); return c; });
@@ -1244,7 +1248,7 @@ function start() {
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
   const out = on => { if (on) $('#keys-row').hidden = !S || !keysIn(true); $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
   $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();
-  film = createVideo({ eye: EYE,  drawLegend: fadeLegend, itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => { const c = legend([]); if (c) fadeLegend(c.getContext('2d'), c.width, c.height, q); }, angle: s => ({ ...angle(angleOf(s)), ...page }) });
+  film = createVideo({ eye: EYE, twin, menu: showMenu, undo, drawLegend: fadeLegend, itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => { const c = legend([]); if (c) fadeLegend(c.getContext('2d'), c.width, c.height, q); }, angle: s => ({ ...angle(angleOf(s)), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) { draw(now); miniature(now); }

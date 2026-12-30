@@ -5,6 +5,7 @@ import { sortCard, sorting } from './sort.js';
 import { EFFECTS, FILMS, effectOf, sample } from './effects.js';
 
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg>';
+const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 8.500h11v11h-11zM15.500 8.500v-4h-11v11h4"/></svg>';
 const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', turn: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
 const clock = t => { const s = Math.floor(t + 1e-6); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, secs = n => (Math.round(n * 10) / 10).toString();
 
@@ -17,7 +18,7 @@ export function createVideo(app) {
   const dur = i => (S().schemes[i].vid || {}).dur || 4, total = () => S().schemes.reduce((t, _, i) => t + dur(i), 0), start = i => S().schemes.slice(0, i).reduce((t, _, j) => t + dur(j), 0);
   // The step a moment belongs to, and how far into it.
   const where = t => { const n = S().schemes.length; let i = 0; while (i < n - 1 && t >= start(i + 1) - 1e-6) i++; return [i, Math.min(1, (t - start(i)) / dur(i))]; };
-  const signature = () => JSON.stringify([S().schemes.map(s => [s.id, s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key), (s.vid || {}).rise, (s.vid || {}).alone, app.angle(s)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
+  const signature = () => JSON.stringify([S().schemes.map(s => [s.id, s.name, s.paint, s.items, s.hide, ((s.vid || {}).explode || []).map(q => q.key), (s.vid || {}).rise, (s.vid || {}).alone, app.angle(s)]), S().style, S().fillTypes, S().arrowTypes, S().cut, S().icons.length, { ...opts(), style: 0, line: 0 }]);
   let recording = 0, rows = null; // samples for each picture while a file is made; what the legend shows
   const vid = i => S().schemes[i].vid || (S().schemes[i].vid = {});
   function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; before.clear(); if (R()) { R().hour = null; R().crop(null); } }
@@ -85,8 +86,17 @@ export function createVideo(app) {
     const off = j < 0, name = s.name || 'ללא שם', all = raw().schemes.map(q => q.id), n = all.indexOf(s.id), card = id => [...ui.cards.children].find(c => c.dataset.step === id);
     const main = el('button', { className: 'go', title: off ? `${name}: מוסתר בסרטון` : name, onclick: () => { if (sorting()) return; off ? hide(s.id, false) : seek(start(j)); }, onkeydown: e => { const d = { ArrowLeft: 1, ArrowRight: -1 }[e.key]; if (!d || !e.ctrlKey || !all[n + d]) return; e.preventDefault(); move(s.id, n + d); } }, thumbs.get(s.id), el('span', {}, el('b', { textContent: off ? name : `${j + 1}. ${name}` })));
     const len = el('button', { className: 'len', title: 'שינוי המשך', 'aria-label': `המשך של ${name}`, onclick: () => { if (!sorting()) lengthOf(s, len); } }, el('small', { textContent: `${secs((s.vid || {}).dur || 4)} שנ'` }));
+    const copy = el('button', { className: 'copy', innerHTML: COPY, 'aria-label': `שכפול ${name}`, title: 'שכפול השלב', onclick: () => { if (!sorting()) double(s.id); } });
     const eye = off || S().schemes.length > 1 ? [el('button', { className: 'eye', innerHTML: app.eye, 'aria-pressed': !off, 'aria-label': `${name} בסרטון`, title: off ? 'החזרה לסרטון' : 'הסתרה מהסרטון', onclick: () => { if (!sorting()) hide(s.id, !off); } })] : [];
-    return el('div', { className: 'step' + (off ? ' off' : ''), 'data-step': s.id, onpointerdown: e => { pause(); sortCard(e, s.id, all, card, move); } }, main, len, ...eye);
+    const menu = e => { e.preventDefault(); pause(); app.menu('שלב', [['שכפול', '', () => double(s.id)], ['שינוי שם', '', () => rename(s)], ...(eye.length ? [[off ? 'החזרה לסרטון' : 'הסתרה מהסרטון', '', () => hide(s.id, !off)]] : []), ...(n > 0 ? [['הזזה ימינה', '', () => move(s.id, n - 1)]] : []), ...(n < all.length - 1 ? [['הזזה שמאלה', '', () => move(s.id, n + 1)]] : []), ...(all.length > 1 ? [['מחיקה', '', () => remove(s)]] : [])], e.clientX, e.clientY); };
+    return el('div', { className: 'step' + (off ? ' off' : ''), 'data-step': s.id, oncontextmenu: menu, onpointerdown: e => { pause(); sortCard(e, s.id, all, card, move); } }, main, len, copy, ...eye);
+  }
+  // Copied, renamed and deleted here is the view itself, so it shows in the stills too.
+  function double(id) { soon(() => { let c; change(() => { const l = raw().schemes, i = l.findIndex(s => s.id === id); c = app.twin(l[i]); l.splice(i + 1, 0, c); if (i < raw().cur) raw().cur++; }, 'film'); seek(start(S().schemes.indexOf(c))); const b = [...ui.cards.children].find(q => q.dataset.step === c.id); if (b) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); focus(c.id, '.go'); }); }
+  function remove(s) { soon(() => { change(() => { const l = raw().schemes, i = l.indexOf(s), r = raw(); l.splice(i, 1); if (i < r.cur || (i === r.cur && i > 0)) r.cur--; }, 'film'); note(`המבט "${s.name}" נמחק, גם מהסטילס`, false, ['ביטול', () => app.undo()]); }); }
+  function rename(s) {
+    const c = [...ui.cards.children].find(q => q.dataset.step === s.id), b = c && c.querySelector('.len'); if (!b) return; let done = false; const end = keep => { if (done) return; done = true; const v = f.value.trim(); if (!keep || !v || v === s.name) return steps(); change(() => { s.name = v; }, 'film'); };
+    const f = el('input', { type: 'text', className: 'title', value: s.name, 'aria-label': 'שם השלב', onpointerdown: e => e.stopPropagation(), onkeydown: e => { e.stopPropagation(); if (e.key === 'Enter') end(true); else if (e.key === 'Escape') { e.preventDefault(); end(false); } }, onblur: () => end(true) }); b.replaceWith(f); f.focus(); f.select();
   }
   // The length of a step, typed on its card.
   function lengthOf(s, b) {
