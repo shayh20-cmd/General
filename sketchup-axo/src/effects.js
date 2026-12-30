@@ -8,7 +8,7 @@ export const EFFECTS = {
   plant: { pop: 'צצים בזה אחר זה', popcorn: 'פופקורן', grow: 'צומחים יחד', drop: 'נוחתים מלמעלה', fade: 'הופעה הדרגתית' },
   man: { walk: 'הולכים', stand: 'עומדים במקום', popcorn: 'פופקורן', pop: 'צצים בזה אחר זה', drop: 'נוחתים מלמעלה', fade: 'הופעה הדרגתית' },
   car: { drive: 'נוסעות', stand: 'עומדות במקום', popcorn: 'פופקורן', pop: 'צצות בזו אחר זו', drop: 'נוחתות מלמעלה', fade: 'הופעה הדרגתית' },
-  sign: { pop: 'קופץ למקום', type: 'כתיבה אות אחר אות', count: 'מספר שרץ', popcorn: 'פופקורן', drop: 'נוחת מלמעלה', slide: 'מחליק מהצד', fade: 'הופעה הדרגתית' },
+  sign: { pop: 'קופץ למקום', tip: 'קם מהמשטח', letters: 'אותיות עולות בזו אחר זו', type: 'כתיבה אות אחר אות', count: 'מספר שרץ', popcorn: 'פופקורן', drop: 'נוחת מלמעלה', slide: 'מחליק מהצד', fade: 'הופעה הדרגתית' },
   out: { sink: 'שוקע', unstack: 'מתפרק קומה קומה', shrink: 'מתכווץ', fly: 'עף למעלה', fade: 'נעלם בהדרגה' },
   line: { close: 'נסגר סביב', both: 'משני הצדדים', up: 'מלמטה למעלה', fade: 'הופעה הדרגתית', run: 'רץ מסביב ונעלם', flash: 'מהבהב ונשאר' },
   focus: { pale: 'הסביבה דוהה', dark: 'הסביבה מחשיכה', spot: 'זרקור' },
@@ -29,6 +29,7 @@ export const FILMS = {
 // The effect of a layer `k`, or of one thing `id` in it.
 export function effectOf(state, step, k, id) {
   const fx = (state.schemes[step].vid || {}).fx || {}, ok = v => v && EFFECTS[k][v], own = id !== undefined && fx[k + '/' + id];
+  if (k === 'sign' && !ok(own) && !ok(fx[k]) && ['build', undefined].includes((state.video || {}).style) && state.schemes[step].items.some(i => i.id === id && i.up && !i.stand)) return 'tip'; // a text with a body gets up
   return ok(own) ? own : ok(fx[k]) ? fx[k] : (FILMS[(state.video || {}).style] || FILMS.build)[1][k] || Object.keys(EFFECTS[k])[0];
 }
 
@@ -77,6 +78,8 @@ export function sample(cv, k, fx, t) {
       const u = fx === 'pop' || fx === 'popcorn' || fx === 'drop' ? (p - i * .25) / .7 : p, [a, h, y] = fx === 'popcorn' ? corn(u) : fx === 'pop' ? [back(u), back(u), 0] : [1, 1, 0]; if (a <= 0 || (fx === 'drop' && u <= 0)) return; c.save(); if (fx === 'fade') c.globalAlpha = ease(p); const x = o + (go ? d * (p - .5) * 26 : 0); c.translate(x, 37 + x * .5 + d * 3.4 - y * 12 - (fx === 'drop' ? (1 - land(u)) * 60 : 0)); c.scale(a, h);
       const K = (x0, y0, w, l, t, col) => { const q = (x, y, z) => [(x - y) * .87, (x + y) * .5 - z]; poly([q(x0, y0 + l, 0), q(x0 + w, y0 + l, 0), q(x0 + w, y0 + l, t), q(x0, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[1], null); poly([q(x0 + w, y0 + l, 0), q(x0 + w, y0, 0), q(x0 + w, y0, t), q(x0 + w, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[2], null); poly([q(x0, y0, t), q(x0 + w, y0, t), q(x0 + w, y0 + l, t), q(x0, y0 + l, t)].map(v => [v[0], v[1] - (col[3] || 0)]), col[0], null); }; const Q = i ? ['#4aa0c0', '#2f7f9e', '#235f77'] : red; K(-8, -3, 16, 6, 3.4, Q); K(-4.5, -2.6, 8, 5.2, 2.8, ['#eef1f3', '#55606a', '#3a444c', 3.4]); c.restore();
     });
+  } else if (k === 'sign' && (fx === 'tip' || fx === 'letters')) {
+    c.font = '700 17px Arial,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; [...'ABC'].forEach((t, i) => { const q = fx === 'tip' ? p : clamp((p - i * .3) / .4), h = fx === 'tip' ? Math.max(.12, Math.sin(q * Math.PI / 2)) : back(q); if (h <= 0) return; for (const n of [3, 2, 1, 0]) { c.save(); c.translate((i - 1) * 14 - n * .8, 50 + (i - 1) * 6 - n * .5); c.transform(1, .43, 0, h, 0, 0); c.fillStyle = n ? '#55606a' : INK; c.fillText(t, 0, 0); c.restore(); } });
   } else if (k === 'sign' && (fx === 'type' || fx === 'count')) {
     c.fillStyle = INK; c.font = '700 15px Arial,sans-serif'; c.textBaseline = 'middle'; if (fx === 'count') { c.textAlign = 'center'; c.fillText(Math.round(12400 * e).toLocaleString('en'), 0, 34); } else { const t = 'רחוב', n = Math.ceil(p * t.length); c.direction = 'rtl'; c.textAlign = 'right'; c.fillText(t.slice(0, n), 18, 34); if (p < 1) c.fillRect(17 - c.measureText(t.slice(0, n)).width, 26, 1.4, 15); }
   } else if (k === 'man') {

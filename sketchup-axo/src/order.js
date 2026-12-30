@@ -2,7 +2,7 @@
 // goes on top of its own kind: areas, then writing, arrows, trees and people, icons.
 // A shape lying on a surface belongs with the areas; a standing shape or text with the icons.
 const RANK = { area: 0, text: 1, arrow: 2, scatter: 3, pin: 4 };
-const rank = i => i.stand ? 4 : i.kind === 'shape' ? 0 : RANK[i.kind];
+const rank = i => i.stand ? 4 : i.up ? 3 : i.kind === 'shape' ? 0 : RANK[i.kind];
 export function stack(items) {
   const list = items.filter(i => Number.isFinite(i.z)).sort((a, b) => a.z - b.z);
   for (const it of items) if (!Number.isFinite(it.z)) { let k = list.length; while (k && rank(list[k - 1]) > rank(it)) k--; list.splice(k, 0, it); }

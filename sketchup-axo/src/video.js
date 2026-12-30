@@ -239,7 +239,7 @@ export function createVideo(app) {
     change(() => { if (everywhere) S().schemes.forEach((_, n) => put(n, k, fx)); else put(i, key, fx); }, 'film'); const b = $(`.lib [data-fx=${fx}]`); if (b && !everywhere) b.focus();
     const c = clips[i], t = timing(c, vid(i)), a = id !== undefined && c.cast.find(q => q.k === k && q.id === id), [s, l] = a ? span(a, t, vid(i)) : t[k]; if (fx) stretch(i, Math.max(0, s - .01), s + l); // shows it at once
   }
-  const fits = (f, a) => !a || !a.name.it || !['type', 'count'].includes(f) || (a.name.it.kind === 'text' && (f === 'type' || /\d/.test(a.name.it.text)));
+  const fits = (f, a) => !a || !a.name.it || !['type', 'count', 'tip', 'letters'].includes(f) || (f === 'tip' || f === 'letters' ? a.name.it.kind === 'text' && !!a.name.it.up && !a.name.it.stand : false) || (['type', 'count'].includes(f) && (a.name.it.kind === 'text' && (f === 'type' || /\d/.test(a.name.it.text))));
   function library() {
     const i = where(T)[0], c = clips[i], { k, id } = pick; cards = []; if (pick.free) return [el('p', { className: 'which', textContent: labelOf(pick) }), el('p', { className: 'dim', textContent: 'לא משתנה בשלב הזה. לחיצה נוספת באותו מקום עוברת לחלק הפנימי יותר.' }), ...(!pick.it || ['area', 'shape', 'arrow'].includes(pick.it.kind) ? deeds(id) : [])];
     if (!k) return [el('p', { className: 'dim', textContent: 'אין שכבות בשלב הזה.' })];

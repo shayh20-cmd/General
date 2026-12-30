@@ -16,6 +16,7 @@ import { heightKey, heights, deform } from './heights.js';
 import { layerTest, isHidden } from './layers.js';
 import { turn } from './model.js';
 import { arrowGeometry, isSharp, outline, drawIcon, iconColors, hasPicture, shapeGeometry, plane, lettering, scatter } from './shapes.js';
+import { standing } from './letters.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff');
 // Ambient shading on the faces: how much of the space within `radius` in front of each point is solid.
@@ -50,7 +51,7 @@ const PINK = 0xe6007e, PALE = 0xff6bb5, DEEP = 0x8f004e;
 function pinken(o, on, kind) {
   const m = o.material, a = on ? 1 : .6; if (!m) return; if (o.isSprite) { m.color.set(on ? PINK : PALE); m.opacity = a; return; } if (o.isLineSegments2) { m.vertexColors = false; m.color.set(on ? DEEP : PINK); return; }
   o.castShadow = o.receiveShadow = false; if (o.isInstancedMesh) o.instanceColor = null;
-  const q = new T.MeshBasicMaterial({ color: on ? PINK : PALE, map: m.map, side: T.DoubleSide, transparent: true, opacity: (m.depthFunc === T.GreaterDepth ? .3 : 1) * (kind === 'text' && !m.map ? .3 : a), depthTest: m.depthTest, depthWrite: m.depthWrite, depthFunc: m.depthFunc, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+  const q = new T.MeshBasicMaterial({ color: on ? PINK : PALE, map: m.map, side: T.DoubleSide, transparent: true, opacity: (m.depthFunc === T.GreaterDepth ? .3 : 1) * (kind === 'text' && !m.map && !o.userData.solid ? .3 : a), depthTest: m.depthTest, depthWrite: m.depthWrite, depthFunc: m.depthFunc, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
   o.material = q; m.dispose();
 }
 const shares = (g, ...names) => { for (const n of names) g.deleteAttribute(n); g.dispose(); }; // the points stay on the graphics card for the others that use them
@@ -434,11 +435,12 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
           const k = this.pageScale(pts[0]), h = it.size * k, gap = it.stem === false ? 0 : k * 4, f = this.facing(), c = this.raise(pts[0], h * .7 + gap, gap, it.plate ? it.bg : it.color, z);
           list = lettering(it, c, f, h, T.MeshBasicMaterial, pic); list.forEach(m => { m.material.depthTest = false; });
         } else {
-          const n = this.normal(it.n), r = pts[1].clone().sub(pts[0]); r.addScaledVector(n, -r.dot(n)); if (r.lengthSq() < 1e-6) return; r.normalize(); if (r.dot(this.facing()[0]) < 0) r.negate();
-          list = lettering(it, pts[0].lerp(pts[1], .5).addScaledVector(n, lift * 2), [r, n.clone().cross(r), n], it.size * u, T.MeshLambertMaterial, pic); list.forEach(m => this.flat(m.material));
+          const n = this.normal(it.n), r = pts[1].clone().sub(pts[0]); r.addScaledVector(n, -r.dot(n)); if (r.lengthSq() < 1e-6) return; r.normalize(); const face = r.clone().cross(n); if (it.up ? face.dot(this.facing()[2]) < 0 : r.dot(this.facing()[0]) < 0) { r.negate(); face.negate(); }
+          if (it.up) list = [standing(it, pts[0].lerp(pts[1], .5), ...(it.up && n.dot(this.facing()[1]) < 0 ? [[r.clone().negate(), n.clone().negate(), face], it.size * u, true] : [[r, n, face], it.size * u]))]; // a body that stands on the surface: lit, in shadow and hidden like the volumes, and always turned so that it can be read
+          else { list = lettering(it, pts[0].lerp(pts[1], .5).addScaledVector(n, lift * 2), [r, n.clone().cross(r), n], it.size * u, T.MeshLambertMaterial, pic); list.forEach(m => this.flat(m.material)); }
         }
         list.forEach((m, i) => { m.userData.id = it.id; m.renderOrder = z + i * .01; this.marks.add(m); });
-        if (it.line && !it.noLine) { const l = this.line(this.marks, list.frame, it.line, it.lw || 1.5, it.dash); if (it.stand) { l.material.transparent = true; l.material.depthTest = false; } else this.flat(l.material); l.renderOrder = z + .02; }
+        if (list.frame && it.line && !it.noLine) { const l = this.line(this.marks, list.frame, it.line, it.lw || 1.5, it.dash); if (it.stand) { l.material.transparent = true; l.material.depthTest = false; } else this.flat(l.material); l.renderOrder = z + .02; }
       } else if (it.kind === 'pin') {
         const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, how = { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line, letter: it.letter, w: it.lw, dash: it.dash, a: it.a };
         const draw = () => { const c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, how); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return { t }; }, { t } = pic ? pic(JSON.stringify([it.icon, hasPicture(it.icon), how]), draw) : draw();

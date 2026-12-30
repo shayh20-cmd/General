@@ -1,11 +1,11 @@
 // How an element looks, apart from what it is and where: this is what the format painter carries, and what several elements can share.
 const LINE = ['line', 'lw', 'dash', 'noLine', 'a'];
-const LOOK = { area: ['type', 'noFill', 'round', ...LINE], arrow: ['type', 'own', 'round', ...LINE], shape: ['fill', 'noFill', ...LINE], pin: ['fill', 'color', 'noFill', ...LINE], text: ['size', 'color', 'bg', 'plate', ...LINE], scatter: ['color', 'a'] };
+const LOOK = { area: ['type', 'noFill', 'round', ...LINE], arrow: ['type', 'own', 'round', ...LINE], shape: ['fill', 'noFill', ...LINE], pin: ['fill', 'color', 'noFill', ...LINE], text: ['size', 'deep', 'color', 'bg', 'plate', ...LINE], scatter: ['color', 'a'] };
 // Belongs to one element alone, so a change of it is not passed on to the others that are selected.
-const OWN = new Set(['id', 'kind', 'pts', 'z', 'seed', 'off', 'text', 'letter', 'what', 'n', 'turn', 'land', 'vertical', 'stand']);
+const OWN = new Set(['id', 'kind', 'pts', 'z', 'seed', 'off', 'text', 'letter', 'what', 'n', 'turn', 'land', 'vertical', 'stand', 'up']);
 const copyOf = v => (v === undefined ? v : JSON.parse(JSON.stringify(v))), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const put = (it, k, v) => { if (v === undefined) delete it[k]; else it[k] = copyOf(v); };
-export const hasLine = it => ['area', 'shape', 'pin', 'text'].includes(it.kind);
+export const hasLine = it => ['area', 'shape', 'pin', 'text'].includes(it.kind) && !(it.up && !it.stand);
 export const takeLook = it => ({ kind: it.kind, look: copyOf(Object.fromEntries(LOOK[it.kind].map(k => [k, it[k]]))) });
 // The same kind takes everything. Another kind takes what both have: the outline and how solid it is; the colour is given by the caller.
 export function giveLook(it, { kind, look }) {
