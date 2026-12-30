@@ -90,17 +90,23 @@ function camera() {
 let changed = false, current;
 const send = (kind, data) => { AXO.begin(kind); AXO.chunk(JSON.stringify(data)); AXO.end(); };
 
-let shots = [], movie = false;
+let shots = [], movie = false, words = false;
 window.sketchup = {
   ready() { current = load(); send('scene', { ...city(changed), cam: camera(), state: JSON.stringify(current) }); },
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
   open_model() { AXO.debug.note('בתוסף הכפתור פותח בסקצ\'אפ בחירת קובץ SKP. בהדמיה יש רק את העיר לדוגמה'); },
+  save_model() { AXO.debug.note('בהדמיה העבודה נשמרת לבד בדפדפן הזה. בתוסף הכפתור שומר את קובץ הסקצ\'אפ עם כל הסכימות'); },
   refresh_view() { send('camera', camera()); },
   save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, presets: STYLES })); } catch (e) { /* private window */ } },
-  export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; setTimeout(() => AXO.exportReady(true), 0); },
+  export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; words = ext === 'json'; setTimeout(() => AXO.exportReady(true), 0); },
   export_file(name, o) { shots.push([name, '']); setTimeout(o.onCompleted, 0); },
   export_chunk(s, o) { shots[shots.length - 1][1] += s; setTimeout(o.onCompleted, 0); },
-  export_write(o) {
+  async export_write(o) {
+    if (words) {
+      const b = new Blob([Uint8Array.from(atob(shots[0][1]), c => c.charCodeAt(0))], { type: 'application/json' }), filename = shots[0][0] + '.json', d = self.claude && claude.use ? await claude.use('downloads') : null;
+      if (d) { try { await d.save({ filename, data: b }); } catch (e) { setTimeout(() => AXO.debug.note('הקובץ לא נשמר', true), 50); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+      return o.onCompleted();
+    }
     $('#preview span').textContent = movie ? 'בתוסף הסרטון נשמר כקובץ MP4. כאן אפשר לצפות בו' : 'קליק ימני על תמונה שומר אותה';
     if (movie) { const v = document.createElement('video'), b = Uint8Array.from(atob(shots[0][1]), c => c.charCodeAt(0)); v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); v.controls = v.loop = v.muted = v.autoplay = true; $('#shots').replaceChildren(v);
       if (self.claude && claude.use) claude.use('downloads').then(d => { if (!d || !v.isConnected) return; const s = document.createElement('button'); s.textContent = 'שמירת הקובץ'; s.onclick = () => d.save({ filename: `${shots[0][0]}.mp4`, data: new Blob([b], { type: 'video/mp4' }) }).then(() => { s.textContent = 'נשמר'; }, () => { s.textContent = 'לא נשמר, אפשר לנסות שוב'; }); v.after(s); });

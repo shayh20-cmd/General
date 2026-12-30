@@ -57,7 +57,11 @@ module AxoDiagrams
       when 'set_view' then set_view(JSON.parse(body)); [200, '']
       when 'save_state' then save_state(body); [200, '']
       when 'open_model' then open_model; [200, '']
-      when 'alive' then [200, '']
+      when 'save_model' then [200, JSON.generate(save_model || {})]
+      when 'alive'
+        news = @news
+        @news = nil
+        [200, news ? JSON.generate(news) : '']
       else [404, '']
       end
     rescue StandardError => e
@@ -100,6 +104,7 @@ module AxoDiagrams
       on(dlg, 'refresh_view') do
         send_data('camera', Extractor.new(@model, @model.active_view).camera)
       end
+      on(dlg, 'save_model') { r = save_model; r && tell(r) }
       on(dlg, 'open_model') { open_model(true) }
       on(dlg, 'set_view') { |json| set_view(JSON.parse(json)) }
       on(dlg, 'save_state') { |json| save_state(json) }
@@ -166,6 +171,10 @@ module AxoDiagrams
     def open_model(inside = false)
       return if @picking
 
+      later { change_model(inside) }
+    end
+
+    def later
       @picking = true
       begun = false
       UI.start_timer(0, false) do
@@ -173,14 +182,37 @@ module AxoDiagrams
 
         begun = true
         begin
-          change_model(inside)
+          yield
         rescue StandardError => e
           puts "Axo Diagrams: #{e.class}: #{e.message}", e.backtrace.first(8)
-          UI.messagebox("הקובץ לא נפתח: #{e.message}")
+          UI.messagebox("הפעולה לא הושלמה: #{e.message}")
         ensure
           @picking = false
         end
       end
+    end
+
+    # Saves the SKP file, with the diagrams in it. A file that has no place yet asks for one in SketchUp, and the answer comes later.
+    def save_model
+      model = @model
+      return saved(model, model.save) unless model.path.to_s.empty?
+      return { where: true } if @picking
+
+      later do
+        path = UI.savepanel('שמירת הקובץ', '', 'model.skp')
+        path += '.skp' if path && !path.downcase.end_with?('.skp')
+        tell(path ? saved(model, model.save(path)) : { cancelled: true })
+      end
+      @dialog ? nil : { where: true }
+    end
+
+    def saved(model, done)
+      { saved: done ? true : false, title: model.title.to_s.dup.force_encoding('UTF-8') }
+    end
+
+    # To the dialog at once, to the window with its next sign of life.
+    def tell(news)
+      @dialog ? js("AXO.saved(#{JSON.generate(news)})") : @news = news
     end
 
     def change_model(inside)
@@ -233,7 +265,7 @@ module AxoDiagrams
     end
 
     def export_begin(name, multi, ext = nil)
-      ext = ext == 'mp4' ? 'mp4' : 'png'
+      ext = 'png' unless %w[mp4 json].include?(ext)
       @export_path = @export_dir = nil
       if multi
         base = UI.select_directory(title: 'תיקייה לייצוא')
@@ -242,7 +274,7 @@ module AxoDiagrams
           Dir.mkdir(@export_dir)
         end
       else
-        @export_path = UI.savepanel(ext == 'mp4' ? 'שמירת סרטון' : 'שמירת תמונה', '', "#{safe_name(name)}.#{ext}")
+        @export_path = UI.savepanel({ 'mp4' => 'שמירת סרטון', 'json' => 'שמירת הסכימות' }[ext] || 'שמירת תמונה', '', "#{safe_name(name)}.#{ext}")
         @export_path += ".#{ext}" if @export_path && File.extname(@export_path).downcase != ".#{ext}"
       end
       js("AXO.exportReady(#{@export_path || @export_dir ? true : false})")

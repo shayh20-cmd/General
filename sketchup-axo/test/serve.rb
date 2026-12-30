@@ -10,6 +10,7 @@ module UI
     attr_accessor :pick, :reply, :asked
     def start_timer(_, again = true, &b) = again ? 1 : (LATER << b; 2)
     def openpanel(*) = pick
+    def savepanel(*) = pick && 'C:/עבודה/נשמר'
     def messagebox(t, *) = (self.asked = t; reply)
   end
 end
@@ -25,7 +26,7 @@ SAVED = []
 module Sketchup
   class Model
     def modified? = true
-    def save(*) = SAVED << title
+    def save(p = nil) = (self.path = p if p; SAVED << title)
   end
   def self.open_file(path)
     self.active_model = sample_model
@@ -49,6 +50,8 @@ loop do
     UI.pick = $1 == 'cancel' ? nil : 'C:/עבודה/חדש.skp'
     UI.reply = { 'yes' => IDYES, 'no' => IDNO }[$1] || 2
     puts 'ok'
+  when 'unsaved' then Sketchup.active_model.path = ''; puts 'ok'
+  when 'path' then puts Sketchup.active_model.path
   when 'opened' then puts JSON.generate([OPENED, SAVED.length, UI.asked.to_s])
   when 'other' then AxoDiagrams::Observer.new.onOpenModel(nil); puts 'ok'
   when 'state' then puts Sketchup.active_model.attrs.to_a.flatten.last.to_s

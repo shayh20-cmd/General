@@ -37,14 +37,15 @@ async function flush(last) {
   while (waiting !== null) { const s = waiting, r = await ask('save_state', s, last && s.length < 20000 ? { keepalive: true } : {}); if (!r) break; if (waiting === s) { waiting = null; drop(); } }
   sending = false;
 }
+const news = async () => { const r = await ask('alive'), t = r && await r.text(); if (t) AXO.saved(JSON.parse(t)); return r; }, settled = async () => { for (let i = 0; i < 30 && (sending || waiting !== null) && state !== 'off'; i++) { flush(); await new Promise(r => setTimeout(r, 100)); } return waiting === null; };
 let leaving = false; addEventListener('pagehide', () => { leaving = true; }, true);
-setInterval(async () => { if (beating) return; beating = true; if (state !== 'moved' && state !== 'other' && await ask('alive') && waiting !== null) flush(); beating = false; }, 2000);
+setInterval(async () => { if (beating) return; beating = true; if (state !== 'moved' && state !== 'other' && (await news()) && waiting !== null) flush(); beating = false; }, 2000);
 
 // ---------- files are saved by the browser, where the person chooses
 const clean = n => String(n).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().replace(/^\.+|[. ]+$/g, '').slice(0, 80) || 'diagram', bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 let out = null;
 async function choose(name, multi, ext) {
-  out = { ext, type: ext === 'mp4' ? 'video/mp4' : 'image/png', name: clean(name), parts: [] };
+  out = { ext, type: { mp4: 'video/mp4', json: 'application/json' }[ext] || 'image/png', name: clean(name), parts: [] };
   try {
     if (multi && self.showDirectoryPicker) { const d = new Date(), p = v => String(v).padStart(2, '0'); out.dir = await (await showDirectoryPicker({ mode: 'readwrite' })).getDirectoryHandle(`axo_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`, { create: true }); }
     else if (!multi && self.showSaveFilePicker) out.file = await showSaveFilePicker({ suggestedName: `${out.name}.${ext}`, types: [{ accept: { [out.type]: ['.' + ext] } }] });
@@ -62,12 +63,15 @@ window.sketchup = {
   refresh() { bring('refresh'); },
   refresh_view() { bring('refresh_view'); },
   async open_model() { // what was just drawn goes into the file that is open now
-    for (let i = 0; i < 30 && (sending || waiting !== null) && state !== 'off'; i++) { flush(); await new Promise(r => setTimeout(r, 100)); }
+    await settled();
     if (await ask('open_model')) opening = Date.now(); else if (state === 'off') AXO.error('אין חיבור לסקצ\'אפ. פותחים את הקובץ בסקצ\'אפ ולוחצים שם על הכפתור של הסכימות');
+  },
+  async save_model() {
+    const r = await settled() && await ask('save_model'); if (r) AXO.saved(JSON.parse(await r.text())); else AXO.error(state === 'off' ? 'הקובץ לא נשמר: אין חיבור לסקצ\'אפ. אפשר לשמור את הסכימות לקובץ נפרד, מהחץ שליד "שמירה"' : 'הקובץ לא נשמר');
   },
   set_view(json) { ask('set_view', json); },
   save_state(json) { if (state === 'moved') return; waiting = json; put(json); flush(leaving); },
-  export_begin(name, multi, ext) { choose(name, multi, ext === 'mp4' ? 'mp4' : 'png'); },
+  export_begin(name, multi, ext) { choose(name, multi, ext === 'mp4' || ext === 'json' ? ext : 'png'); },
   export_file(name, o) { if (!out.file) out.name = clean(name); o.onCompleted(); },
   export_chunk(s, o) { out.parts.push(bytes(s)); o.onCompleted(); },
   export_write(o) { write().catch(e => AXO.error(e.message)).then(o.onCompleted); },

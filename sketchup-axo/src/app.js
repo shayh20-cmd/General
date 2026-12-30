@@ -55,6 +55,21 @@ function takeScene(d, first) {
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
 }
 AXO.useState = json => { change(() => { S = restore(json); worn = {}; }); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); sel = null; all(); };
+// What became of saving the SKP file.
+AXO.saved = r => { if (r.title) $('#file').textContent = $('#file').title = r.title; if (r.saved) note(`נשמר בקובץ${r.title ? ` "${r.title}"` : ''}, יחד עם כל הסכימות`); else if (r.where) note('בחלון של סקצ\'אפ נפתחת בחירת מקום לשמירה'); else if (r.cancelled) note('השמירה בוטלה'); else note('הקובץ לא נשמר. ייתכן שהוא פתוח לקריאה בלבד', true); };
+function saveModel() { if (exporting || !S) return; if (timer) store(); if (su && su.save_model) { note('שומר…'); call('save_model'); } }
+// The diagrams in a file of their own: views, paint, elements, angles and styles, without the model.
+async function saveWork() {
+  if (exporting || !S) return; const name = `סכימות ${model.title || ''}`.trim(), bytes = new TextEncoder().encode(JSON.stringify({ axo: 1, title: model.title || '', state: S }));
+  try { if (!await new Promise(r => { exportGo = r; call('export_begin', name, false, 'json'); })) return note('השמירה בוטלה'); await ask('export_file', name); for (let k = 0; k < bytes.length; k += 750000) await ask('export_chunk', base64(bytes.subarray(k, k + 750000))); await ask('export_write'); note('הסכימות נשמרו לקובץ'); } catch (e) { note('הקובץ לא נשמר: ' + e.message, true); } finally { exportGo = null; }
+}
+function loadWork() {
+  if (exporting || !S) return; const i = el('input', { type: 'file', accept: '.json,application/json', onchange: () => { const f = i.files[0], r = new FileReader(); if (!f) return; r.onload = () => readWork(r.result); r.onerror = () => note('הקובץ לא נקרא', true); r.readAsText(f); } }); i.click();
+}
+function readWork(text) {
+  let q = null; try { q = JSON.parse(text); } catch (e) { /* not ours */ } if (!q || q.axo !== 1 || !q.state || !Array.isArray(q.state.schemes) || !q.state.schemes.length) return note('זה לא קובץ סכימות', true);
+  if (film.on) setMode(false); AXO.useState(JSON.stringify(q.state)); const lost = orphans(); note(`נטענו ${S.schemes.length} מבטים מהקובץ` + (lost ? `. ${lost} צביעות לא מתאימות למודל הפתוח` : ''), false, back);
+}
 AXO.sameState = json => JSON.stringify(restore(json)) === JSON.stringify(S);
 // ---------- moving around the model
 let slow = false, going = 0, busyAt = 0, queued = false; addEventListener('pointermove', () => { busyAt = performance.now(); }, true); addEventListener('pointerdown', () => { busyAt = performance.now(); }, true);
@@ -803,7 +818,7 @@ function rightButton(o) {
   o.addEventListener('pointerup', e => { if (!press || e.button !== 2) return; press.down = false; if (press.asked && !press.moved) openMenu(e); });
   o.addEventListener('pointercancel', () => { press = null; });
   o.addEventListener('contextmenu', e => { e.preventDefault(); if (press && press.down) press.asked = true; else if (!press || !press.moved) openMenu(e); });
-  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more, #look-more')) closeMenu(); }, true); addEventListener('wheel', e => { if (!e.target.closest('.angles')) closeMenu(); }, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
+  addEventListener('pointerdown', e => { if (!e.target.closest('#menu, #cam-more, #look-more, #save-more')) closeMenu(); }, true); addEventListener('wheel', e => { if (!e.target.closest('.angles')) closeMenu(); }, true); addEventListener('resize', closeMenu); addEventListener('blur', closeMenu);
 }
 const CLIP = {
   copy: ['העתקה', 'Ctrl+C', '<rect x="8.500" y="8.500" width="11" height="11.500" rx="1.500"/><path d="M15.500 8.500V5.500A1.500 1.500 0 0 0 14 4H6a1.500 1.500 0 0 0-1.500 1.500V14A1.500 1.500 0 0 0 6 15.500h2.500"/>', () => { copy(); panel(); }],
@@ -1165,6 +1180,7 @@ function start() {
   o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint' || bulb) return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (e.ctrlKey || e.metaKey || stylus) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(e.shiftKey); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && e.target.type !== 'text') { e.preventDefault(); return undo(true); }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return saveModel(); }
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); return measure(); }
     if (film.on) return film.key(e);
     if (e.key === 'Escape') { if (document.querySelector('dialog[open]')) return; e.preventDefault(); if (e.target.blur) e.target.blur(); return escape(); }
@@ -1189,6 +1205,7 @@ function start() {
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').onclick = backToAngle; $('#cam-more').innerHTML = CHEVRON; $('#cam-more').onclick = () => ($('#menu') ? closeMenu() : cameraMenu()); $('#cam-save').onclick = keepAngle;
   $('#bulb').onclick = () => { if (S) setBulb(!bulb); };
   $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
+  $('#save').onclick = saveModel; $('#save-more').innerHTML = CHEVRON; $('#save-more').onclick = () => { if ($('#menu')) return closeMenu(); const b = $('#save').getBoundingClientRect(); showMenu('שמירה', [['שמירת הסכימות לקובץ נפרד', '', saveWork], ['טעינת סכימות מקובץ', '', loadWork]], b.right - 230, b.bottom + 4); };
   $('#open').onclick = () => { if (exporting || !S) return; if (timer) store(); note('בחלון של סקצ\'אפ נפתחת בחירת קובץ. אם לא רואים אותה, עוברים לחלון של סקצ\'אפ', false, ['הבנתי', () => {}]); call('open_model'); };
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#tabs').addEventListener('wheel', e => { const t = $('#tabs'); if (e.deltaY && t.scrollWidth > t.clientWidth) { e.preventDefault(); t.scrollLeft -= e.deltaY; } }, { passive: false }); // the first view is on the right
@@ -1202,5 +1219,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { restore, note, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { restore, readWork, note, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
 start();
