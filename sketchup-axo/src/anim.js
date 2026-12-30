@@ -18,7 +18,7 @@ const pop = x => { x = clamp(x); const c = 1.4; return x <= 0 ? 0 : 1 + (c + 1) 
 const spring = x => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.cos(x * 14) * Math.exp(-5.5 * x) * (1 - x); };
 // In steps of about three metres, at least two and at most fourteen.
 const floors = (x, h) => { x = clamp(x); const n = Math.min(14, Math.max(2, Math.round(h / 3))), i = Math.floor(x * n); return x >= 1 ? 1 : (i + ease((x * n - i) * 1.5)) / n; };
-export const TRACKS = { out: ['מה שיורד', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1], turn: ['תנועת מצלמה', 1] };
+export const TRACKS = { out: ['מה שנעלם', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1], turn: ['תנועת מצלמה', 1] };
 // Not in the row of things that happen one after the other: about during the whole step, or added to it.
 export const APART = { man: [0, 1], car: [0, 1], waves: [0, 1], focus: [.1, .8], explode: [.1, .8], sun: [.05, .9], cam: [0, .85], turn: [0, .3] };
 export const EXTRA = ['line', 'focus', 'explode', 'waves', 'sun', 'cam'];
@@ -28,9 +28,9 @@ const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: { tree: 'plant',
 // Row 2: how far the painting is, effect of the volume, effect of the painting. Row 3: centre of the group, then what its effect needs: width and hop, or the number of storeys and of blocks.
 // Row 4: taken apart into storeys: metres up and aside for each, how many there are, and how far (0 to 1).
 // aK: the storey and the block a point belongs to; 1 for a face that only closes a piece, -1 for a line that shows when all is in place.
-const MOVE = `uniform highp sampler2D anim;uniform float far;uniform vec3 aside;in vec3 aK;bool aOff;float aFade;float aDraw;
+const MOVE = `uniform highp sampler2D anim;uniform float far;uniform vec3 aside;in vec3 aK;bool aOff;float aFade;float aPen;float aG;
 vec4 aRow(float i,int r){int k=int(i+.5)*${ROWS}+r;return texelFetch(anim,ivec2(k%${WIDE},k/${WIDE}),0);}
-vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5;aFade=1.;aDraw=1.;
+vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5;aFade=1.;aPen=-1.;aG=0.;
   if(abs(b.x)<.5){p.y=mix(a.x*p.y+a.y,p.y,v);return p;}
   if(v<=0.){aOff=true;return p;}
   int f=int(aRow(i,2).y+.5);
@@ -42,9 +42,9 @@ vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.
   else if(f==5)aFade=v;
   else if(f==7){vec4 e=aRow(i,3);vec3 c=vec3(e.x,a.z,e.y);p=c+(p-c)*vec3(e.z,v,e.z);p.y+=e.w;}
   else if(f>7){if(v>=1.)return p;vec4 e=aRow(i,3);float n=f==8?e.z:e.w,k=f==8?aK.x:aK.y,d=clamp(2.6/n,.1,.7),w=clamp((v-k/max(1.,n-1.)*(1.-d))/d,0.,1.);
-    aOff=w<=0.||aK.z<-.5;float q=(1.-w)*(1.-w)*(1.-w),h=fract(sin(k*12.9898+e.x)*43758.5453)-.5,t=h*q*(f==8?.9:.5);
+    aOff=w<=0.||aK.z<-.5;float q=(1.-w)*(1.-w)*(1.-w);if(f==9){p.y+=q*far*.09;aFade=min(1.,w*2.5);return p;}float h=fract(sin(k*12.9898+e.x)*43758.5453)-.5,t=h*q*.9;
     vec2 g=p.xz-e.xy;p.xz=e.xy+vec2(g.x*cos(t)-g.y*sin(t),g.x*sin(t)+g.y*cos(t))+aside.xz*q*h*1.6;p.y+=q*far*.32;}
-  else{aDraw=min(1.,v/.6);aFade=clamp((v-.5)*2.,0.,1.);}
+  else{vec4 e=aRow(i,3);aG=.7*(p.y-a.z)/max(.01,a.w-a.z)+.3*(dot(p.xz-e.xy,normalize(aside.xz))/max(.01,e.z)*.5+.5);aPen=v*1.5;aFade=v>=1.?1.:(v*1.5-.38-aG)*9.+.5;} // the pen goes up along the volume, its faces follow
   return p;}
 vec3 aMove(vec3 p,float i){p=aMove0(p,i);vec4 x=aRow(i,4);if(x.w>0.){vec4 b=aRow(i,1);if(abs(b.x)<.5||b.y>=1.){aOff=aK.z<-.5;float n=max(1.,x.z-1.),e=clamp(x.w*1.6-.6*(1.-aK.x/n),0.,1.);e=e*e*(3.-2.*e);p.y+=x.x*aK.x*e;p.xz+=aside.xz*x.y*(mod(aK.x,2.)<.5?-1.:1.)*e;}}return p;}
 `;
@@ -112,6 +112,27 @@ const point = (R, c) => { if (R.camData !== c) R.setCamera(c); };
 // Volumes that are to be built in a step after n, chosen in the picture (vid.rise): till then they are not there.
 const later = (state, m, n) => new Set(state.schemes.slice(n + 1).flatMap(s => ((s.vid || {}).rise || []).flatMap(k => partsOf(m, k))));
 
+// All that the clip of step n is made of, besides what the whole film shares: as long as it is the same, the clip can stay.
+export function basis(R, state, n, subj, cams) {
+  const m = R.m0, rows = rowsOf(state), all = common(state), of = i => { const s = state.schemes[i]; if (!s) return 0; const v = s.vid || {}; return [s.name, s.paint, s.items, s.hide, (v.explode || []).map(q => q.key), v.alone, s.items.map(q => (q.kind === 'scatter' ? rows.get(plain(q)) : 0)), cams[i]]; };
+  return JSON.stringify([of(n - 1), of(n), n ? 0 : state.schemes[n].items.map(i => all(plain(i))), [...later(state, m, n - 1)], [...later(state, m, n)], [...subj]]);
+}
+
+// The surfaces of the whole city go into every clip, and mostly they are the same: each such list is kept once, for all the clips that use it.
+// Directions and colours are kept in 16 bits, far finer than a screen can show; the points of the model stay exact.
+const lists = new Set(), SMALL = { normal: Int16Array, color: Uint16Array, aC: Uint16Array, aZ: Uint16Array };
+const equal = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+function once(g, from, size, name) {
+  let l = from; const Kind = SMALL[name]; if (Kind) { const top = Kind === Int16Array ? 32767 : 65535; let fits = true; for (let i = 0; i < from.length && fits; i++) fits = from[i] <= 1 && from[i] >= (top === 65535 ? 0 : -1); if (fits) { l = new Kind(from.length); for (let i = 0; i < l.length; i++) l[i] = Math.round(from[i] * top); } }
+  for (const q of lists) if (q.at.itemSize === size && q.l.length === l.length && q.l.constructor === l.constructor && !g.userData.shared.includes(q) && equal(q.l, l)) { q.users++; g.userData.shared.push(q); return q.at; }
+  const q = { l, at: new T.BufferAttribute(l, size, l !== from), users: 1 }; lists.add(q); g.userData.shared.push(q); return q.at;
+}
+// Lets go of the lists of a clip; what others still use stays on the graphics card.
+function letGo(clip) {
+  const seen = new Set(); clip.base.traverse(o => { const g = o.geometry; if (!g || !g.userData.shared || seen.has(g)) return; seen.add(g); for (const q of g.userData.shared) { if (--q.users) { for (const k in g.attributes) if (g.attributes[k] === q.at) g.deleteAttribute(k); } else lists.delete(q); } });
+}
+export const kept = () => [...lists].reduce((n, q) => n + q.l.byteLength, 0);
+
 export function prepare(R, state, n, subj, cams) {
   point(R, cams[n]); const rows0 = rowsOf(state), turning = n > 0 && JSON.stringify(cams[n]) !== JSON.stringify(cams[n - 1]);
   const B = state.schemes[n], m0 = R.m0, st = state.style, opts = { arrow: false, color: '#d2232a', line: true, order: 'seq', ...state.video }, alone = (B.vid || {}).alone || [], was = R.bag();
@@ -148,14 +169,16 @@ export function prepare(R, state, n, subj, cams) {
     const rows = Math.max(1, Math.ceil(N * ROWS / WIDE)), D = new Float32Array(WIDE * rows * 4), data = new T.DataTexture(D, WIDE, rows, T.RGBAFormat, T.FloatType), put = (i, r, ...v) => D.set(v, (i * ROWS + r) * 4), span = m.parts.map(P => [P.y0, P.y1]);
     const fill = new Map(); filling.forEach(g => { g.side = [Infinity, -Infinity]; g.l.forEach(i => fill.set(i, g)); }); m0.faces.forEach((f, i) => { if (faces[i]) { const n = fill.get(f.part).side; n[0] = Math.min(n[0], low[i]); n[1] = Math.max(n[1], high[i]); } });
     m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); });
-    for (const g of [...rising, ...sinking]) { const q = g.l.map(boxOf).filter(Boolean), x = [0, 1, 2, 3].map(n => Math[n % 2 ? 'max' : 'min'](...q.map(v => v[n]))); for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; put(i, 3, (x[0] + x[1]) / 2, (x[2] + x[3]) / 2, 0, 0); } }
+    for (const g of [...rising, ...sinking]) { const q = g.l.map(boxOf).filter(Boolean), x = [0, 1, 2, 3].map(n => Math[n % 2 ? 'max' : 'min'](...q.map(v => v[n]))); g.half = Math.abs((x[1] - x[0]) * right.x) / 2 + Math.abs((x[3] - x[2]) * right.z) / 2; for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; put(i, 3, (x[0] + x[1]) / 2, (x[2] + x[3]) / 2, 0, 0); } }
     const apart = new Map(); for (const g of [...rising, ...sinking]) { g.cut = divide(m, g.l, g.a, g.b); for (const i of g.l) apart.set(i, g.cut); }
     clip.open = new Map(); for (const { key } of (B.vid || {}).explode || []) { const l = partsOf(m, key); if (!l.length) continue; const [a, b] = range(l), cut = divide(m, l, a, b); clip.open.set(key, { l, n: cut.floors }); for (const i of l) apart.set(i, cut); for (const g of [...rising, ...sinking]) if (g.l.every(i => l.includes(i))) g.cut = cut; }
     // What moves by itself: volumes write their progress into the table, drawn elements are changed directly.
     const cast = clip.cast = [], many = (l, k, set) => l.forEach((g, i) => cast.push({ k, id: g.k, name: { group: g.k, parts: g.l }, turn: g.turn || 0, gap: k === 'out' ? 0 : gap(l), set: set(g) }));
-    const vol = g => (v, fx) => { const whole = VOLUME[fx] > 7, [sx, sy, hop] = fx === 'popcorn' ? corn(v) : whole ? [g.cut.floors, v, 0] : [0, 0, 0], w = fx === 'floors' ? floors(v, g.b - g.a) : fx === 'drop' ? land(v) : fx === 'pop' ? pop(v) : fx === 'popcorn' || whole ? sy : ease(v); for (const i of g.l) { D[(i * ROWS + 3) * 4 + 2] = sx; D[(i * ROWS + 3) * 4 + 3] = whole ? g.cut.blocks : hop * R.unit * 12; D[(i * ROWS + 1) * 4 + 1] = v <= 0 ? 0 : Math.max(1e-4, w); D[(i * ROWS + 2) * 4 + 1] = VOLUME[fx]; } data.needsUpdate = true; };
+    const vol = g => (v, fx) => { const whole = VOLUME[fx] > 7, [sx, sy, hop] = fx === 'popcorn' ? corn(v) : fx === 'draw' ? [g.half, 0, 0] : whole ? [g.cut.floors, v, 0] : [0, 0, 0], w = fx === 'floors' ? floors(v, g.b - g.a) : fx === 'drop' ? land(v) : fx === 'pop' ? pop(v) : fx === 'popcorn' || whole ? sy : ease(v); for (const i of g.l) { D[(i * ROWS + 3) * 4 + 2] = sx; D[(i * ROWS + 3) * 4 + 3] = whole ? g.cut.blocks : hop * R.unit * 12; D[(i * ROWS + 1) * 4 + 1] = v <= 0 ? 0 : Math.max(1e-4, w); D[(i * ROWS + 2) * 4 + 1] = VOLUME[fx]; } data.needsUpdate = true; };
     many(rising, 'vol', vol); many(sinking, 'out', g => (v, fx) => vol(g)(v, fx)); many(sizing, 'size', g => (v, fx) => { const w = fx === 'spring' ? spring(v) : fx === 'floors' ? floors(v, 15) : ease(v); for (const i of g.l) D[(i * ROWS + 1) * 4 + 1] = w; data.needsUpdate = true; });
-    many(filling, 'paint', g => (v, fx) => { for (const i of g.l) { D[(i * ROWS + 2) * 4] = ease(v); D[(i * ROWS + 2) * 4 + 2] = COAT[fx]; } data.needsUpdate = true; });
+    // A colour that goes leaves the way it came.
+    const plainNow = i => !painted(state, R.look(m0.faces[i].part, i, B.paint).t), wasInk = i => painted(state, R.look(m0.faces[i].part, i, A.paint).t), leaves = new Map(); if (!first) m0.faces.forEach((f, i) => { if (faces[i]) { const g = fill.get(f.part); leaves.set(g, leaves.get(g) !== false && plainNow(i) && wasInk(i)); } }); const BACK = { up: 'down', down: 'up' };
+    many(filling, 'paint', g => (v, fx) => { if (leaves.get(g)) fx = BACK[fx] || fx; for (const i of g.l) { D[(i * ROWS + 2) * 4] = ease(v); D[(i * ROWS + 2) * 4 + 2] = COAT[fx]; } data.needsUpdate = true; });
     data.needsUpdate = true;
     const u = clip.u = { anim: { value: data }, seed: { value: 0 }, far: { value: R.unit * 95 / Math.max(.4, R.facing()[1].y) }, aside: { value: right.clone().multiplyScalar(R.unit * 16) } }; clip.onStep = i => { u.seed.value = i * .61803399 % 1; };
     // ---------- outlines around single groups: which pieces belong to which
@@ -190,7 +213,7 @@ export function prepare(R, state, n, subj, cams) {
     for (const [f, t, pos, fl, bl, cap] of bits) lay(f, t, pos, 0, fl, bl, cap);
     clip.mask = new T.Scene(); const off = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     buf.forEach((Q, x) => {
-      if (!Q.n) return; const g = new T.BufferGeometry(); for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
+      if (!Q.n) return; const g = new T.BufferGeometry(); g.userData.shared = []; for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, once(g, Q[k], s, k));
       const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
       if (x) { withKey(mat, s => inject(s, u, true, tex, false, true), key + 'x'); farFirst(g, R.cam, R.dir); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u, false, false, false, 'shade'), 'filmshade'); } else { // a part of a shadow, as in the still picture: by grain, so that even one sample has the right tone
         R.shaded(mat, s => inject(s, u, true, tex), key); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u), 'filmdepth');
@@ -242,7 +265,7 @@ export function prepare(R, state, n, subj, cams) {
 function moving(l, a, u, k) {
   l.geometry.setAttribute('aK', new T.InstancedBufferAttribute(new Float32Array(k || Array.from({ length: a.length / 2 * 3 }, (_, i) => (i % 3 === 2 ? -1 : 0))), 3));
   l.geometry.setAttribute('aL', new T.InstancedBufferAttribute(new Float32Array(a), 2)); const m = l.material; Object.assign(m.uniforms, u);
-  let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x),aE=aMove(instanceEnd,aL.x);bool aNo=aOff||aDraw<=0.;vL=aDraw<1.?1.:aFade;aE=mix(aS,aE,aDraw);if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
+  let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x);float gS=aG;vec3 aE=aMove(instanceEnd,aL.x);float gE=aG;bool aNo=aOff;vL=aPen>=0.?1.:aFade;if(aPen>=0.&&aPen<1.5){if(min(gS,gE)>=aPen)aNo=true;else if(gS>aPen)aS=mix(aE,aS,(aPen-gE)/(gS-gE));else if(gE>aPen)aE=mix(aS,aE,(aPen-gS)/(gE-gS));}if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
   const e = s.lastIndexOf('}'); m.vertexShader = s.slice(0, e) + 'if(aNo)gl_Position=vec4(2.,2.,2.,1.);\n}'; m.fragmentShader = 'varying float vL;\n' + GRAIN + m.fragmentShader.replace('void main() {', 'void main() {\nif(vL<1.&&vL<=aGrain())discard;'); m.needsUpdate = true; return l;
 }
 // The outer outlines of single groups. One that is in both views stays; a new one draws itself towards the end of the step, one that goes draws back at its start.
@@ -391,4 +414,4 @@ function zoomAt(R, state, step, f, times, clip, eye) {
   let z = 1, c = [.5, .5]; for (let j = 0; j <= step; j++) { const v = (state.schemes[j].vid || {}).zoom; if (!v) continue; const to = v.at === 'mid' ? [.5, .5] : mid; let p = 1; if (j === step) { const [s, l] = times.cam; p = clamp((f - s) / l); if (effectOf(state, step, 'cam', 'cam') !== 'steady') p = ease(p); } if (z === 1) c = to; c = c.map((x, i) => x + (to[i] - x) * p); z = z * (v.to / z) ** p; }
   if (z < 1.001) return null; return [clamp(c[0] - .5 / z) * R.W, clamp(c[1] - .5 / z) * R.H, z].map((v, i) => (i < 2 ? Math.min(v, (i ? R.H : R.W) * (1 - 1 / z)) : v));
 }
-export function free(R, clip) { clip.rings.forEach(q => q.free()); if (clip.body) clip.body.free(); clip.u.anim.value.dispose(); clip.base.traverse(o => { if (o.customDepthMaterial) o.customDepthMaterial.dispose(); }); R.drop(clip); }
+export function free(R, clip) { clip.rings.forEach(q => q.free()); if (clip.body) clip.body.free(); clip.u.anim.value.dispose(); letGo(clip); clip.base.traverse(o => { if (o.customDepthMaterial) o.customDepthMaterial.dispose(); }); R.drop(clip); }

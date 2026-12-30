@@ -1180,8 +1180,12 @@ async function encoder(width, height) {
   try { if (OLD) throw 0; return await createH264MP4WorkerEncoder(o); } catch (e) { const q = Object.assign(await createH264MP4Encoder(OLD ? { wasm: plainWasm } : {}), o); q.initialize(); return { addFrame: async c => q.addFrameCanvas(c), finalize: async () => q.finalize(), delete: () => q.delete() }; }
 }
 const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode.apply(null, b.subarray(i, i + 30000)); return btoa(s); };
+// About how long it will take: what a sample costs here (measured while the film is made ready), with what drawing and packing a picture takes, corrected by how long the last one really took.
+let tune = 1; try { tune = +localStorage.getItem('axo-film-pace') || 1; } catch (e) { /* no memory in this window */ }
+function filmTime(kind) { const [w, n] = FILM[kind], px = w * w * page.h / page.w, screen = R.cv.width * R.cv.height, one = film.pace * (.85 * screen + .15 * px), rest = px / 2.07e6 * (OLD ? 155 : 60); return (film.total() * FPS + 1) * (n * one + rest) / 1000; }
+function showTime() { const t = $('#film-time'); if (!film || !film.on || !isFinite(film.pace)) { t.textContent = ''; return; } const s = filmTime($('#film-size').value) * tune; t.textContent = s < 55 ? `בערך ${Math.max(5, Math.ceil(s / 10) * 10)} שניות` : s < 5400 ? `בערך ${s < 90 ? 'דקה' : `${Math.round(s / 60)} דקות`}` : `בערך ${Math.round(s / 360) / 10} שעות`; }
 async function exportFilm(kind = $('#film-size').value) {
-  if (exporting || !S || !film.on) return; exporting = true; film.pause(); const [width, samples] = FILM[kind], name = (model.title || 'סרטון').trim(); let enc, h, bytes = null;
+  if (exporting || !S || !film.on) return; exporting = true; film.pause(); const [width, samples] = FILM[kind], said = filmTime(kind), name = (model.title || 'סרטון').trim(); let enc, h, bytes = null;
   try {
     if (su && !await new Promise(r => { exportGo = r; call('export_begin', name, false, 'mp4'); })) return note('הייצוא בוטל');
     h = hold('מתחיל…'); await breath(); const t0 = performance.now();
@@ -1189,10 +1193,10 @@ async function exportFilm(kind = $('#film-size').value) {
       if (!enc) enc = await encoder(c.width, c.height); await enc.addFrame(c);
       const left = (performance.now() - t0) / (k + 1) * (n - k - 1) / 1000; h.say(`מייצא סרטון: ${Math.floor((k + 1) / n * 100)}%${k > 8 ? ` · נשארו ${left > 90 ? `כ-${Math.round(left / 60)} דקות` : `כ-${Math.max(1, Math.round(left))} שניות`}` : ''}`); await breath();
     } });
-    if (h.stopped()) return exporting && note('הייצוא בוטל'); h.say('שומר את הקובץ…'); h.last(); await breath(); bytes = await enc.finalize();
+    if (h.stopped()) return exporting && note('הייצוא בוטל'); h.say('שומר את הקובץ…'); h.last(); await breath(); bytes = await enc.finalize(); const real = (performance.now() - t0) / 1000; if (said > 0) { tune = Math.max(.1, Math.min(10, real / said)); try { localStorage.setItem('axo-film-pace', tune.toFixed(3)); } catch (e) { /* only for now, then */ } }
     if (su) { await ask('export_file', name); for (let k = 0; k < bytes.length; k += 750000) await ask('export_chunk', base64(bytes.subarray(k, k + 750000))); await ask('export_write'); } // whole groups of 3 bytes, so the pieces join into one text
     if (exporting) note(`הסרטון יוצא (${(bytes.length / 1e6).toFixed(1)} MB)`);
-  } catch (e) { note('ייצוא הסרטון נכשל: ' + e.message, true); } finally { if (enc) enc.delete(); if (h) h.end(); exportGo = null; exporting = false; busy(''); fit(); film.restore(); }
+  } catch (e) { note('ייצוא הסרטון נכשל: ' + e.message, true); } finally { if (enc) enc.delete(); if (h) h.end(); exportGo = null; exporting = false; busy(''); fit(); film.restore(); showTime(); }
   return bytes;
 }
 
@@ -1247,8 +1251,8 @@ function start() {
   $('#tabs').addEventListener('wheel', e => { const t = $('#tabs'); if (e.deltaY && t.scrollWidth > t.clientWidth) { e.preventDefault(); t.scrollLeft -= e.deltaY; } }, { passive: false }); // the first view is on the right
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
   const out = on => { if (on) $('#keys-row').hidden = !S || !keysIn(true); $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
-  $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();
-  film = createVideo({ eye: EYE, twin, menu: showMenu, undo, drawLegend: fadeLegend, itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => { const c = legend([]); if (c) fadeLegend(c.getContext('2d'), c.width, c.height, q); }, angle: s => ({ ...angle(angleOf(s)), ...page }) });
+  $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm(); $('#film-size').onchange = showTime;
+  film = createVideo({ timed: showTime, eye: EYE, twin, menu: showMenu, undo, drawLegend: fadeLegend, itemName, model: () => model, el, row, range, seg, check, swatch, change, snap, after, busy, note, fit, all, state: () => S, renderer: () => R, legend: q => { const c = legend([]); if (c) fadeLegend(c.getContext('2d'), c.width, c.height, q); }, angle: s => ({ ...angle(angleOf(s)), ...page }) });
   $('#still-mode').onclick = () => setMode(false); $('#film-mode').onclick = () => { if (S) setMode(true); };
   new ResizeObserver(fit).observe($('#stage'));
   (function loop(now) { if (film.on) film.tick(now); else if (S && !exporting) { draw(now); miniature(now); }
