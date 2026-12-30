@@ -317,7 +317,19 @@ function setTool(t) { if (bulb && t !== 'select') setBulb(false); if (t !== tool
 
 // ---------- side panel
 const row = (label, ...c) => el('label', { className: 'row' }, el('span', { textContent: label }), ...c);
-const range = (v, a, b, s, fn) => { let live = false; return el('input', { type: 'range', min: a, max: b, step: s, value: v, oninput: e => { if (!live) { snap(); live = true; } fn(+e.target.value); }, onchange: () => { live = false; } }); };
+// `say`: the unit after the number, or false where the row itself tells the value. A bar up to 1 is told in percents.
+const range = (v, a, b, s, fn, say = b === 1 ? '%' : '') => {
+  let live = false; const words = x => (say === '%' ? Math.round(x * 100) : +x.toFixed(2)) + say, i = el('input', { type: 'range', min: a, max: b, step: s, value: v, oninput: () => { if (!live) { snap(); live = true; } const x = +i.value; if (say !== false) { i.setAttribute('aria-valuetext', words(x)); tell(i, words(x)); } fn(x); }, onchange: () => { live = false; } });
+  if (say !== false) i.setAttribute('aria-valuetext', words(+i.value)); return i;
+};
+// The number over the knob, while it moves and a moment after.
+let toldAt = 0, held = false; addEventListener('pointerdown', () => { held = true; }, true); for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { held = false; hush(700); }, true);
+function hush(ms) { clearTimeout(toldAt); toldAt = setTimeout(() => { const b = $('#told'); if (b && !held) b.hidden = true; }, ms); }
+function tell(i, t) {
+  let b = $('#told'); if (!b) document.body.append(b = el('div', { id: 'told' })); b.setAttribute('aria-hidden', 'true'); b.textContent = t; b.hidden = false;
+  const r = i.getBoundingClientRect(), k = (i.value - i.min) / (i.max - i.min || 1), x = r.right - 8 - k * (r.width - 16), w = b.offsetWidth; // 16: the knob; the bar runs from right to left
+  b.style.left = Math.max(4, Math.min(x - w / 2, innerWidth - w - 4)) + 'px'; b.style.top = r.top - b.offsetHeight - 5 + 'px'; hush(900);
+}
 // Icons of the colour buttons; the part each one colours is drawn in the current colour.
 const SWATCH = {
   texFg: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="1.500" fill="#fff" stroke="#1f2a33" stroke-width="1.4"/><g style="fill:var(--c)"><circle cx="8" cy="8" r="2.300"/><circle cx="16" cy="8" r="2.300"/><circle cx="12" cy="12" r="2.300"/><circle cx="8" cy="16" r="2.300"/><circle cx="16" cy="16" r="2.300"/></g></svg>',
@@ -395,7 +407,7 @@ function dress(it, v) { const k = it.kind === 'area' ? 'type' : 'fill'; if (v ==
 const itemWords = (it, set) => wordBar(it.noFill ? BARE : '', v => set(() => { if (v === BARE && it.noFill) delete it.noFill; else dress(it, v); }), ON_ITEM);
 function texturePick(now, pick) {
   if (now) lastTex = now; const t = { ...(now || lastTex) }, cvs = Object.keys(TEXTURES).map(() => el('canvas')), show = () => R.patternPics(t.fg, t.bg, cvs), put = live => { lastTex = { ...t }; pick(writeTexture(t), live); }; show();
-  const LO = Math.log(.1), HI = Math.log(30), size = v => `${v < 1 ? Math.round(v * 100) + ' ס"מ' : +v.toFixed(1) + ' מ\''}`, bar = range((Math.log(t.s) - LO) / (HI - LO), 0, 1, .01, v => { t.s = +Math.exp(LO + v * (HI - LO)).toPrecision(2); bar.previousElementSibling.textContent = `קנה מידה ${size(t.s)}`; put(true); });
+  const LO = Math.log(.1), HI = Math.log(30), size = v => `${v < 1 ? Math.round(v * 100) + ' ס"מ' : +v.toFixed(1) + ' מ\''}`, bar = range((Math.log(t.s) - LO) / (HI - LO), 0, 1, .01, v => { t.s = +Math.exp(LO + v * (HI - LO)).toPrecision(2); bar.previousElementSibling.textContent = `קנה מידה ${size(t.s)}`; put(true); }, false);
   bar.setAttribute('aria-label', 'קנה המידה של הטקסטורה');
   return [el('div', { className: 'icons tex' }, ...Object.entries(TEXTURES).map(([k, name], i) => el('button', { 'data-tip': name, 'aria-label': name, 'data-tex': k, 'aria-pressed': !!now && k === t.p, onclick: () => { t.p = k; put(); const b = $(`[data-tex=${k}]`); if (b) b.focus({ preventScroll: true }); } }, cvs[i]))),
     el('div', { className: 'paint' }, swatch('texFg', 'צבע הדוגמה', t.fg, v => { t.fg = v; show(); put(true); }), swatch('texBg', 'צבע הרקע של הטקסטורה', t.bg, v => { t.bg = v; show(); put(true); }), el('button', { className: 'swatch swap', innerHTML: SWAP, 'data-tip': 'החלפה בין הצבעים', 'aria-label': 'החלפה בין הצבעים', onclick: () => { [t.fg, t.bg] = [t.bg, t.fg]; put(); } })),
@@ -478,7 +490,7 @@ function paintUnits(how, v, live) {
   if (how === 'h') { const was = units.map(u => u.k), sc = scheme(); note('הוסתר.', false, ['החזרה', () => { change(() => { for (const k of was) if (sc.paint[k]) { delete sc.paint[k].m; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }, 'base'); panel(); }]); }
 }
 // ---------- fill and outline, the same rows for a part of the model and for a drawn element
-const opacity = (v, put) => { const say = x => `אטימות ${Math.round(x)}%`, r = row(say(v * 100), range(Math.round(v * 100), 5, 100, 5, x => { r.firstChild.textContent = say(x); put(x / 100); })); r.querySelector('input').setAttribute('aria-label', 'אטימות'); r.querySelector('input').addEventListener('change', () => { panel(); const n = $('#panel input[aria-label="אטימות"]'); if (n) n.focus({ preventScroll: true }); }); return r; };
+const opacity = (v, put) => { const say = x => `אטימות ${Math.round(x)}%`, r = row(say(v * 100), range(Math.round(v * 100), 5, 100, 5, x => { r.firstChild.textContent = say(x); put(x / 100); }, false)); r.querySelector('input').setAttribute('aria-label', 'אטימות'); r.querySelector('input').addEventListener('change', () => { panel(); const n = $('#panel input[aria-label="אטימות"]'); if (n) n.focus({ preventScroll: true }); }); return r; };
 const LINES = { none: ['בלי קו', '<path d="M5 19 19 5" stroke-width="1.200"/><circle cx="12" cy="12" r="8.500"/>'], solid: ['קו רציף', '<path d="M3 12h18" stroke-width="2.600"/>'], dashed: ['קו מקווקו', '<path d="M2.500 12h19" stroke-width="2.600" stroke-linecap="butt" stroke-dasharray="4.600 2.600"/>'], dotted: ['קו נקודות', '<path d="M2.500 12h19" stroke-width="2.600" stroke-linecap="butt" stroke-dasharray="2.600 2.900"/>'] };
 let lastLine = { c: '#1f2a33', w: 2.5, d: 'solid' };
 // `q`: colour, width and kind of the line, or null for none. `put(next, live)`.
@@ -614,7 +626,7 @@ function panel() {
   else if (tool === 'select' && units.length === 1 && isLand(units[0])) have.item = landPanel(landOf(units[0]));
   else if (!have.paint) have.item = sec('לא נבחר דבר', el('p', { className: 'dim', textContent: 'לוחצים על בניין, משטח או אלמנט בתמונה כדי לשנות אותו, או בוחרים כלי מהסרגל.' }), ...(clip ? [el('button', { textContent: `הדבקת "${countOf(clip.its)}" באותו מיקום`, title: 'Ctrl+V', onclick: paste })] : []),
     ...[['h', 'הצגת המוסתרים', 'כל מה שהוסתר בצביעה של המבט הזה'], ['x', 'ביטול השקיפות', 'כל מה שנעשה שקוף במבט הזה חוזר להיות כמו במודל']].filter(([m]) => Object.values(sc.paint).some(q => q.m === m)).map(([m, textContent, title]) => el('button', { className: 'ghost', textContent, title, onclick: () => { change(() => bring(sc, m), 'base'); panel(); } })));
-  const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }));
+  const s = (label, k, a, b, d, w = 'base') => row(label, range(st[k], a, b, d, v => { st[k] = v; after(w); }, k === 'az' || k === 'el' ? '°' : undefined));
   if (part === 'style') have.style = (sec('סגנון', el('div', { id: 'look', role: 'group', 'aria-label': 'הסגנון של המבט' }, el('button', { id: 'look-view', onclick: backToStyle }), el('button', { id: 'look-save', innerHTML: DISK, hidden: true, onclick: keepStyle }), el('button', { id: 'look-more', innerHTML: CHEVRON, title: 'כל הסגנונות', 'aria-label': 'כל הסגנונות: בחירה, הוספה, שינוי שם ומחיקה', 'aria-haspopup': 'dialog', onclick: () => ($('#menu') ? closeMenu() : styleMenu()) })), el('p', { id: 'look-tip', className: 'dim' }),
     ...[['כיוון הצל', 'az', 0, 360, 1], ['גובה השמש', 'el', 15, 80, 1], ['עוצמת צל', 'shadow', 0, 1, .02], ['רכות צל', 'blur', 0, 1, .02], ['הצללה בין נפחים', 'ao', 0, 1, .02], ['הצללה על הפאות', 'face', 0, 1, .02], ['טווח ההצללה', 'reach', 2, 24, .5], ['חום האור', 'warm', 0, 1, .02]].map(q => s(...q, 'light')),
     el('div', { className: 'swatches', role: 'group', 'aria-labelledby': 'sw-title' }, el('span', { id: 'sw-title', textContent: 'צבעים' }), el('div', {},
@@ -643,7 +655,7 @@ function textOpts(o, set, live) {
     el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; live(); }), el('i'), swatch('area', 'צבע הרקע', o.bg || '#ffffff', v => { o.bg = v; o.plate = true; $('[data-none=plate]').setAttribute('aria-pressed', 'false'); live(); }),
       el('button', { className: 'swatch', innerHTML: SWATCH.noFill, 'data-tip': 'בלי רקע', 'aria-label': 'בלי רקע', 'data-none': 'plate', 'aria-pressed': !o.plate, onclick: () => { set(() => { o.plate = !o.plate; o.bg = o.bg || '#ffffff'; }); $('[data-none=plate]').focus(); } })), ...(o.plate ? [seeThrough(o, 1, live)] : []), ...itemLine('מסגרת', o, null, set, live)];
 }
-const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, o.what === 'car' ? 60 : 25, .5, v => { o.gap = v; done(); })), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); })), el('div', { className: 'paint' }, swatch(o.what === 'tree' ? 'tree' : 'man', { tree: 'צבע העצים', car: 'צבע המכוניות' }[o.what] || 'צבע האנשים', o.color, v => { o.color = v; done(); })), seeThrough(o, 1, done)];
+const plantOpts = (o, done) => [row('מרווח', range(o.gap, 1.5, o.what === 'car' ? 60 : 25, .5, v => { o.gap = v; done(); }, ' מ\'')), row('גובה', range(o.h, o.what === 'tree' ? 2 : 1, o.what === 'tree' ? 18 : 5, .25, v => { o.h = v; done(); }, ' מ\'')), el('div', { className: 'paint' }, swatch(o.what === 'tree' ? 'tree' : 'man', { tree: 'צבע העצים', car: 'צבע המכוניות' }[o.what] || 'צבע האנשים', o.color, v => { o.color = v; done(); })), seeThrough(o, 1, done)];
 const ORDER = {
   front: ['הבאה לקדמה', '<path class="s" d="M4 4h16v2.200H4z"/><path d="M12 20V9.500M7.500 14 12 9.500l4.500 4.500"/>'],
   up: ['קדימה', '<path d="M12 19V6M7 11l5-5 5 5"/>'],
@@ -691,7 +703,7 @@ function arrowOpts(it, set, live) {
 // New shapes start at a size that suits the view.
 const sized = () => { if (!shapeNew.w) { const u = Math.max(1, Math.round(R.unit * 10)); Object.assign(shapeNew, { w: u, d: u }); } };
 function shapeOpts(o, set, live) {
-  const big = Math.max(o.w, o.d, Math.ceil(R.unit * 60)), bar = (name, k, a = .5, b = big, d = .5) => row(name, range(o[k] || 0, a, b, d, v => { o[k] = v; live(); }));
+  const big = Math.max(o.w, o.d, Math.ceil(R.unit * 60)), bar = (name, k, a = .5, b = big, d = .5) => row(name, range(o[k] || 0, a, b, d, v => { o[k] = v; live(); }, k === 'rot' ? '°' : ' מ\''));
   const pic = p => `<svg viewBox="-.62 -.62 1.24 1.24" aria-hidden="true"><path d="M${p.map(([x, y]) => x.toFixed(3) + ' ' + (-y).toFixed(3)).join('L')}Z"/></svg>`;
   return [el('div', { className: 'icons shapes' }, ...Object.entries(SHAPES).map(([k, [name, p]]) => el('button', { innerHTML: pic(p), 'data-tip': name, 'aria-label': name, 'aria-pressed': k === o.shape, onclick: () => set(() => { o.shape = k; }) }))),
     ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), el('h3', { textContent: 'מילוי' }), itemWords(o, set), ...paintPick('fill', o.fill, (v, now) => { const go = () => { o.fill = v; delete o.noFill; }; if (now) { go(); live(); } else set(go); }, null, ['plain', 'tex']), ...(o.noFill ? [] : [seeThrough(o, o.stand ? 1 : .9, live)]), ...itemLine('קו מתאר', o, { c: '#1f2a33', w: 1.5 }, set, live)];
@@ -910,7 +922,7 @@ function pops(list, set, live) {
     const q0 = lineOf(lined[0], lined[0].kind === 'shape' ? { c: '#1f2a33', w: 1.5 } : lined[0].kind === 'pin' ? { c: iconColors(lined[0], S.style.pin === 'solid').line, w: 1.6 } : null), q = q0 || { ...lastLine }, go = v => { if (v) lastLine = { ...q, ...v }; set(i => { if (hasLine(i)) outline(i, v && { ...q, ...v }); }); };
     out.line = [all('text') ? 'מסגרת' : 'קו מתאר', () => [el('div', { className: 'palette' }, ...chips(PALETTE.slice(0, 16), 'צבע קו', q0 && q.c, c => go({ c }))), widths(q0 && q.w, [1, 1.5, 2.5, 5], w => go({ w })), dashes(q0 ? q.d || 'solid' : 'none', Object.keys(LINES), k => go(k === 'none' ? null : { d: k }))], q0 ? q.c : null];
   }
-  if (!(kinds.size === 1 && kinds.has('text') && !it.plate)) out.fade = ['אטימות', () => { const v = Math.round((it.a ?? (it.kind === 'area' ? .85 : it.kind === 'shape' && !it.stand ? .9 : 1)) * 100), say = el('b', { textContent: v + '%' }); return [el('label', { className: 'slide' }, say, range(v, 5, 100, 5, x => { say.textContent = x + '%'; live(q => { q.a = x / 100; }); }))]; }];
+  if (!(kinds.size === 1 && kinds.has('text') && !it.plate)) out.fade = ['אטימות', () => { const v = Math.round((it.a ?? (it.kind === 'area' ? .85 : it.kind === 'shape' && !it.stand ? .9 : 1)) * 100), say = el('b', { textContent: v + '%' }); return [el('label', { className: 'slide' }, say, range(v, 5, 100, 5, x => { say.textContent = x + '%'; live(q => { q.a = x / 100; }); }, false))]; }];
   return out;
 }
 const around = list => scheme().items.filter(i => inView(i) && !list.includes(i)).map(i => { const q = i.pts.map(p => R.project(R.toLocal(p))), x = q.map(p => p[0]), y = q.map(p => p[1]); return [Math.min(...x) - 8, Math.min(...y) - (i.kind === 'pin' ? R.H * .12 : 8), Math.max(...x) + 8, Math.max(...y) + 8]; });
