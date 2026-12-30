@@ -1,7 +1,7 @@
 // The diagrams in a window of their own: the page in a browser, connected to the real Ruby code.
 const { chromium } = require('playwright'), assert = require('assert'), path = require('path'), { spawn } = require('child_process'), readline = require('readline');
-const serve = async () => {
-  const c = spawn('ruby', [path.join(__dirname, 'serve.rb')], { stdio: ['pipe', 'pipe', 'inherit'] }), rows = readline.createInterface({ input: c.stdout }), got = [], wait = []; rows.on('line', l => wait.length ? wait.shift()(l) : got.push(l));
+const serve = async (...file) => {
+  const c = spawn('ruby', [path.join(__dirname, 'serve.rb'), ...file], { stdio: ['pipe', 'pipe', 'inherit'] }), rows = readline.createInterface({ input: c.stdout }), got = [], wait = []; rows.on('line', l => wait.length ? wait.shift()(l) : got.push(l));
   const next = () => got.length ? Promise.resolve(got.shift()) : new Promise(r => wait.push(r)); return { url: await next(), say: async s => { c.stdin.write(s + '\n'); return next(); }, stop: () => new Promise(r => { c.on('exit', r); c.stdin.end(); }) };
 };
 const T0 = Date.now(), step = n => process.env.STEPS && console.log(((Date.now() - T0) / 1000).toFixed(1), n);
@@ -34,9 +34,15 @@ const T0 = Date.now(), step = n => process.env.STEPS && console.log(((Date.now()
   const p2 = await open(s.url); assert.equal(await p2.evaluate(() => AXO.debug.S.schemes[0].name), 'נשמר'); step('second open'); await shown(p, 'בחלון אחר'); await add('אסור'); await p.waitForTimeout(500); await saved(q => q.schemes[0].name === 'נשמר', 'an old window does not write'); await p2.close(); step('second done');
   await Promise.all([p.waitForNavigation(), p.click('#link button')]); await p.waitForFunction(() => window.AXO && AXO.debug.S); step('back'); await s.say('other'); await shown(p, 'קובץ אחר'); await Promise.all([p.waitForNavigation(), p.click('#link button')]); await p.waitForFunction(() => window.AXO && AXO.debug.S); assert(await p.isHidden('#link'));
 
+  step('another file');
+  // Another file from here: a cancelled choice or question leaves all as it was; a yes saves first, and the page moves over by itself.
+  const opened = async () => JSON.parse(await s.say('opened')), press = async w => { await s.say('pick ' + w); await p.click('#open'); await p.waitForTimeout(700); };
+  await press('cancel'); assert.deepEqual((await opened())[0], []); await press('stay'); { const o = await opened(); assert.deepEqual([o[0], o[1]], [[], 0]); assert(/לשמור את/.test(o[2])); } assert(await p.isHidden('#link'));
+  await add('לפני המעבר'); await s.say('pick yes'); await Promise.all([p.waitForNavigation({ timeout: 15000 }), p.click('#open')]); await p.waitForFunction(() => window.AXO && AXO.debug.S); { const o = await opened(); assert.equal(o[0].length, 1); assert.equal(o[1], 1); } assert(await p.isHidden('#link')); assert.notEqual(await p.evaluate(() => AXO.debug.S.schemes[0].name), 'לפני המעבר', 'the other file has its own diagrams'); assert(await p.textContent('#file'));
+
   step('one window');
   // SketchUp closes: work goes on, and the next window offers what was not saved.
   await s.stop(); await shown(p, 'אין חיבור'); await p.screenshot({ path: path.join(__dirname, 'out/window-off.png') }); await add('בלי חיבור'); await p.waitForTimeout(500); await p.click('#refresh'); await p.waitForFunction(() => /אין חיבור/.test(document.querySelector('#note').textContent) && document.querySelector('#busy').hidden); await p.close();
-  s = await serve(); const p3 = await ctx.newPage(); let asked = ''; p3.on('dialog', q => { asked = q.message(); q.accept(); }); await p3.goto(s.url); await p3.waitForFunction(() => window.AXO && AXO.debug.S && AXO.debug.S.schemes[0].name === 'בלי חיבור'); assert(/לשחזר/.test(asked)); await saved(q => q.schemes[0].name === 'בלי חיבור', 'recovered');
+  s = await serve('C:/עבודה/חדש.skp'); const p3 = await ctx.newPage(); let asked = ''; p3.on('dialog', q => { asked = q.message(); q.accept(); }); await p3.goto(s.url); await p3.waitForFunction(() => window.AXO && AXO.debug.S && AXO.debug.S.schemes[0].name === 'בלי חיבור'); assert(/לשחזר/.test(asked)); await saved(q => q.schemes[0].name === 'בלי חיבור', 'recovered');
   assert.deepEqual(errs, []); await b.close(); await s.stop(); console.log('window ok');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -2,7 +2,7 @@
 // connection to the plugin that never leaves this computer (plugin/axo_diagrams/server.rb).
 // When SketchUp is closed the page goes on working; the diagrams wait here until they can be saved.
 const client = Array.from(crypto.getRandomValues(new Uint8Array(12)), v => v.toString(16).padStart(2, '0')).join('');
-let doc = '', state = '', waiting = null, sending = false, beating = false;
+let doc = '', state = '', waiting = null, sending = false, beating = false, opening = 0; // opening: when another file was asked for from here
 
 const bar = document.createElement('div'); bar.id = 'link'; bar.setAttribute('role', 'status'); bar.hidden = true; document.querySelector('#stage').append(bar);
 const SAY = {
@@ -11,6 +11,7 @@ const SAY = {
   other: ['בסקצ\'אפ נפתח קובץ אחר. מה שמסומן כאן מעכשיו לא נשמר בו.', 'מעבר לקובץ הפתוח'],
 };
 function link(now) {
+  if (now === 'other' && Date.now() - opening < 600000) { opening = 0; return location.reload(); }
   if (now === state) return; state = now; bar.hidden = !now; if (!now) return; const [text, act] = SAY[now]; bar.textContent = text;
   if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => location.reload(); bar.append(b); }
 }
@@ -60,6 +61,10 @@ window.sketchup = {
   async ready() { if (await bring('ready')) recover(); },
   refresh() { bring('refresh'); },
   refresh_view() { bring('refresh_view'); },
+  async open_model() { // what was just drawn goes into the file that is open now
+    for (let i = 0; i < 30 && (sending || waiting !== null) && state !== 'off'; i++) { flush(); await new Promise(r => setTimeout(r, 100)); }
+    if (await ask('open_model')) opening = Date.now(); else if (state === 'off') AXO.error('אין חיבור לסקצ\'אפ. פותחים את הקובץ בסקצ\'אפ ולוחצים שם על הכפתור של הסכימות');
+  },
   set_view(json) { ask('set_view', json); },
   save_state(json) { if (state === 'moved') return; waiting = json; put(json); flush(leaving); },
   export_begin(name, multi, ext) { choose(name, multi, ext === 'mp4' ? 'mp4' : 'png'); },

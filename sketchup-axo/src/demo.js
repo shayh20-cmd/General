@@ -52,7 +52,7 @@ function city(changed) {
     }
     for (let q = 0; q < 2; q++) { const cx = x0 + dep + 5 + r() * Math.max(1, x1 - x0 - 2 * dep - 20), cy = y0 + dep + 4 + r() * Math.max(1, y1 - y0 - 2 * dep - 16); solid('b' + k++, [[cx, cx + 8, cy, cy + 8, 4 + r() * 4]]); }
   }
-  return { v: 1, title: 'demo', names: { proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', 'proj/glass': 'ביתן זכוכית', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
+  return { v: 1, title: 'עיר לדוגמה', names: { proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', 'proj/glass': 'ביתן זכוכית', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
 }
 
 // ---------- ready-made schemes, so there is something to judge at once
@@ -94,6 +94,7 @@ let shots = [], movie = false;
 window.sketchup = {
   ready() { current = load(); send('scene', { ...city(changed), cam: camera(), state: JSON.stringify(current) }); },
   refresh() { changed = !changed; send('scene', { ...city(changed), cam: camera() }); },
+  open_model() { AXO.debug.note('בתוסף הכפתור פותח בסקצ\'אפ בחירת קובץ SKP. בהדמיה יש רק את העיר לדוגמה'); },
   refresh_view() { send('camera', camera()); },
   save_state(json) { current = JSON.parse(json); try { localStorage.setItem(KEY, JSON.stringify({ state: current, preset: STYLES[current.style.preset] })); } catch (e) { /* private window */ } },
   export_begin(name, multi, ext) { shots = []; movie = ext === 'mp4'; setTimeout(() => AXO.exportReady(true), 0); },
@@ -110,7 +111,7 @@ window.sketchup = {
 
 addEventListener('DOMContentLoaded', () => {
   const button = (id, text, fn, before) => { const b = document.createElement('button'); b.id = id; b.textContent = text; b.onclick = fn; before.before(b); return b; };
-  $('#view').textContent = 'איפוס זווית'; $('#view').title = ''; $('#refresh').textContent = 'הדמיית שינוי במודל'; $('#refresh').title = 'משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
+  $('#view').textContent = 'איפוס זווית'; $('#view').title = ''; $('#refresh').title = 'בהדמיה: משנה את גובה המגדל והבניין שלידו, כמו עדכון מסקצ\'אפ';
   button('copy', 'העתקת הסגנון', async () => {
     const t = JSON.stringify({ style: AXO.debug.S.style, arrowTypes: AXO.debug.S.arrowTypes, fillTypes: AXO.debug.S.fillTypes });
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }

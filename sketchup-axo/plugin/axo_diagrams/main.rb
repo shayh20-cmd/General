@@ -56,6 +56,7 @@ module AxoDiagrams
         [200, JSON.generate(Extractor.new(@model, @model.active_view).camera), { 'X-Kind' => 'camera' }]
       when 'set_view' then set_view(JSON.parse(body)); [200, '']
       when 'save_state' then save_state(body); [200, '']
+      when 'open_model' then open_model; [200, '']
       when 'alive' then [200, '']
       else [404, '']
       end
@@ -99,6 +100,7 @@ module AxoDiagrams
       on(dlg, 'refresh_view') do
         send_data('camera', Extractor.new(@model, @model.active_view).camera)
       end
+      on(dlg, 'open_model') { open_model(true) }
       on(dlg, 'set_view') { |json| set_view(JSON.parse(json)) }
       on(dlg, 'save_state') { |json| save_state(json) }
       on(dlg, 'export_begin') do |name, multi, ext|
@@ -157,6 +159,62 @@ module AxoDiagrams
       return unless c['persp'] && !now.fov_is_height?
 
       now.fov = 2 * Math.atan(Math.tan(c['fov'] * Math::PI / 360) * view.vpwidth / view.vpheight) * 180 / Math::PI
+    end
+
+    # Another file, asked for from the diagrams. Outside the call, which must be answered first.
+    # A timer whose block opens a native window can fire again meanwhile, so it works only once.
+    def open_model(inside = false)
+      return if @picking
+
+      @picking = true
+      begun = false
+      UI.start_timer(0, false) do
+        next if begun
+
+        begun = true
+        begin
+          change_model(inside)
+        rescue StandardError => e
+          puts "Axo Diagrams: #{e.class}: #{e.message}", e.backtrace.first(8)
+          UI.messagebox("הקובץ לא נפתח: #{e.message}")
+        ensure
+          @picking = false
+        end
+      end
+    end
+
+    def change_model(inside)
+      now = Sketchup.active_model
+      path = UI.openpanel('פתיחת קובץ לסכימות', '', 'SketchUp|*.skp||')
+      return if path.nil? || same_file?(path, now.path) || !kept?(now)
+      return UI.messagebox('הקובץ לא נפתח') unless Sketchup.open_file(path)
+
+      model_changed
+      self.open if inside
+    end
+
+    def same_file?(a, b)
+      a, b = [a, b].map { |s| s.to_s.dup.force_encoding('UTF-8').tr('\\', '/').downcase }
+      a == b
+    end
+
+    # The open file is never left with unsaved work, unless the user says so.
+    def kept?(model)
+      return true unless model.modified?
+
+      name = model.title.to_s.empty? ? 'הקובץ הנוכחי' : "\"#{model.title}\""
+      case UI.messagebox("לשמור את #{name} לפני שפותחים קובץ אחר? גם הסכימות נשמרות בתוך הקובץ.", MB_YESNOCANCEL)
+      when IDNO then return true
+      when IDYES
+        path = model.path.to_s.empty? ? UI.savepanel('שמירת הקובץ', '', 'model.skp') : ''
+        return false unless path
+
+        path += '.skp' unless path.empty? || path.downcase.end_with?('.skp')
+        return true if path.empty? ? model.save : model.save(path)
+
+        UI.messagebox('הקובץ לא נשמר, ולכן לא נפתח קובץ אחר')
+      end
+      false
     end
 
     # The diagrams are kept as one attribute in the SKP file; no geometry changes.

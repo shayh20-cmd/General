@@ -48,7 +48,7 @@ function takeScene(d, first) {
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; ahead = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; if (S.style.az === null) S.style.az = R.sunBearing(); if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
   mold(); layerList = modelLayers(raw); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
-  draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
+  $('#file').textContent = d.title || 'קובץ ללא שם'; $('#file').title = d.title || ''; draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
   const lost = orphans();
   if (!model.tris) note(model.parts.some(P => P.edges.length) ? 'במודל יש רק קווים, בלי משטחים. אפשר לסמן עליו, אבל אין מה לצבוע' : 'המודל ריק, או שהכול בו מוסתר', true);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
@@ -1152,6 +1152,7 @@ function start() {
   $('#cam-view').prepend(el('span', { className: 'ic', innerHTML: CAM })); $('#cam-view').append(el('span', { className: 'ic', innerHTML: CHEVRON })); $('#cam-view').onclick = () => ($('#menu') ? closeMenu() : cameraMenu()); $('#cam-save').onclick = keepAngle; $('#cam-new').onclick = addAngle; $('#cam-back').onclick = backToAngle;
   $('#bulb').onclick = () => { if (S) setBulb(!bulb); };
   $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
+  $('#open').onclick = () => { if (exporting || !S) return; if (timer) store(); note('בחלון של סקצ\'אפ נפתחת בחירת קובץ. אם לא רואים אותה, עוברים לחלון של סקצ\'אפ', false, ['הבנתי', () => {}]); call('open_model'); };
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
   $('#tabs').addEventListener('wheel', e => { const t = $('#tabs'); if (e.deltaY && t.scrollWidth > t.clientWidth) { e.preventDefault(); t.scrollLeft -= e.deltaY; } }, { passive: false }); // the first view is on the right
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
@@ -1164,5 +1165,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { restore, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { restore, note, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
 start();
