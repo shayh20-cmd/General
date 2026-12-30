@@ -39,7 +39,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   assert(await p.evaluate(n => AXO.debug.R.dir.dot({ x: n[0], y: n[1], z: n[2] }) < -.999, q[0].n), 'faces the viewer');
   await p.keyboard.press('Escape'); const grab = await p.evaluate(() => { const { S, R } = AXO.debug, e = R.extent(S.schemes[0].items.filter(i => i.kind === 'text').pop()); return [(e[0] + e[2]) / 2, (e[1] + e[3]) / 2]; }); await p.mouse.click(grab[0] + bx.x, grab[1] + bx.y); assert.equal(await p.locator('[data-none=plate]').count(), 1, 'picked by its plate');
 
-  await p.locator('input[aria-label="צבע הטקסט"]').fill('#ffffff'); await btn('על המשטח'); t = await texts(); assert.equal(t[1].pts.length, 2); q = await parts(1); assert(q[0].n[1] > .99, 'lies down'); await p.click('[data-none=plate]'); assert.equal((await parts(1)).length, 1); await btn('מול הצופה'); assert.equal((await texts())[1].pts.length, 1);
+  await p.locator('input[aria-label="צבע הטקסט"]').fill('#ffffff'); await btn("שוכב"); t = await texts(); assert.equal(t[1].pts.length, 2); q = await parts(1); assert(q[0].n[1] > .99, 'lies down'); await p.click('[data-none=plate]'); assert.equal((await parts(1)).length, 1); await btn('מול הצופה'); assert.equal((await texts())[1].pts.length, 1);
   await p.waitForFunction(() => AXO.debug.R.n >= 3); await p.click('[data-none=plate]'); await p.waitForTimeout(600); await p.screenshot({ path: out + '/text.png' });
   assert.deepEqual(errs, []); console.log('shapes ok'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

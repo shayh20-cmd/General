@@ -1,13 +1,14 @@
 // Units of the model, as they were built in SketchUp: a group or a component at any depth, a single face, or a connected loose body.
 // Clicking picks the outermost one; opening a unit (`ctx`) makes its parts the ones to pick, as in SketchUp.
 import { faceKey } from './render.js';
+import { isCap } from './section.js';
 // The groups around a thing, from the one that is open outwards, up to the first that holds the thing too.
 export const openFor = (ctx, P) => { while (ctx && !(P.key === ctx || P.key.startsWith(ctx + '/'))) ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; return P.alias ? '' : ctx; };
 
 // `had`: the unit from the last time, given back when it is still the one.
 export function unitAt(model, h, ctx = '', had = null) {
   const P = model.parts[h.part], keep = (k, make) => (had && had.k === k && had.m === model ? had : Object.assign(make(), { m: model })), face = () => { const k = faceKey(P, model.faces[h.face]); return keep(k, () => unit(model, k, 'face', [h.face])); };
-  if (P.alias) return face();
+  if (P.alias || model.faces[h.face].cap) return face(); // the face of a cut is picked by itself, at once
   const inside = ctx && (P.key === ctx || P.key.startsWith(ctx + '/')); if (inside && P.key === ctx) return face();
   const from = inside ? ctx.length + 1 : 0, next = P.key.indexOf('/', from), k = next < 0 ? P.key : P.key.slice(0, next);
   return keep(k, () => group(model, k));
@@ -19,12 +20,13 @@ export function group(model, k) {
 }
 // `tris` is what the outline on the screen is drawn from.
 function unit(model, k, kind, faces, parts = []) {
-  const on = new Uint8Array(model.faces.length), tris = []; for (const f of faces) on[f] = 1; for (let t = 0; t < model.tris; t++) if (on[model.triFace[t]]) tris.push(t);
-  return { k, kind, faces, parts, part: model.faces[faces[0]] ? model.faces[faces[0]].part : parts[0], tris };
+  const caps = []; // the faces of cuts are painted by themselves, but the outline runs around them too
+  if (kind !== 'face') faces = faces.filter(f => !model.faces[f].cap || (caps.push(f), false)); const on = new Uint8Array(model.faces.length), tris = []; for (const f of caps) on[f] = 1; for (const f of faces) on[f] = 1; for (let t = 0; t < model.tris; t++) if (on[model.triFace[t]]) tris.push(t);
+  return { m: model, k, kind, faces, parts, part: model.faces[faces[0]] ? model.faces[faces[0]].part : parts[0], tris };
 }
 // Keys painted inside a unit.
 const within = (model, u, q) => {
-  if (u.kind === 'face') return q === u.k; if (u.kind === 'group') return q === u.k || q.startsWith(u.k + '/') || q.startsWith(`f:${u.k}:`) || q.startsWith(`f:${u.k}/`);
+  if (u.kind === 'face') return q === u.k; if (isCap(q)) return false; if (u.kind === 'group') return q === u.k || q.startsWith(u.k + '/') || q.startsWith(`f:${u.k}:`) || q.startsWith(`f:${u.k}/`);
   const P = model.parts[u.part]; return P.alias.includes(q) || u.faces.some(i => faceKey(P, model.faces[i]) === q);
 };
 // brush: 'type' changes the colour only, 'fill' also how much shows through ({ t, a }), 'alpha' only that. 'solid', 'x' see-through, 'h' hidden, 'none' as in the model.

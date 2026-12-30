@@ -1,7 +1,7 @@
 {
   "name": "axo-diagrams",
   "private": true,
-  "version": "0.45.0",
+  "version": "0.46.0",
   "scripts": {
     "build": "bash build.sh",
     "test": "bash test/run.sh"

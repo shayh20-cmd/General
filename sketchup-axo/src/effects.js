@@ -3,6 +3,7 @@ export const EFFECTS = {
   vol: { rise: 'עולה מהקרקע', cards: 'קומות נערמות כמו קלפים', blocks: 'נבנה מחלקים', popcorn: 'פופקורן', floors: 'קומה אחר קומה', stretch: 'נמתח לגובה', drop: 'נוחת מלמעלה', pop: 'קופץ למקום', slide: 'מחליק מהצד', draw: 'משורטט ומתמלא', fade: 'הופעה הדרגתית' },
   size: { smooth: 'שינוי רציף', spring: 'קפיצי', floors: 'במדרגות' },
   paint: { up: 'מלמטה למעלה', down: 'מלמעלה למטה', side: 'מצד לצד', center: 'מהאמצע החוצה', scan: 'סריקת אור', fade: 'התחלפות הדרגתית' },
+  cut: { smooth: 'נכנס ברכות', steady: 'נכנס בקצב אחיד' },
   area: { spread: 'נפרש מהמרכז', popcorn: 'פופקורן', pop: 'קופץ למקום', drop: 'נוחת מלמעלה', fade: 'הופעה הדרגתית' },
   arrow: { draw: 'מצטייר לאורך הקו', flow: 'זורם כל הזמן', popcorn: 'פופקורן', pop: 'גדל מהאמצע', drop: 'נוחת מלמעלה', fade: 'הופעה הדרגתית' },
   plant: { pop: 'צצים בזה אחר זה', popcorn: 'פופקורן', grow: 'צומחים יחד', drop: 'נוחתים מלמעלה', fade: 'הופעה הדרגתית' },
@@ -57,6 +58,8 @@ export function sample(cv, k, fx, t) {
   } else if (k === 'size') { const v = fx === 'spring' ? back(p) : fx === 'floors' ? Math.floor(p * 4) / 4 + ease((p * 4) % 1) / 4 : e; block(11, 10 + 18 * v); }
   else if (k === 'paint') {
     block(11, 26); c.save(); c.beginPath(); const x = 20; if (fx === 'up' || fx === 'scan') c.rect(-x, 60 - 52 * p, 2 * x, 60); if (fx === 'down') c.rect(-x, 6, 2 * x, 54 * p); if (fx === 'side') c.rect(-x, 0, 2 * x * p, 60); if (fx === 'center') c.rect(-x * p, 0, 2 * x * p, 60); if (fx === 'fade') { c.globalAlpha = e; c.rect(-x, 0, 2 * x, 60); } c.clip(); block(11, 26, 0, red); c.restore(); if (fx === 'scan' && p < 1) { c.globalAlpha = .9; c.shadowColor = '#7fd0ff'; c.shadowBlur = 8; c.fillStyle = '#fff'; c.fillRect(-11, 59 - 52 * p, 22, 2.4); }
+  } else if (k === 'cut') {
+    const v = 11 - 14 * (fx === 'steady' ? p : e), f = [PALE, '#d9d4cd', '#c3beb7']; poly([iso(-11, v, 0), iso(11, v, 0), iso(11, v, 26), iso(-11, v, 26)], v >= 11 ? f[1] : '#3d464e'); poly([iso(11, v, 0), iso(11, -11, 0), iso(11, -11, 26), iso(11, v, 26)], f[2]); poly([iso(-11, -11, 26), iso(11, -11, 26), iso(11, v, 26), iso(-11, v, 26)], f[0]);
   } else if (k === 'line') {
     block(11, 26); const P = [iso(11, 11, 0), iso(-11, 11, 0), iso(-11, 11, 26), iso(-11, -11, 26), iso(11, -11, 26), iso(11, -11, 0), iso(11, 11, 0)], path = (l, v) => { let n = l.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0) * v; if (n <= 0) return; c.beginPath(); c.moveTo(...l[0]); for (let i = 1; i < l.length && n > 0; i++) { const g = Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]), m = Math.min(1, n / g); c.lineTo(l[i - 1][0] + (l[i][0] - l[i - 1][0]) * m, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * m); n -= g; } c.stroke(); };
     c.strokeStyle = '#111'; c.lineWidth = 3; if (fx === 'close') path(P, e); if (fx === 'both') { path(P.slice(0, 4), e); path([...P].reverse().slice(0, 4), e); } if (fx === 'flash') { c.globalAlpha = p >= 1 ? 1 : .5 - .5 * Math.cos(p * 5 * Math.PI); path(P, 1); } if (fx === 'run' && p < 1) { const n = P.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - P[i][0], q[1] - P[i][1]), 0); c.setLineDash([n * .3, n * 3]); c.lineDashOffset = -(e * 1.3 - .3) * n; path(P, 1); c.setLineDash([]); } if (fx === 'up') { c.beginPath(); c.rect(-20, 60 - 56 * e, 40, 60); c.clip(); path(P, 1); } if (fx === 'fade') { c.globalAlpha = e; path(P, 1); }

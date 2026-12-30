@@ -16,6 +16,7 @@ import { sortCard, sorting } from './sort.js';
 import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
 import { hiddenItems, hiddenThings, unhide } from './bulb.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
+import { CUT_COLOR, MOST, cutAway, isCap, normalOf } from './section.js';
 
 const $ = s => document.querySelector(s), su = window.sketchup;
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k.startsWith('data-') || k.startsWith('aria-') ? e.setAttribute(k, props[k]) : e[k] = props[k]; e.append(...kids); return e; };
@@ -211,7 +212,7 @@ function dropStyle(a) { const k = wearers(a); change(() => { S.styles = S.styles
 function orphans() {
   const ok = new Set(); model.parts.forEach(p => { if (p.alias) p.alias.forEach(a => ok.add(a)); else p.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; ok.add(k); return k; }, ''); });
   model.faces.forEach(f => ok.add(faceKey(model.parts[f.part], f)));
-  return new Set(S.schemes.flatMap(s => Object.keys(s.paint)).filter(k => !ok.has(k))).size;
+  return new Set(S.schemes.flatMap(s => Object.keys(s.paint)).filter(k => !ok.has(k) && !isCap(k))).size;
 }
 
 // ---------- state
@@ -230,9 +231,9 @@ function change(fn, what = 'all') { snap(); fn(); after(what); }
 let raw = null, molded = '[]';
 function mold() {
   const key = landKey(S.land); if (key === molded) return false; molded = key; const seen = R.camData; model = withLand(raw, S.land); R.setModel(model); if (seen) R.setCamera(seen); aimed2 = null; openUnit2 = null;
-  units = units.flatMap(u => (u.kind === 'group' ? [group(model, u.k)] : u.kind === 'body' ? [looseBody(model, u.part)] : [])); return true;
+  units = units.flatMap(u => (u.kind === 'group' ? [group(model, u.k)] : u.kind === 'body' ? [looseBody(R.m, u.part)] : [])); return true;
 }
-function after(what, live) { wear(); if (what !== 'view' && what !== 'light' && mold()) what = 'all'; if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') R.buildBase(S); if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
+function after(what, live) { wear(); if (what !== 'view' && what !== 'light' && mold()) what = 'all'; if (film && film.on) { film.refresh(live || what !== 'film'); keep(); return; } if (what !== 'view' && aim()) what = 'all'; if (what === 'view') { if (R.n) R.present(); } else if (what === 'light') R.relight(S); else { if (what !== 'marks') { R.buildBase(S); regroup(); } if (what !== 'base') R.buildMarks(S); } overlay(); legend(); keep(); }
 const store = () => { if (exporting) return keep(); /* the export walks through the views */ clearTimeout(timer); timer = 0; call('save_state', JSON.stringify(S)); };
 function keep() { stir(); clearTimeout(timer); timer = setTimeout(store, 250); }
 addEventListener('pagehide', () => { if (timer) store(); });
@@ -242,7 +243,7 @@ const floor = {}; // how far back and forth the film may go: what was done in th
 function setMode(on) { if (on === film.on || exporting) return; if (on) { setBulb(false); closeMenu(); if (document.activeElement) document.activeElement.blur(); draft = sel = point = null; if (tool !== 'select') setTool('select'); dropUnits(); overlay(); Object.assign(floor, { past: past[past.length - 1], ahead: ahead[ahead.length - 1] }); const s = scheme(), c = drifted() && angle(R.camData);
     film.enter(() => { if (c) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה, ולכן בסרטון מופיעה הזווית השמורה.`, false, ['שמירה כזווית חדשה', () => { if (S.schemes.includes(s)) change(() => { s.ang = newAngle(c); }); }]); }); } else film.leave(); $('#still-mode').setAttribute('aria-pressed', !on); $('#film-mode').setAttribute('aria-pressed', on); if (on) $('#hint').textContent = 'לוחצים על בניין בתמונה או על שכבה בציר הזמן ובוחרים אפקט · גוררים פס כדי להקדים או לאחר, ואת קצותיו כדי לקצר או להאריך · גוררים שלב כדי לשנות סדר · רווח: ניגון'; }
 function undo(back) { const redo = back === true, go = () => (redo ? travel(ahead, past) : travel(past, ahead)); if (film.on) { film.pause(); const l = redo ? ahead : past; if (l.length && l[l.length - 1] === (redo ? floor.ahead : floor.past)) return note(redo ? 'אין מה לבצע שוב בסרטון' : 'אין עוד מה לבטל בסרטון. שינויים שנעשו בסטילס מבטלים שם.'); if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); film.refresh(false, true); return keep(); } if (draft) { if (redo) return; draft.pts.pop(); if (!draft.pts.length) draft = null; return overlay(); } if (!go()) return note(redo ? 'אין מה לבצע שוב' : 'אין מה לבטל'); poured = null; if (!item(sel)) sel = null; point = null; marked = new Set(); after('all'); panel(); tabs(); }
-function all() { stir(); wear(); mold(); aim(); R.buildBase(S); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
+function all() { stir(); wear(); mold(); aim(); R.buildBase(S); regroup(); R.buildMarks(S); tabs(); panel(); overlay(); legend(); }
 
 // ---------- layout
 function fit() {
@@ -294,7 +295,7 @@ function smallRenderer() {
   const r = new Renderer(el('canvas')), pickOwn = r.setPick; r.sun.shadow.mapSize.set(2048, 2048); r.face = () => false; // the large picture turns the trees and people
   r.setPick = function () { if (this.m !== R.m || !R.pick) return pickOwn.call(this); this.shape = (this.shape || 0) + 1; this.pick = R.pick; this.diag = R.diag; }; return r;
 }
-const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.noLand, angleOf(s), page, styleOf(S, s), S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
+const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.noLand, s.cuts && (S.cuts || []).filter(c => s.cuts[c.id]), angleOf(s), page, styleOf(S, s), S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
 function miniature(now) {
   if (!asked || mini === false || document.hidden || R.n < R.max || going || draft || pressed || now - Math.max(due, busyAt) < pause) return;
   try {
@@ -317,13 +318,78 @@ const TOOL_ICONS = {
   vert: '<path d="M12 17V4M7.500 8.500 12 4l4.500 4.500M5 20.500h14"/>',
   pin: '<path d="M12 21.500s7-6.300 7-11.500a7 7 0 0 0-14 0c0 5.200 7 11.500 7 11.500z"/><circle class="s" cx="12" cy="10" r="2.300"/>',
   text: '<path d="M5 7.500V4.500h14v3M12 4.500v15M9 19.500h6"/>',
+  cut: '<path d="m11 4.500-7.500 4v8.500l7.500 4M11 4.500l3 1.600M11 12.500 3.500 8.500"/><path class="s" d="m14.500 7.500 6-3.500v12l-6 3.500z"/>',
   clean: '<path d="M3 5.500h6M3 9.500h3" stroke-dasharray="2 2"/><path d="m14.500 5 6 6-8 8h-4l-3.500-3.500a1.200 1.200 0 0 1 0-1.700zM10 9.500l6 6M12.500 19h8"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף עוד · גרירה על שטח ריק: מסגרת בחירה · Ctrl וגרירה: עותק · חצים: הזזה · לחיצה כפולה: כניסה לקבוצה או עריכת טקסט'], paint: ['דלי צבע', 'לחיצה צובעת את הקבוצה שמתחת לסמן · לחיצה כפולה נכנסת רמה אחת פנימה וצובעת שם · Shift ולחיצה: דגימת צבע · Esc: רמה החוצה'], area: ['ציור פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף עוד · גרירה על שטח ריק: מסגרת בחירה · Ctrl וגרירה: עותק · חצים: הזזה · לחיצה כפולה: כניסה לקבוצה או עריכת טקסט'], paint: ['דלי צבע', 'לחיצה צובעת את הקבוצה שמתחת לסמן · לחיצה כפולה נכנסת רמה אחת פנימה וצובעת שם · Shift ולחיצה: דגימת צבע · Esc: רמה החוצה'], area: ['ציור פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], cut: ['חתך', 'לחיצה על בניין פותחת חתך דרכו · גוררים את החץ כדי להזיז · לחיצה במקום אחר מעבירה את החתך לשם · Esc: סיום'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 // The letters are places on the keyboard, so they work in a Hebrew layout too. B, R, E and the space bar are as in SketchUp.
-const LETTERS = { select: 'V', paint: 'B', area: 'P', shape: 'R', arrow: 'A', vert: 'U', pin: 'I', text: 'T', clean: 'E', scatter: 'G' }, BY_KEY = Object.fromEntries(Object.entries(LETTERS).map(([k, l]) => ['Key' + l, k]));
-function setTool(t) { if (bulb && t !== 'select') setBulb(false); if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') reveal(); draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; aimed2 = null; panel(); overlay(); }
+const LETTERS = { select: 'V', paint: 'B', area: 'P', shape: 'R', arrow: 'A', vert: 'U', pin: 'I', text: 'T', cut: 'C', clean: 'E', scatter: 'G' }, BY_KEY = Object.fromEntries(Object.entries(LETTERS).map(([k, l]) => ['Key' + l, k]));
+function setTool(t) { cutMode = ''; if (t === 'cut' && !(cutNow() && cutOn(cutNow()))) cutId = ((S.cuts || []).find(c => cutOn(c)) || (S.cuts || [])[0] || {}).id || null; if (bulb && t !== 'select') setBulb(false); if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') reveal(); draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; aimed2 = null; panel(); overlay(); }
+
+// ---------- section cuts: a plane that opens the model, in the views where it is switched on
+let cutId = null, cutMode = '', cutHeavy = 0; // `cutMode`: what the next click in the picture does: 'new' or 'only'
+const cutNow = () => (S.cuts || []).find(c => c.id === cutId) || null, cutOn = (c, s = scheme()) => !!(s.cuts && s.cuts[c.id]);
+const setCutOn = (c, s, on) => { s.cuts = { ...s.cuts }; if (on) s.cuts[c.id] = true; else delete s.cuts[c.id]; if (!Object.keys(s.cuts).length) delete s.cuts; };
+const cutFull = s => Object.keys(s.cuts || {}).length >= MOST;
+// Where a cut can be: the box of what it cuts, along its direction.
+function cutRoom(c) {
+  let a = model.min, b = model.max; if (c.only) { a = [Infinity, Infinity, Infinity]; b = a.map(v => -v); for (const k of c.only) for (const t of cutBody(k).tris) for (let i = t * 9; i < t * 9 + 9; i++) { a[i % 3] = Math.min(a[i % 3], model.pos[i]); b[i % 3] = Math.max(b[i % 3], model.pos[i]); } if (!isFinite(a[0])) { a = model.min; b = model.max; } }
+  const n = normalOf({ ...c, flip: false }), t = [-n[2], 0, n[0]], all = Array.from({ length: 8 }, (_, i) => [i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2]]), of = v => all.map(p => p[0] * v[0] + p[1] * v[1] + p[2] * v[2]), D = of(n), U = of(t), q = R.toLocal(c.pt);
+  return { n, t, lo: Math.min(...D), hi: Math.max(...D), u0: Math.min(...U), u1: Math.max(...U), a, b, d: n[0] * q.x + n[1] * q.y + n[2] * q.z };
+}
+const bodies = new Map(); const cutBody = k => { let u = bodies.get(k); if (!u || u.m !== model) bodies.set(k, u = model.parts.some(P => P.key === k && P.alias) ? looseBody(model, model.parts.findIndex(P => P.key === k)) : group(model, k)); return u; };
+// The plane at `d`, in the middle of what it cuts.
+function putCut(c, d) { const r = cutRoom(c), u = (r.u0 + r.u1) / 2, x = Math.min(r.hi - .01, Math.max(r.lo + .01, d)); c.pt = R.toWorld(c.kind === 'h' ? { x: (r.a[0] + r.b[0]) / 2, y: x, z: (r.a[2] + r.b[2]) / 2 } : { x: r.n[0] * x + r.t[0] * u, y: r.a[1], z: r.n[2] * x + r.t[2] * u }); }
+// In a heavy model the picture follows when the hand rests; the frame of the plane always follows at once.
+function cutMoved(done) { if (!done && cutHeavy > 90) return overlay(); const t = performance.now(); after('all'); cutHeavy = performance.now() - t; }
+const freeName = () => { const l = [...'אבגדהוזחטיכלמנ']; return 'חתך ' + (l.find(x => !(S.cuts || []).some(c => c.name === 'חתך ' + x)) || (S.cuts || []).length + 1); };
+function newCut(x, y) {
+  const h = R.hit(x, y); if (!h) return note('לוחצים על המודל, במקום שבו עובר החתך', true); if (cutFull(scheme())) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true);
+  const P = model.parts[h.part], room = u => { const l = boxOf(model, u.tris).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); return l.length && Math.min(...l) > 3.5; }, inner = P.alias ? [] : P.key.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')).reverse().map(k => group(model, k)), u = P.alias ? looseBody(model, h.part) : inner.find(room) || inner[inner.length - 1], at = u.tris.flatMap(t => [0, 3, 6].map(v => [model.pos[t * 9 + v], model.pos[t * 9 + v + 1], model.pos[t * 9 + v + 2]])), box = boxOf(model, u.tris), e = box[0], w = Math.atan2(e[1][2] - e[0][2], e[1][0] - e[0][0]) * 180 / Math.PI;
+  // Through the smallest group under the click that is large enough to be a building or a wing of one, not a window. Along its walls, and open towards the viewer.
+  const c = { id: uid(), name: freeName(), kind: 'v', a: 0, color: CUT_COLOR, pt: R.toWorld(h.point) }, seen = a => { const n = normalOf({ kind: 'v', a }); return -(n[0] * R.dir.x + n[2] * R.dir.z); }; c.a = [0, 90, 180, 270].map(k => Math.round((w + k + 720) % 360 * 10) / 10).sort((a, b) => seen(b) - seen(a))[0];
+  const n = normalOf(c), D = at.map(p => p[0] * n[0] + p[2] * n[2]), mid = at.length ? (Math.min(...D.slice(0, 1e5)) + Math.max(...D.slice(0, 1e5))) / 2 : 0, big = isLand(u) || R.lands.has(h.part) || (P.y1 - P.y0) * 8 < box.reduce((s, q) => Math.max(s, Math.hypot(q[1][0] - q[0][0], q[1][2] - q[0][2])), 0); change(() => { putCut(c, big ? h.point.x * n[0] + h.point.z * n[2] : mid); S.cuts = [...(S.cuts || []), c]; setCutOn(c, scheme(), true); }); cutId = c.id; cutMode = ''; panel(); overlay();
+}
+function cutClick(e, x, y) {
+  const c = cutNow(), g = c && cutOn(c) && cutGrip(c); if (g && Math.hypot(g[0] - x, g[1] - y) < 16) { drag = { cut: c, x, y, before: JSON.stringify(S), d: cutRoom(c).d }; $('#over').setPointerCapture(e.pointerId); return; }
+  if (cutMode === 'only' && c) { const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part], k = P.alias ? P.key : P.key.split('/')[0], had = c.only || []; change(() => { const l = e.shiftKey ? (had.includes(k) ? had.filter(q => q !== k) : [...had, k]) : [k]; if (l.length) c.only = l; else delete c.only; const r = cutRoom(c); if (r.d <= r.lo + .02 || r.d >= r.hi - .02) putCut(c, (r.lo + r.hi) / 2); }); if (!e.shiftKey) cutMode = ''; panel(); return overlay(); }
+  if (cutMode === 'new' || !c || !cutOn(c)) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2])); panel(); overlay();
+}
+// The handle: an arrow in the middle of the plane, towards the side that is open.
+function cutArrow(c) { const r = cutRoom(c), s = c.flip ? -1 : 1, u = (r.u0 + r.u1) / 2, p = c.kind === 'h' ? [(r.a[0] + r.b[0]) / 2, r.d, (r.a[2] + r.b[2]) / 2] : [r.n[0] * r.d + r.t[0] * u, r.b[1], r.n[2] * r.d + r.t[2] * u], at = k => R.project(R.toLocal(R.toWorld({ x: p[0] + r.n[0] * k, y: p[1] + r.n[1] * k, z: p[2] + r.n[2] * k }))), a = at(0), b = at(R.unit), l = Math.hypot(b[0] - a[0], b[1] - a[1]) / R.unit; return { a, s, dir: [(b[0] - a[0]) / R.unit, (b[1] - a[1]) / R.unit], l }; }
+function cutGrip(c) { const { a, s, dir, l } = cutArrow(c), k = l > 1e-3 ? 34 * s / l : 0; return [a[0] + dir[0] * k, a[1] + dir[1] * k]; }
+function cutDrag(x, y) { const { dir, l } = cutArrow(drag.cut); if (l < .02) return; putCut(drag.cut, drag.d + ((x - drag.x) * dir[0] + (y - drag.y) * dir[1]) / (l * l)); cutMoved(); }
+function drawCut(s, c) {
+  const r = cutRoom(c), pts = c.kind === 'h' ? [[r.a[0], r.d, r.a[2]], [r.b[0], r.d, r.a[2]], [r.b[0], r.d, r.b[2]], [r.a[0], r.d, r.b[2]]] : [[r.u0, r.a[1]], [r.u1, r.a[1]], [r.u1, r.b[1]], [r.u0, r.b[1]]].map(([u, y]) => [r.n[0] * r.d + r.t[0] * u, y, r.n[2] * r.d + r.t[2] * u]);
+  const p = pts.map(q => R.project(R.toLocal(R.toWorld({ x: q[0], y: q[1], z: q[2] })))); s('polygon', { points: p.map(q => q.join()).join(' '), class: 'cutplane' + (c.kind === 'h' ? ' level' : '') }); const { a } = cutArrow(c), g = cutGrip(c), w = Math.atan2(g[1] - a[1], g[0] - a[0]) * 180 / Math.PI;
+  s('path', { d: `M${a}L${g}`, class: 'cutstem' }); s('circle', { cx: g[0], cy: g[1], r: 13, class: 'cutgrip' }); s('path', { d: 'M-6 0H5M1 -4.500 5.500 0 1 4.500', transform: `translate(${g[0]} ${g[1]}) rotate(${w})`, class: 'cuthead' });
+}
+function cutPanel() {
+  const l = S.cuts || [], c = cutNow(), sc = scheme(), set = (fn, what = 'all') => { change(fn, what); panel(); overlay(); }, live = fn => { fn(); cutMoved(); overlay(); };
+  const rows = l.map(q => el('div', { className: 'cutrow' + (q === c ? ' on' : '') }, el('button', { className: 'eye layer', innerHTML: EYE, 'aria-pressed': cutOn(q), title: cutOn(q) ? 'כיבוי במבט הזה' : 'הפעלה במבט הזה', 'aria-label': `${q.name} במבט הזה`, onclick: () => { if (!cutOn(q) && cutFull(sc)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); cutId = q.id; set(() => setCutOn(q, sc, !cutOn(q))); } }),
+    el('input', { type: 'text', value: q.name, 'aria-label': 'שם החתך', onfocus: () => { if (cutId !== q.id) { cutId = q.id; cutMode = ''; panel(); overlay(); const i = $('.cutrow.on input'); if (i) i.focus(); } }, onchange: e => { const n = e.target.value.trim(); if (n) change(() => { q.name = n; }, 'marks'); else e.target.value = q.name; } }), el('button', { className: 'x', textContent: '×', title: 'מחיקת החתך', 'aria-label': 'מחיקת ' + q.name, onclick: () => { set(() => { S.cuts = l.filter(o => o !== q); if (!S.cuts.length) delete S.cuts; for (const s of S.schemes) setCutOn(q, s, false); }); if (cutId === q.id) cutId = null; panel(); overlay(); note(`"${q.name}" נמחק מכל המבטים`, false, ['ביטול', () => undo()]); } })));
+  const intro = { new: 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.', only: 'לוחצים על הקבוצה שהחתך יחתוך. Shift ולחיצה מוסיפה עוד אחת.' }[cutMode] || (l.length ? '' : 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.');
+  const out = [...(intro ? [el('p', { textContent: intro })] : []), ...rows, ...(l.length ? [el('button', { className: 'ghost', textContent: '+ חתך נוסף', 'aria-pressed': cutMode === 'new', onclick: () => { cutMode = cutMode === 'new' ? '' : 'new'; panel(); } })] : [])];
+  if (c && !cutOn(c)) out.push(el('p', { className: 'dim', textContent: `"${c.name}" כבוי במבט הזה.` }));
+  if (c) {
+    const r = cutRoom(c), quarter = () => set(() => { c.a = ((c.a || 0) + 90) % 360; const q = cutRoom(c); putCut(c, q.d <= q.lo || q.d >= q.hi ? (q.lo + q.hi) / 2 : q.d); });
+    out.push(seg({ v: 'אנכי', h: 'אופקי' }, c.kind, v => v !== c.kind && set(() => { c.kind = v; delete c.flip; const q = cutRoom(c); putCut(c, v === 'h' && c.only ? (q.lo + q.hi) / 2 : v === 'h' ? Math.min((q.lo + q.hi) / 2, q.lo + 12) : (q.lo + q.hi) / 2); })),
+      row('מיקום', range(Math.round((r.d - r.lo) * 100) / 100, 0, Math.round((r.hi - r.lo) * 100) / 100, .05, v => live(() => putCut(c, r.lo + v)), ' מ\'')),
+      ...(c.kind === 'v' ? [row('כיוון', range(Math.round((c.a || 0) * 2) / 2, 0, 360, .5, v => live(() => { c.a = v % 360; }), '°'))] : []),
+      el('div', { className: 'adds' }, el('button', { textContent: 'היפוך צד', title: 'מה שנחתך ומה שנשאר מתחלפים', onclick: () => set(() => { if (c.flip) delete c.flip; else c.flip = true; }) }), ...(c.kind === 'v' ? [el('button', { textContent: 'רבע סיבוב', onclick: quarter })] : [])),
+      el('h3', { textContent: 'הפנים של החתך' }), el('div', { className: 'paint' }, swatch('fill', 'צבע החתך', c.color, v => { c.color = v; after('base'); }), ...chips([CUT_COLOR, '#d2512c', '#8d8782', '#ffffff'], 'צבע החתך', c.color, v => set(() => { c.color = v; }, 'base'))),
+      ...(c.kind === 'v' ? [check('חלוקה לקומות', !!c.floors, v => set(() => { if (v) c.floors = true; else delete c.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `כדי לצבוע בתוך החתך: דלי הצבע, ולחיצה על ${c.floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
+      el('h3', { textContent: 'מה נחתך' }), el('div', { className: 'seg' }, el('button', { textContent: 'הכול', 'aria-pressed': !c.only && cutMode !== 'only', onclick: () => { cutMode = ''; if (c.only) set(() => { delete c.only; }); else panel(); } }), el('button', { textContent: c.only ? (c.only.length > 1 ? `${c.only.length} קבוצות` : nameOf(c.only[0])) : 'רק קבוצה…', title: 'לחיצה, ואז בחירת הקבוצה בתמונה', 'aria-pressed': !!c.only || cutMode === 'only', onclick: () => { cutMode = cutMode === 'only' ? '' : 'only'; panel(); } })),
+      ...(S.schemes.length > 1 ? [el('h3', { textContent: 'פעיל במבטים' }), el('div', { className: 'cutviews' }, ...S.schemes.map(s => check(s.name, cutOn(c, s), v => { if (v && cutFull(s)) { panel(); return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); } set(() => setCutOn(c, s, v)); })))] : []));
+  }
+  return sec('חתך', ...out);
+}
+// A cut can add faces, take faces away and turn others into new numbers: what is picked is found again.
+function regroup() {
+  aimed2 = aimed2 && aimed2.m !== R.m ? null : aimed2; if (!units.length || units[0].m === R.m || (!units[0].m.planes && !R.m.planes)) return;
+  units = units.flatMap(u => { if (u.kind === 'group') return [group(R.m, u.k)]; if (u.kind === 'body') return [looseBody(R.m, u.part)]; const i = R.m.faces.findIndex(f => faceKey(R.m.parts[f.part], f) === u.k); return i < 0 ? [] : [unitAt(R.m, { part: R.m.faces[i].part, face: i }, R.m.parts[R.m.faces[i].part].key)]; });
+}
 
 // ---------- side panel
 const row = (label, ...c) => el('label', { className: 'row' }, el('span', { textContent: label }), ...c);
@@ -410,7 +476,7 @@ const SOURCE_PIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="l" 
 const ON_MODEL = { [SOURCE]: 'הצבע של החומר בסקצ\'אפ. מה שאין לו חומר נשאר בצבע הנפחים', [BARE]: 'בצבע הנפחים, כמו מאקט לבן' }, ON_ITEM = { [SOURCE]: 'הצבע שיש בסקצ\'אפ למשטח שמתחת', [BARE]: 'רק קו המתאר, בלי מילוי' };
 // The colour in SketchUp of the surface under a drawn element.
 function underneath(it) {
-  const p = it.pts.map(q => R.toLocal(q)), c = p.reduce((s, q) => s.add(q), p[0].clone().multiplyScalar(0)).multiplyScalar(1 / p.length), h = R.hit(...R.project(c)), f = h && model.faces[h.face]; return f && f.color >= 0 ? hexOf(f.color) : S.style.base;
+  const p = it.pts.map(q => R.toLocal(q)), c = p.reduce((s, q) => s.add(q), p[0].clone().multiplyScalar(0)).multiplyScalar(1 / p.length), h = R.hit(...R.project(c)), f = h && R.m.faces[h.face]; return f && f.color >= 0 ? hexOf(f.color) : S.style.base;
 }
 // Gives an element a paint of any kind. Without a fill the outline is all there is to see, so there has to be one.
 function dress(it, v) { const k = it.kind === 'area' ? 'type' : 'fill'; if (v === BARE) { it.noFill = true; if (it.kind === 'area' && !it.line) Object.assign(it, { line: lastLine.c, lw: lastLine.w }); delete it.noLine; return; } delete it.noFill; it[k] = v === SOURCE ? underneath(it) : k === 'fill' && !isPlain(v) && !isTexture(v) ? (S.fillTypes.find(t => t.id === v) || S.fillTypes[0]).color : v; }
@@ -426,7 +492,7 @@ function texturePick(now, pick) {
 // ---------- clean-up: lines of the model that are not drawn, in any view. The volumes do not change.
 let marked = new Set(), box = null, nearLine = null, restoring = false, shortCm = 40, inSight = { key: '', on: new Map(), t: 0 };
 const lines = () => (restoring ? R.seenCut : R.seen), many = n => n.toLocaleString(), cutCount = () => Object.values(S.cut || {}).reduce((n, l) => n + l.length, 0);
-function look4() { if (model.lines && model.lines.kind) return; busy('מזהה קווים…'); setTimeout(() => { const t = performance.now(); survey(model); busy(''); if (tool === 'clean') panel(); model.lines.ms = Math.round(performance.now() - t); }, 30); }
+function look4() { if (R.m.lines && R.m.lines.kind) return; busy('מזהה קווים…'); setTimeout(() => { const t = performance.now(); survey(R.m); busy(''); if (tool === 'clean') panel(); R.m.lines.ms = Math.round(performance.now() - t); }, 30); }
 function mark(list) { marked = new Set(list); panel(); overlay(); }
 const KINDS = {
   free: ['קווים תלושים', 'קווים שלא תוחמים שום משטח', (L, i) => L.kind[i] === 1],
@@ -434,7 +500,7 @@ const KINDS = {
   short: ['קווים קצרים', 'קווים שכל האורך הרציף שלהם קצר מהמידה שנבחרה', (L, i) => L.len[i] < shortCm / 100],
 };
 function cleanPanel() {
-  const L = model.lines && model.lines.kind ? model.lines : null, all = lines(), n = marked.size, act = restoring ? 'החזרת' : 'מחיקת', found = Object.entries(KINDS).map(([k, [name, tip, is]]) => [k, name, tip, L && !restoring ? all.filter(i => is(L, i)) : []]);
+  const L = R.m.lines && R.m.lines.kind ? R.m.lines : null, all = lines(), n = marked.size, act = restoring ? 'החזרת' : 'מחיקת', found = Object.entries(KINDS).map(([k, [name, tip, is]]) => [k, name, tip, L && !restoring ? all.filter(i => is(L, i)) : []]);
   return sec('ניקוי קווים', seg({ cut: 'מחיקה', back: `שחזור${cutCount() ? ` (${many(cutCount())})` : ''}` }, restoring ? 'back' : 'cut', v => { restoring = v === 'back'; nearLine = null; mark([]); }),
     ...(S.style.edgeW > 0 ? [] : [el('p', { className: 'warn', textContent: 'עובי הקווים בסגנון הוא 0, ולכן קווי המודל לא מוצגים.' })]),
     el('p', { className: 'dim', textContent: restoring ? 'הקווים שנמחקו מופיעים בכחול. מסמנים את מה שרוצים להחזיר.' : 'לחיצה מסמנת קו, לחיצה כפולה את כל ההמשך שלו. מסגרת לצד ימין מסמנת קווים שלמים שבתוכה, ולצד שמאל גם כל קו שהיא נוגעת בו. Shift ומסגרת מורידים מהסימון.' }),
@@ -445,11 +511,11 @@ function cleanPanel() {
     el('p', { className: 'dim', textContent: 'המחיקה חלה על כל המבטים ועל הייצוא. התלת־ממד והקובץ בסקצ\'אפ לא משתנים.' }));
 }
 function wipe() {
-  const n = marked.size; if (!n) return; const L = lineTable(model), list = twins(L, [...marked], lines()), on = !restoring; change(() => { S.cut = setCut(model, S.cut, list, on); if (!Object.keys(S.cut).length) delete S.cut; }, 'base');
+  const n = marked.size; if (!n) return; const L = lineTable(R.m), list = twins(L, [...marked], lines()), on = !restoring; change(() => { S.cut = setCut(R.m, S.cut, list, on); if (!Object.keys(S.cut).length) delete S.cut; }, 'base');
   nearLine = null; mark([]); const w = n === 1 ? 'קו אחד' : many(n) + ' קווים'; note(on ? `${n === 1 ? 'נמחק' : 'נמחקו'} ${w}. אפשר להחזיר עם "ביטול פעולה" או בלשונית השחזור` : `${n === 1 ? 'הוחזר' : 'הוחזרו'} ${w}`);
 }
 function endBox() {
-  if (!box) return; const b = box, L = lineTable(model), all = lines(), s = new Set(marked); box = null;
+  if (!box) return; const b = box, L = lineTable(R.m), all = lines(), s = new Set(marked); box = null;
   if (b.moved) { const l = R.linesIn(Math.min(b.x, b.x1), Math.min(b.y, b.y1), Math.max(b.x, b.x1), Math.max(b.y, b.y1), all, b.x1 < b.x); for (const i of l) b.off ? s.delete(i) : s.add(i); return mark(s); }
   const i = R.lineAt(b.x, b.y, all); if (i === null) return overlay();
   // The second click of a double click carries on what the first one did to its line.
@@ -476,25 +542,25 @@ function setUnits(list) {
 function pickUnit(x, y, more) {
   const h = R.hit(x, y); if (!h) { if (!more) dropUnits(); return; }
   const P = model.parts[h.part]; if (!more) ctx = openFor(ctx, P);
-  const body = P.alias && units.find(q => q.kind === 'body' && q.part === h.part), u = body || unitAt(model, h, ctx), on = units.some(q => q.k === u.k && q.kind === u.kind);
+  const body = P.alias && units.find(q => q.kind === 'body' && q.part === h.part), u = body || unitAt(R.m, h, ctx), on = units.some(q => q.k === u.k && q.kind === u.kind);
   if (!more) { if (!(on && units.length === 1)) setUnits([u]); return; }
   setUnits(on ? units.filter(q => q.k !== u.k || q.kind !== u.kind) : [...units, u]);
 }
 // Double click: into the group that is picked, or from a loose face to all that is connected to it.
 function openUnit(x, y, more) {
   const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part];
-  if (P.alias) { const u = looseBody(model, h.part); setUnits([...(more ? units.filter(q => q.part !== h.part) : []), u]); }
-  else { const u = units.length === 1 && units[0]; if (more || !u || u.kind !== 'group' || !u.parts.includes(h.part)) return; ctx = u.k; setUnits([unitAt(model, h, ctx)]); }
+  if (P.alias) { const u = looseBody(R.m, h.part); setUnits([...(more ? units.filter(q => q.part !== h.part) : []), u]); }
+  else { const u = units.length === 1 && units[0]; if (more || !u || u.kind !== 'group' || !u.parts.includes(h.part)) return; ctx = u.k; setUnits([unitAt(R.m, h, ctx)]); }
   panel(); overlay();
 }
-function closeUnit() { const up = units.length === 1 && ctx; if (!up) return dropUnits(); ctx = up.includes('/') ? up.slice(0, up.lastIndexOf('/')) : ''; setUnits([group(model, up)]); }
+function closeUnit() { const up = units.length === 1 && ctx; if (!up) return dropUnits(); ctx = up.includes('/') ? up.slice(0, up.lastIndexOf('/')) : ''; setUnits([group(R.m, up)]); }
 // What all the picked units share: undefined where they differ. `shown` is the colour they have on the screen.
 function unitLook() {
   const all = { t: new Set(), m: new Set(), a: new Set(), shown: new Set() }, paint = scheme().paint; const some = units.some(u => u.faces.some(i => R.info[i].mode !== 'h')); let part = -1, q; const byFace = Object.keys(paint).some(k => k.startsWith('f:'));
-  for (const u of units) for (const i of u.faces) { const f = model.faces[i], w = R.info[i]; if (w.mode === 'h' && some) continue; if (byFace || f.part !== part) { q = R.look(f.part, i, paint); part = f.part; } all.t.add(q.t || ''); all.m.add(w.mode); all.a.add(Math.round(w.a * 100) / 100); all.shown.add(w.top); }
+  for (const u of units) for (const i of u.faces) { const f = R.m.faces[i], w = R.info[i]; if (w.mode === 'h' && some) continue; if (byFace || f.part !== part) { q = R.look(f.part, i, paint); part = f.part; } all.t.add(q.t || ''); all.m.add(w.mode); all.a.add(Math.round(w.a * 100) / 100); all.shown.add(w.top); }
   const one = s => (s.size === 1 ? [...s][0] : undefined), c = new Set([...all.shown].map(v => '#' + v.getHexString())); return { t: one(all.t), m: one(all.m), a: one(all.a), shown: one(c) };
 }
-const brushUnit = (u, how, v) => { if (how === 'type' || how === 'fill' || how === 'none') { const k = landOf(u); if (k && S.land[k].fill === 'steps') S.land[k].fill = 'plain'; } return paintUnit(model, scheme().paint, u, how, v, (...a) => R.look(...a)); }; // paint of its own takes the place of the colours by height
+const brushUnit = (u, how, v) => { if (how === 'type' || how === 'fill' || how === 'none') { const k = landOf(u); if (k && S.land[k].fill === 'steps') S.land[k].fill = 'plain'; } return paintUnit(R.m, scheme().paint, u, how, v, (...a) => R.look(...a)); }; // paint of its own takes the place of the colours by height
 function paintUnits(how, v, live) {
   bare = true; const go = () => { for (const u of units) brushUnit(u, how, v); }; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); }
   if (how === 'h') { const was = units.map(u => u.k), sc = scheme(); note('הוסתר.', false, ['החזרה', () => { change(() => { for (const k of was) if (sc.paint[k]) { delete sc.paint[k].m; if (!Object.keys(sc.paint[k]).length) delete sc.paint[k]; } }, 'base'); panel(); }]); }
@@ -519,7 +585,7 @@ const seeThrough = (o, def, live) => opacity(o.a ?? def, v => { o.a = v; live();
 const nameOf = k => model.names[k] || 'קבוצה';
 function levels() {
   const at = units.length === 1 && units[0].kind === 'group' && tool === 'select' ? units[0].k : ctx, ks = at ? at.split('/').reduce((l, s) => [...l, l.length ? l[l.length - 1] + '/' + s : s], []) : [];
-  const go = k => { if (tool === 'paint') ctx = k; else if (!k) dropUnits(); else { ctx = k.includes('/') ? k.slice(0, k.lastIndexOf('/')) : ''; setUnits([group(model, k)]); } aimed2 = null; panel(); overlay(); };
+  const go = k => { if (tool === 'paint') ctx = k; else if (!k) dropUnits(); else { ctx = k.includes('/') ? k.slice(0, k.lastIndexOf('/')) : ''; setUnits([group(R.m, k)]); } aimed2 = null; panel(); overlay(); };
   return el('div', { className: 'path', role: 'group', 'aria-label': 'רמה במודל' }, ...['', ...ks].flatMap((k, i) => [...(i ? [el('span', { textContent: '›' })] : []), el('button', { textContent: k ? nameOf(k) : 'המודל', 'aria-pressed': i === ks.length, onclick: () => go(k) })]));
 }
 function unitPanel() {
@@ -578,8 +644,8 @@ function pour(e) {
   const h = R.hit(x, y); if (!h) { ctx = ''; poured = null; panel(); return overlay(); }
   let u;
   if (twice && poured.u) { // the first click painted the whole group: that is taken back, and the same paint goes to the part inside it
-    S = JSON.parse(past.pop()); if (poured.u.kind === 'group') { ctx = poured.u.k; u = unitAt(model, h, ctx); } else u = model.parts[h.part].alias ? looseBody(model, h.part) : poured.u; poured = null;
-  } else { openAt(h); u = unitAt(model, h, ctx); poured = { x, y, t: e.timeStamp, u }; }
+    S = JSON.parse(past.pop()); if (poured.u.kind === 'group') { ctx = poured.u.k; u = unitAt(R.m, h, ctx); } else u = model.parts[h.part].alias ? looseBody(R.m, h.part) : poured.u; poured = null;
+  } else { openAt(h); u = unitAt(R.m, h, ctx); poured = { x, y, t: e.timeStamp, u }; }
   change(() => brushUnit(u, brush.back ? 'none' : 'fill', { t: plain || fill, a: brush.a }), 'base'); aimed2 = u; bare = true; panel(); overlay();
   note(`${brush.back ? 'הצביעה הוסרה' : 'נצבע'}: ${u.kind === 'face' ? 'משטח אחד' : u.kind === 'body' ? 'גוף שלם' : nameOf(u.k)}`);
 }
@@ -627,7 +693,7 @@ function panel() {
     k.push(...itemActs(list)); alone = true; have.item = (sec(!one ? `${list.length} ${{ arrow: 'חצים', area: 'פוליגונים', pin: 'אייקונים', text: 'טקסטים', scatter: 'שורות', shape: 'צורות' }[it.kind]} נבחרו` : { arrow: 'חץ נבחר', area: 'פוליגון נבחר', pin: 'אייקון נבחר', text: 'טקסט נבחר', scatter: 'שורה נבחרת', shape: 'צורה נבחרת' }[it.kind], ...k));
   }
   if (tool === 'paint') have.paint = brushPanel(); else if (units.length) have.paint = unitPanel();
-  if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'area') have.item = (sec('פוליגון', surf(), wordBar(plain, takePaint, ON_ITEM), ...paintPick('area', plain || fill, takePaint)));
+  if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'cut') have.item = cutPanel(); else if (tool === 'area') have.item = (sec('פוליגון', surf(), wordBar(plain, takePaint, ON_ITEM), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') have.item = (sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
   else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
@@ -727,7 +793,7 @@ function shapeOpts(o, set, live) {
     ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), el('h3', { textContent: 'מילוי' }), itemWords(o, set), ...paintPick('fill', o.fill, (v, now) => { const go = () => { o.fill = v; delete o.noFill; }; if (now) { go(); live(); } else set(go); }, null, ['plain', 'tex']), ...(o.noFill ? [] : [seeThrough(o, o.stand ? 1 : .9, live)]), ...itemLine('קו מתאר', o, { c: '#1f2a33', w: 1.5 }, set, live)];
 }
 // A new element shows even when its layer was off.
-function add(it) { const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); select([it.id]); panel(); overlay(); } // what was just made stays selected
+function add(it) { if (cutAway(it, R.m.planes, p => R.toLocal(p))) it.free = true; const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); select([it.id]); panel(); overlay(); } // what was just made stays selected
 // ---------- layers: what this diagram shows
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="s" cx="12" cy="12" r="2.800"/><path class="off" d="M4 20 20 4"/></svg>';
 // A tree: every view is a folder, with the layers of the model and what was drawn on it; drawn kinds open to single elements.
@@ -758,6 +824,7 @@ function layers() {
   const views = S.schemes.map((s, i) => {
     const hide = s.hide || {}, k = s.id, flip = (key, what) => put(`${k}|${key}`, what, () => { s.hide = { ...s.hide }; if (s.hide[key]) delete s.hide[key]; else s.hide[key] = true; }), out = [];
     if (treeOpen.has(k)) {
+      for (const c of S.cuts || []) out.push(el('div', { className: 'leaf' }, eye(`${k}|cut:${c.id}`, cutOn(c, s), c.name, () => { if (!cutOn(c, s) && cutFull(s)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); put(`${k}|cut:${c.id}`, 'all', () => setCutOn(c, s, !cutOn(c, s))); }, c.name)));
       for (const [key, name] of layerList) out.push(el('div', { className: 'leaf' }, eye(`${k}|${key}`, !hide[key], name, () => flip(key, 'all'), name)));
       for (const [kind, name] of Object.entries(DRAWN)) {
         const key = 'd:' + kind, own = s.items.filter(q => drawnKey(q) === key), g = `${k}|${key}`, seen = {}, off = own.filter(q => q.off).length; if (!own.length) continue;
@@ -886,10 +953,10 @@ function setBulb(on) {
 // Keeps what the bulb shows in step with the view, whatever changed it.
 function bulbSync() {
   $('#bulb').classList.toggle('some', anyHidden(scheme())); if (!bulb || !R.info) return; const sc = scheme();
-  if (bulb.info !== R.info || bulb.m !== R.m) { Object.assign(bulb, hiddenThings(model, sc, R.info, layerList, model.names), { info: R.info, m: R.m, sig: '' }); }
+  if (bulb.info !== R.info || bulb.m !== R.m) { Object.assign(bulb, hiddenThings(R.m, sc, R.info, layerList, model.names), { info: R.info, m: R.m, sig: '' }); }
   const its = hiddenItems(sc), all = [...bulb.list.map(t => t.k), ...its.map(i => i.id)]; for (const k of bulb.chosen) if (!all.includes(k)) bulb.chosen.delete(k);
   const sig = JSON.stringify([S.cur, all, [...bulb.chosen]]); if (sig === bulb.sig) return; bulb.sig = sig; bulb.items = its;
-  const val = new Uint8Array(model.faces.length); for (let i = 0; i < val.length; i++) if (bulb.at[i]) val[i] = bulb.chosen.has(bulb.list[bulb.at[i] - 1].k) ? 2 : 1;
+  const val = new Uint8Array(R.m.faces.length); for (let i = 0; i < val.length; i++) if (bulb.at[i]) val[i] = bulb.chosen.has(bulb.list[bulb.at[i] - 1].k) ? 2 : 1;
   R.setGhosts(bulb.list.length ? val : null); R.ghostItems = new Map(its.map(i => [i.id, bulb.chosen.has(i.id)])); R.buildMarks(S); panel();
 }
 function choose(k) { if (bulb.chosen.has(k)) bulb.chosen.delete(k); else bulb.chosen.add(k); overlay(); }
@@ -899,7 +966,7 @@ function bulbClick(x, y) {
 }
 function bringChosen() {
   const n = bulb.chosen.size, sc = scheme(), things = bulb.list.filter(t => bulb.chosen.has(t.k)), ids = bulb.items.filter(i => bulb.chosen.has(i.id)).map(i => i.id); if (!n) return;
-  change(() => unhide(model, sc, things, ids, (...a) => R.look(...a)), 'all'); note(n > 1 ? `${n} אלמנטים חזרו למבט "${sc.name}"` : `אלמנט אחד חזר למבט "${sc.name}"`); if (!bulb.list.length && !hiddenItems(sc).length) setBulb(false); else panel();
+  change(() => unhide(R.m, sc, things, ids, (...a) => R.look(...a)), 'all'); note(n > 1 ? `${n} אלמנטים חזרו למבט "${sc.name}"` : `אלמנט אחד חזר למבט "${sc.name}"`); if (!bulb.list.length && !hiddenItems(sc).length) setBulb(false); else panel();
 }
 function bulbPanel() {
   const rows = [...(bulb.list || []).map(t => [t.k, t.name]), ...(bulb.items || []).map(i => [i.id, `${DRAWN[drawnKey(i).slice(2)] || 'סימון'}: ${itemName(i)}`])], n = bulb.chosen.size, focus = f => { f(); const b = $('.hid .bringback'); if (b) b.focus({ preventScroll: true }); };
@@ -1014,6 +1081,7 @@ const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x
 function escape() { if ($('#note').classList.contains('bad')) note(''); if (bulb) { if (bulb.chosen.size) { bulb.chosen.clear(); return overlay(); } return setBulb(false); }
   if (stylus || popped) { stylus = null; popped = null; floatNow = ''; return overlay(); } if (lasso) { lasso = null; return overlay(); }
   if (drag && drag.saved) { S = JSON.parse(past.pop()); drag = null; point = null; if (!item(sel)) sel = null; after('marks'); return panel(); } // a drag that is given up goes back to where it began
+  if (tool === 'cut' && cutMode) { cutMode = ''; return panel(); }
   if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; }
   if (tool === 'paint' && ctx) { ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; aimed2 = null; panel(); return overlay(); }
   if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else if (units.length) closeUnit(); else sel = null; panel(); overlay(); }
@@ -1039,7 +1107,7 @@ function down(e) {
     }
     panel(); overlay(); return;
   }
-  if (tool === 'paint') return pour(e);
+  if (tool === 'paint') return pour(e); if (tool === 'cut') return cutClick(e, x, y);
   const again = last.tool === tool && e.timeStamp - last.t < 450 && Math.hypot(last.x - x, last.y - y) < 6; last = { tool, x, y, t: e.timeStamp }; if (again) return; // the second press of a double click ends the drawing, it is not another point
   if (closing(x, y)) return finish(); const p = locate(x, y, e.shiftKey); if (!p) return; if (sel) { sel = null; overlay(); }
   if (tool === 'pin') return add({ id: uid(), kind: 'pin', icon, ...pinNew, pts: [R.toWorld(p)] });
@@ -1052,6 +1120,7 @@ function move(e) {
   if (!S || exporting) return; const [x, y] = at(e);
   if (tool === 'clean') { if (box) { box.x1 = x; box.y1 = y; box.moved = box.moved || Math.hypot(x - box.x, y - box.y) > 4; nearLine = null; } else if (!e.buttons) nearLine = R.lineAt(x, y, lines()); return overlay(); }
   if (lasso) { lasso.x1 = x; lasso.y1 = y; if (!lasso.moved && Math.hypot(x - lasso.x, y - lasso.y) > 4) { lasso.moved = true; if (!lasso.add && units.length) { dropUnits(); panel(); } } if (lasso.moved) overlay(); return; }
+  if (drag && drag.cut) { if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 3) return; drag.moved = true; if (!drag.saved) { record(drag.before); drag.saved = true; } return cutDrag(x, y); }
   if (drag) {
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; drag.moved = true;
     if (!drag.saved) { record(drag.before); drag.saved = true; }
@@ -1071,11 +1140,11 @@ function move(e) {
     if (p) { const q = R.toWorld(p); if (e.shiftKey && !it.vertical && it.pts.length > 1 && !(it.kind === 'text' && it.n && it.n[2] < .98)) { const o = it.pts[i ? i - 1 : 1], d = along([q[0] - o[0], q[1] - o[1]]); q[0] = o[0] + d[0]; q[1] = o[1] + d[1]; }
       if (it.vertical && !i) it.pts[1] = [q[0], q[1], it.pts[1][2]]; it.pts[i] = [...q, ...it.pts[i].slice(3)]; if (e.shiftKey) seat(it); after('marks'); } return;
   }
-  if (tool === 'paint') { dipping(e.shiftKey || e.altKey); if (e.buttons) return; const h = R.hit(x, y), P = h && model.parts[h.part], u = h ? unitAt(model, h, openFor(ctx, P), aimed2) : null; if (u !== aimed2) { aimed2 = u; bare = false; overlay(); } return; }
+  if (tool === 'paint') { dipping(e.shiftKey || e.altKey); if (e.buttons) return; const h = R.hit(x, y), P = h && model.parts[h.part], u = h ? unitAt(R.m, h, openFor(ctx, P), aimed2) : null; if (u !== aimed2) { aimed2 = u; bare = false; overlay(); } return; }
   if (tool === 'select') return; hover = ['area', 'arrow', 'vert', 'text', 'scatter'].includes(tool) ? (closing(x, y) ? draft.pts[0] : locate(x, y, e.shiftKey)) : null; overlay();
 }
 function up() {
-  const d = drag, b = lasso; drag = null; lasso = null; endBox();
+  const d = drag, b = lasso; drag = null; lasso = null; endBox(); if (d && d.cut) { if (d.moved) { cutMoved(true); panel(); } return overlay(); }
   if (d && !d.moved && (d.off || d.only)) { select(d.off ? chosen().map(q => q.id).filter(k => k !== d.off) : [d.only]); panel(); overlay(); } else if (d) overlay();
   if (b && b.moved) { const l = scheme().items.filter(i => inView(i) && within(i, b)).map(i => i.id), old = b.add ? chosen().map(q => q.id).filter(k => !l.includes(k)) : []; select([...old, ...l]); panel(); overlay(); if (!l.length) note('אין במסגרת אלמנטים. לימין: מה שכולו בפנים, לשמאל: גם מה שנוגעים בו'); }
   if (writing) { const id = writing; writing = null; if (item(id)) writeAt(null, id); }
@@ -1094,10 +1163,10 @@ let openUnit2 = null;
 function overlay() {
   const o = $('#over'); if (!S || !R.cam) return; document.body.classList.toggle('drafting', !!draft); bulbSync(); const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : units.length === 1 && isLand(units[0]) ? 0 : 1); /* land keeps its colours in sight while they are being set */ o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
-  if (tool === 'clean') return drawLines(s);
+  if (tool === 'clean') return drawLines(s); if (tool === 'cut' && !exporting && !film.on) { const c = cutNow(); if (c && cutOn(c)) drawCut(s, c); }
   if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach((q, i) => s('circle', { cx: q[0], cy: q[1], r: !i && hover === draft.pts[0] ? 8 : 4, class: 'dot' })); }
   else if (hover && tool !== 'select') { const q = R.project(hover); s('circle', { cx: q[0], cy: q[1], r: 4, class: 'dot' }); }
-  if (ctx && !exporting) { if (!openUnit2 || openUnit2.k !== ctx || openUnit2.m !== model) openUnit2 = Object.assign(group(model, ctx), { m: model }); drawBox(s, openUnit2, 'openbox'); }
+  if (ctx && !exporting) { if (!openUnit2 || openUnit2.k !== ctx || openUnit2.m !== R.m) openUnit2 = Object.assign(group(R.m, ctx), { m: R.m }); drawBox(s, openUnit2, 'openbox'); }
   if (units.length && !bare && units.length < 40) for (const u of units) if (u.kind !== 'face') { drawBox(s, u, 'boxhalo'); drawBox(s, u, 'unitbox'); }
   for (const u of units) s('g', { class: 'unit', 'data-k': u.k }); // the line around them is part of the drawing
   if (lasso && lasso.moved) s('rect', { x: Math.min(lasso.x, lasso.x1), y: Math.min(lasso.y, lasso.y1), width: Math.abs(lasso.x1 - lasso.x), height: Math.abs(lasso.y1 - lasso.y), class: 'box' + (lasso.x1 < lasso.x ? ' touch' : '') });
@@ -1225,7 +1294,7 @@ function start() {
   try { R = new Renderer($('#gl')); R.home = angleOf; } catch (e) { busy('לא ניתן להפעיל תצוגת תלת־ממד (WebGL). כדאי לעדכן את מנהל ההתקן של כרטיס המסך.'); return; }
   $('#tools').append(...Object.entries(TOOLS).map(([k, t]) => el('button', { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k]}</svg>`, 'data-t': k, 'data-tip': `${t[0]} · ${LETTERS[k]}`, 'aria-label': t[0], onclick: () => setTool(k) })));
   const o = $('#over'); o.addEventListener('pointerdown', down); o.addEventListener('pointermove', move); o.addEventListener('pointerup', up); o.addEventListener('pointercancel', () => { box = lasso = drag = null; overlay(); }); o.addEventListener('pointerleave', () => { hover = null; aimed2 = null; nearLine = null; overlay(); });
-  o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint' || bulb) return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (e.ctrlKey || e.metaKey || stylus) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
+  o.addEventListener('dblclick', e => { if (tool === 'clean' || tool === 'paint' || tool === 'cut' || bulb) return; if (tool !== 'select') return finish(); if (!S || exporting) return; if (e.ctrlKey || e.metaKey || stylus) return; if (sel) writeAt(e); else openUnit(...at(e), e.shiftKey); }); rightButton(o); walk(o);
   addEventListener('keydown', e => {
     if (!S || exporting || document.querySelector('dialog[open]')) return; if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && e.target.type !== 'text') { e.preventDefault(); return undo(e.shiftKey); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && e.target.type !== 'text') { e.preventDefault(); return undo(true); }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return saveModel(); }

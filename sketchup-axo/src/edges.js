@@ -26,7 +26,7 @@ export function edgeFacts(m, like) {
   for (const l of side.values()) if (l.length > 1) { const s = new Map(l.map(i => [i, mid(i, 0) * .731 + mid(i, 2) * .682])); l.sort((a, b) => s.get(a) - s.get(b)); for (let k = 0; k < l.length; k++) for (let j = k + 1; j < Math.min(l.length, k + 5); j++) meet(l[k], l[j]); }
   const big = new Float32Array(m.parts.length), main = new Int32Array(m.parts.length).fill(-1), area = new Float32Array(m.faces.length), p = m.pos;
   for (let t = 0; t < m.tris; t++) { const o = t * 9, a = p[o + 3] - p[o], b = p[o + 4] - p[o + 1], c = p[o + 5] - p[o + 2], d = p[o + 6] - p[o], e = p[o + 7] - p[o + 1], g = p[o + 8] - p[o + 2]; area[m.triFace[t]] += Math.hypot(b * g - c * e, c * d - a * g, a * e - b * d); }
-  m.faces.forEach((q, i) => { if (area[i] > big[q.part]) { big[q.part] = area[i]; main[q.part] = i; } });
+  m.faces.forEach((q, i) => { if (!q.cap && area[i] > big[q.part]) { big[q.part] = area[i]; main[q.part] = i; } });
   known.set(m, f = { near, storey, main }); return f;
 }
 // The colour and the width of the lines of every part. `info`: how each face looks.

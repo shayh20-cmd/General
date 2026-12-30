@@ -1,5 +1,5 @@
 // The page in Chromium 64, the browser inside SketchUp 2019 to 2021.0. Not part of run.sh: it needs that browser (snapshot 520842) and puppeteer@1.0.0.
-//   OLD=<folder with chrome-linux/ and node_modules/> node test/old.js [plugin|still|film|mp4]
+//   OLD=<folder with chrome-linux/ and node_modules/> node test/old.js [plugin|still|film|cut|mp4]
 const path = require('path'), assert = require('assert'), fs = require('fs'), OLD = process.env.OLD, out = path.join(__dirname, 'out'), part = process.argv[2] || 'still'; const puppeteer = require(OLD + '/node_modules/puppeteer');
 (async () => {
   fs.mkdirSync(out, { recursive: true }); const b = await puppeteer.launch({ executablePath: OLD + '/chrome-linux/chrome', args: ['--no-sandbox', '--use-gl=swiftshader', '--ignore-gpu-blacklist'] }), p = await b.newPage(), errs = []; await p.setViewport({ width: 1340, height: 820 });
@@ -14,11 +14,14 @@ const path = require('path'), assert = require('assert'), fs = require('fs'), OL
   if (part === 'still') {
     for (let i = 0; i < 4; i++) { await p.evaluate(i => document.querySelectorAll('#tabs button')[i].click(), i); await new Promise(r => setTimeout(r, 300)); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('view' + (i + 1)); }
     await p.evaluate(() => { const { S, R } = AXO.debug, q = S.schemes[0]; document.querySelector('#tabs button').click(); q.paint.proj = { t: '#e2893d', m: 'x', a: .5, o: { c: '#1f2a33', w: 4, d: 'dashed' } }; q.items.push({ id: 'z1', kind: 'shape', shape: 'circle', w: 30, d: 30, fill: 'tx:hatch:#2f5f8f:#ffffff:4', line: '#d2232a', lw: 3, dash: 'dashed', a: .8, n: [0, 0, 1], pts: [[-60, 5, .1]], z: 99 }); R.buildBase(S); R.buildMarks(S); }); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('paint');
+    await p.evaluate(() => { const { S } = AXO.debug; S.cuts = [{ id: 'c1', name: 'א', kind: 'v', a: 69.9, color: '#3d464e', pt: [26.96, -15.76, 0], floors: true }]; S.schemes[0].cuts = { c1: true }; AXO.useState(JSON.stringify(S)); }); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('cut');
     await p.evaluate(() => { document.querySelector('#tools [data-t=text]') && document.querySelector('#tools [data-t=text]').click(); }); await shot('tool');
   } else {
     if (part === 'mp4') await p.evaluate(() => { const { S } = AXO.debug; S.schemes.splice(2); S.schemes.forEach(s => { s.vid = { dur: .2 }; }); });
+    if (part === 'cut') await p.evaluate(() => { const { S } = AXO.debug; S.cuts = [{ id: 'c1', name: 'א', kind: 'v', a: 69.9, color: '#3d464e', pt: [26.96, -15.76, 0], floors: true }]; S.schemes.splice(2); S.schemes[1].cuts = { c1: true }; AXO.useState(JSON.stringify(S)); });
     await p.click('#film-mode'); await wait(() => document.querySelector('.track') && document.querySelector('#busy').hidden);
     if (part === 'film') for (const [n, t, v] of [['a', 2.5], ['b', 6, { explode: [{ key: 'proj', w: 2.4 }], sun: { a: 8, b: 17, s: 'equal' } }], ['c', 10.5, { fx: { sign: 'type', arrow: 'flow' }, focus: { keys: ['proj'], w: .7 }, waves: [{ key: 'a', pt: [-30, -20, .1], color: '#2f7f9e', w: 60 }] }], ['d', 15.9]]) { await p.evaluate((t, v) => { const { S, film } = AXO.debug; if (v) { S.schemes[Math.floor(t / 4)].vid = v; film.refresh(); } film.seek(t); }, t, v); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot('film-' + n); }
+    else if (part === 'cut') for (const [n, t] of [['cut-a', 6], ['cut-b', 7.95]]) { await p.evaluate(t => AXO.debug.film.seek(t), t); await wait(() => AXO.debug.R.n >= AXO.debug.R.max); await shot(n); }
     else { await p.select('#film-size', 'draft'); await p.click('#film-export'); await wait(() => document.querySelector('#preview').open || document.querySelector('#note').textContent); const s = await p.evaluate(() => [document.querySelector('#note').textContent, document.querySelector('#preview').open]); await shot('mp4'); assert(s[1], s[0]); const d = await p.evaluate(async () => { const r = await fetch(document.querySelector('#shots video').src).then(r => r.arrayBuffer()).catch(() => null); if (!r) return ''; let t = ''; for (const c of new Uint8Array(r)) t += String.fromCharCode(c); return btoa(t); }); fs.writeFileSync(out + '/old.mp4', Buffer.from(d, 'base64')); }
   }
   assert.deepEqual(errs, []); console.log('old ok', part); await b.close();

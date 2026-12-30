@@ -1,12 +1,12 @@
 // The film screen: every view is a step, and the way from one to the next is animated by itself (anim.js).
-import { prepare, setTime, timing, span, free, subject, syncRings, basis, kept as held, TRACKS, EXTRA } from './anim.js';
+import { prepare, setTime, timing, span, free, subject, syncRings, basis, kept as held, TRACKS, EXTRA, ROWS } from './anim.js';
 import { unitAt, looseBody, group } from './units.js';
 import { sortCard, sorting } from './sort.js';
 import { EFFECTS, FILMS, effectOf, sample } from './effects.js';
 
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg>';
 const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 8.500h11v11h-11zM15.500 8.500v-4h-11v11h4"/></svg>';
-const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', turn: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
+const COLORS = { out: '#8a939a', vol: '#d2512c', size: '#a8553a', paint: '#e0a24f', cut: '#3d464e', area: '#7fb069', arrow: '#2f7f9e', plant: '#5f8f86', man: '#3f6f8f', car: '#55606a', focus: '#5a6b78', explode: '#b3563a', waves: '#2f7f9e', sun: '#d99a2b', cam: '#6b7d5a', turn: '#6b7d5a', sign: '#7b6a9b', line: '#1f2a33' };
 const clock = t => { const s = Math.floor(t + 1e-6); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, secs = n => (Math.round(n * 10) / 10).toString();
 
 export function createVideo(app) {
@@ -176,7 +176,7 @@ export function createVideo(app) {
   }
   // ---------- a volume or an element chosen in the picture. First the group that moves by itself in this step, or the outermost one; the same place again goes one level in.
   const LAYERS = ['vol', 'size', 'paint', 'out'], known = key => clips[shown].cast.find(a => a.id === key && (pick.k === a.k || !EXTRA.includes(a.k))) || clips[shown].cast.find(a => a.id === key);
-  function gone(part) { const c = clips[shown], d = c.u.anim.value.image.data, o = (part * 5 + 1) * 4; return c.later.has(part) || (d[o] !== 0 && d[o + 1] <= 0); }
+  function gone(part) { const c = clips[shown], d = c.u.anim.value.image.data, o = (part * ROWS + 1) * 4; return c.later.has(part) || (d[o] !== 0 && d[o + 1] <= 0); }
   function targets(e) {
     const r = R(), b = $('#frame').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, all = clips[shown].marks.children.filter(g => g.visible && g.userData.it && S().schemes[shown].items.some(q => q.id === g.userData.it.id));
     const pin = all.find(g => g.userData.it.kind === 'pin' && g.scale.x > .5 && (p => Math.hypot(p[0] - x, p[1] - y) < r.H * .038)(r.project(r.toLocal(g.userData.it.pts[0]).add({ x: 0, y: r.pageScale(r.toLocal(g.userData.it.pts[0])) * 9, z: 0 })))); if (pin) return [{ key: pin.userData.it.id, it: pin.userData.it }];

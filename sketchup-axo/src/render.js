@@ -12,6 +12,7 @@ import { PATTERN, TEXTURES, patternNumber, surfaceFrames, placeOn } from './text
 import { lineTable, cutSets, owner } from './lines.js';
 import { contours, part as firstPart } from './contour.js';
 import { landParts, shareOf } from './topo.js';
+import { cutsIn, cutKey, planeOf, slice, gone as cutOff, trim, cutAway, CUT_COLOR } from './section.js';
 import { heightKey, heights, deform } from './heights.js';
 import { layerTest, isHidden } from './layers.js';
 import { turn } from './model.js';
@@ -59,7 +60,7 @@ const shares = (g, ...names) => { for (const n of names) g.deleteAttribute(n); g
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas;
-    this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.gl = new T.WebGLRenderer({ canvas, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); this.gl.localClippingEnabled = true;
     this.lineKinds = new Set(); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = OLD ? T.BasicShadowMap : T.PCFShadowMap; // comparing inside the texture unit gave no light at all in Chromium 64; the many samples soften the edges just the same
     this.scene = new T.Scene(); this.scene.background = WHITE.clone();
     this.sun = new T.DirectionalLight(0xffffff, 1); this.sun.castShadow = true;
@@ -119,7 +120,12 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     this.diag = m.tris ? Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) : 100;
   }
   // The model with the heights of a view. The camera keeps going by the model as built.
-  pose(paint) { const k = heightKey(paint); if (k === this.posed) return; this.posed = k; this.m = k ? deform(this.m0, heights(this.m0, paint)) : this.m0; this.setPick(); }
+  // `cuts`: the section cuts that are open in the view.
+  pose(paint, cuts = []) {
+    const h = heightKey(paint), k = h + (cuts.length ? '#' + cutKey(cuts) : ''); if (k === this.posed) return; this.posed = k;
+    if (!this.whole || this.whole.of !== this.m0 || this.whole.h !== h || !this.m0) this.whole = { of: this.m0, h, m: h ? deform(this.m0, heights(this.m0, paint)) : this.m0 }; const m = this.whole.m; // kept, so that moving a cut works out only the cut
+    this.m = cuts.length ? slice(m, cuts.map(c => planeOf(m, c, p => this.toLocal(p)))) : m; this.setPick();
+  }
   setCamera(c) {
     this.camData = c;
     const I = .0254, o = this.m.origin, w = p => V(p[0] * I - o[0], p[2] * I - o[2], -(p[1] * I - o[1]));
@@ -172,32 +178,32 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const add = k => { const v = paint[k]; if (v) r = { ...r, ...v }; };
     if (P.alias) P.alias.forEach(add);
     else P.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; add(k); return k; }, '');
-    if (face !== null) add(faceKey(P, this.m.faces[face]));
+    if (face !== null) { const f = this.m.faces[face]; if (f.cap) r = { m: r.m === 'h' ? 'h' : '' }; add(faceKey(P, f)); if (f.cap && r.m === 'x') r.m = ''; } // the face of a cut is solid, and has the colour of the cut until it is given its own
     return r;
   }
   // How a face shows: hidden, solid, or see-through and how much. Without a word from the user it is as in SketchUp. (An empty text says solid, 'n' as it was.)
   showing(L, f) { if (L.m === 'h') return ['h', 1]; if (L.m === 'x') return ['x', L.a === undefined ? .22 : L.a]; return L.m === '' || !(f.alpha < .995) ? ['', 1] : ['x', f.alpha]; }
   // The same for the lines of whole parts: a part of glass alone has the pale lines of glass.
   partModes(paint) {
-    const m = this.m; if (!m.glass) { m.glass = new Uint8Array(m.parts.length).fill(1); const any = new Uint8Array(m.parts.length); m.faces.forEach(f => { any[f.part] = 1; if (!(f.alpha < .995)) m.glass[f.part] = 0; }); any.forEach((v, i) => { if (!v) m.glass[i] = 0; }); }
+    const m = this.m; if (!m.glass) { m.glass = new Uint8Array(m.parts.length).fill(1); const any = new Uint8Array(m.parts.length); m.faces.forEach(f => { if (f.cap) return; any[f.part] = 1; if (!(f.alpha < .995)) m.glass[f.part] = 0; }); any.forEach((v, i) => { if (!v) m.glass[i] = 0; }); }
     return m.parts.map((_, i) => this.showing(this.look(i, null, paint), { alpha: m.glass[i] ? .5 : 1 })[0]);
   }
   // What each face looks like in a view. `used` collects the types that show, for the legend.
   faceInfo(state, sc, used = this.used) {
     const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide), base = C(st.base);
-    const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
+    const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], shade = Object.fromEntries((state.cuts || []).map(c => [c.id, C(c.color || CUT_COLOR)])), found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
     return m.faces.map((f, i) => {
-      const L = own[f.part] ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
-      const [mode, a] = off(m.parts[f.part], f.layer) ? ['h', 1] : this.showing(L, f); if (mode !== 'h' && L.t) used.add(L.t);
+      const L = own[f.part] || f.cap ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
+      const [mode, a] = off(m.parts[f.part], f.layer) ? ['h', 1] : this.showing(L, f); if (mode !== 'h' && L.t && (!f.cap || (sc.cuts || {})[f.cap])) used.add(L.t);
       const land = f.land && state.land && state.land[f.land]; if (land && land.fill === 'steps' && !(sc.noLand || {})[f.land]) return { mode, a, top: f.band < 0 ? C(land.side) : C(land.from).lerp(C(land.to), shareOf(m.topo.get(f.land), f.band)) };
-      return { mode, a, top: t ? T0.c : L.t !== BARE && (st.materials || L.t === SOURCE) && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
+      return { mode, a, top: t ? T0.c : L.t !== BARE && f.cap ? shade[f.cap] || C(CUT_COLOR) : L.t !== BARE && (st.materials || L.t === SOURCE) && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };
     });
   }
   // Turns what always faces the viewer. True when something was turned, and the picture has to be built again.
   face() {
     const m = this.m0, d = this.dir; if (!m || !m.turners || !m.turners.length || !d || Math.hypot(d.x, d.z) < .05) return false;
     const yaw = Math.atan2(-d.z, d.x), by = Math.atan2(Math.sin(yaw - m.yaw), Math.cos(yaw - m.yaw)); if (Math.abs(by) < .01) return false;
-    turn(m, by); m.yaw = yaw; if (this.m !== m) this.posed = null; else { if (this.pick) this.pick.geometry.boundsTree.refit(); if (this.where) this.where.needsUpdate = true; } return true;
+    turn(m, by); m.yaw = yaw; if (this.m !== m) { this.posed = null; this.whole = null; } else { if (this.pick) this.pick.geometry.boundsTree.refit(); if (this.where) this.where.needsUpdate = true; } return true;
   }
   // Only what turned is written again.
   reface() {
@@ -211,11 +217,11 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     if (this.glass) this.glass.at = ''; if (this.rim) this.rim.at = ''; this.built.yaw = m.yaw;
   }
   buildBase(state) {
-    this.face(); this.pose(state.schemes[state.cur].paint);
+    this.face(); const open = cutsIn(state, state.schemes[state.cur]); this.pose(state.schemes[state.cur].paint, open);
     const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
     const parted = this.partModes(paint), info = this.faceInfo(state, state.schemes[state.cur]), tex = info.some(q => q.tex && q.mode !== 'h');
     // When only colours changed, only they are written again: in a big model that is the difference between at once and half a second.
-    const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide]), was = this.built; this.unfair = true;
+    const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide, open.map(c => c.color)]), was = this.built; this.unfair = true;
     if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.landLines(state, state.schemes[state.cur]); this.restyle(st, info); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; this.glass = null; lineTable(m); const cuts = cutSets(state.cut); this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
     const base = C(st.base), place = new Int32Array(m.tris), made = [];
@@ -252,6 +258,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       if (st.edgeW > 0) { if (a.length) this.shift.push([dress(this.line(this.base, a, st.edge, st.edgeW), m, ids[0], inks(), st), near]); if (b.length) this.shift.push([dress(this.line(this.base, b, st.edge, Math.max(.4, st.edgeW * .6)), m, num(s0, 1, i0), inks(), st), near]); }
     } else if (st.edgeW > 0 && E[0].length) this.shift.push(edges[0] = [dress(this.line(this.base, E[0], st.edge, st.edgeW), m, ids[0], inks(), st), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
     if (st.edgeW > 0 && E[1].length) edges[1] = [dress(this.line(this.base, E[1], st.edge, Math.max(.6, st.edgeW * .7)), m, ids[1], inks(true), st)];
+    if (m.caps && st.edgeW > 0) for (const c of open) { const p = m.caps.flatMap(q => (q.id === c.id && info[q.face].mode !== 'h' ? q.lines : [])); if (p.length) { const l = this.line(this.base, st.sketch > 0 ? this.sketch(p, st.sketch)[0] : p, capInk(c, st), st.edgeW * CAP_LINE); this.shift.push([l, 0, st.edgeW * CAP_LINE, c]); } } // the outline of what was cut is the heavy line of the drawing
     const ground = this.base.userData.ground = this.groundOf(st); this.landLines(state, state.schemes[state.cur]); this.rims(state, true);
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
     this.style = st; this.built = { base: this.base, m, want, parted, info, tex, sketch: st.sketch, place, made, edges, ids, turned, yaw: m.yaw, ground, low: low.clone() }; this.reset();
@@ -260,16 +267,17 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   landSet(state, sc, how) {
     const m = this.m, off = m.topo && layerTest(m, sc.hide), out = []; if (m.topo) for (const [key, T] of m.topo) {
       const L = state.land && state.land[key]; if (!L || !L.line || (sc.noLand || {})[key] || off(m.parts[T.part]) || this.look(T.part, null, sc.paint).m === 'h') continue; const [a, b] = how ? how[T.part] : [1, 0];
-      for (const bold of [false, true]) { const p = []; for (const { k, pts } of T.lines) if ((L.bold && k % 5 === 0) === bold) for (let i = 1; i < pts.length; i++) p.push(pts[i - 1][0], pts[i - 1][1] * a + b, pts[i - 1][2], pts[i][0], pts[i][1] * a + b, pts[i][2]); if (p.length) out.push([T.part, L.line.c, L.line.w * (bold ? 2 : 1), L.line.d, p]); }
+      for (const bold of [false, true]) { const p = []; for (const { k, pts } of T.lines) if ((L.bold && k % 5 === 0) === bold) for (let i = 1; i < pts.length; i++) p.push(pts[i - 1][0], pts[i - 1][1] * a + b, pts[i - 1][2], pts[i][0], pts[i][1] * a + b, pts[i][2]); const q = m.planes ? p.flatMap((_, i) => (i % 6 ? [] : trim(m.planes, p.slice(i, i + 6), T.part) || [])) : p; if (q.length) out.push([T.part, L.line.c, L.line.w * (bold ? 2 : 1), L.line.d, q]); }
     } return out;
   }
   landLines(state, sc) {
     const was = this.landL; if (was && was.base === this.base) for (const l of was.list) { this.base.remove(l); l.geometry.dispose(); l.material.dispose(); this.shift = this.shift.filter(q => q[0] !== l); } this.landL = { base: this.base, list: [] };
-    for (const [, c, w, d, p] of this.landSet(state, sc, this.m !== this.m0 ? heights(this.m0, sc.paint) : null)) { const l = this.line(this.base, p, c, w, d); this.shift.push([l, 0, w]); this.landL.list.push(l); }
+    for (const [, c, w, d, p] of this.landSet(state, sc, this.m !== this.m0 ? heights(this.m0, sc.paint) : null)) { if (!p.length) continue; const l = this.line(this.base, p, c, w, d); this.shift.push([l, 0, w]); this.landL.list.push(l); }
   }
   // Another colour or width of the lines, another background: the same model.
   restyle(st, info) {
     const { m, ids, edges: [a, b], ground } = this.built; if (a) { a[0].material.color.set(st.edge); dress(a[0], m, ids[0], partInks(m, info, st), st); a[0].material.linewidth = a[2] = st.edgeW; } if (b) { dress(b[0], m, ids[1], partInks(m, info, st, true), st); b[0].material.linewidth = Math.max(.6, st.edgeW * .7); }
+    for (const q of this.shift) if (q[3]) { q[0].material.color.copy(capInk(q[3], st)); q[0].material.linewidth = q[2] = st.edgeW * CAP_LINE; }
     if (ground) { ground.userData.bg.value.set(st.ground); } this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
   }
   recolour(info, low) {
@@ -379,8 +387,9 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const st = state.style, u = this.unit, lift = u * .06, hide = state.schemes[state.cur].hide;
     const at = Object.fromEntries(state.arrowTypes.map(t => [t.id, t])), ft = Object.fromEntries(state.fillTypes.map(t => [t.id, t]));
     const pile = stack(list || state.schemes[state.cur].items), trees = pile.map(i => i.kind).lastIndexOf('scatter');
+    const planes = this.m.planes, toLocal = p => this.toLocal(p), clip = !list && planes ? planes.filter(q => q.all).map(q => new T.Plane(V(...q.n).negate(), q.d + .03)) : []; // flat things on the ground end where the ground ends
     const make = (it, n) => {
-      const faint = !list && this.ghostItems && this.ghostItems.get(it.id); if (!list && isHidden(it, hide) && faint === undefined) return;
+      const faint = !list && this.ghostItems && this.ghostItems.get(it.id); if (!list && isHidden(it, hide) && faint === undefined) return; if (!list && cutAway(it, planes, toLocal)) return;
       const z = 10 + n * .1, had = this.marks.children.length, own = {};
       let pts = it.pts.map(p => this.toLocal(p));
       if (it.kind === 'arrow') {
@@ -447,6 +456,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
         const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
         const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h - (it.noFill ? ps * 3.4 : 0), p.z], k.stem, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
       }
+      if (clip.length) this.marks.children.slice(had).forEach(o => clipped(o, it, clip));
       if (list) { const g = new T.Group(); g.userData = { it, ...own }; g.add(...this.marks.children.slice(had)); this.marks.add(g); }
     };
     pile.forEach((it, n) => { const had = this.marks.children.length; try { make(it, n); if (!list && this.ghostItems && this.ghostItems.has(it.id)) this.marks.children.slice(had).forEach(o => pinken(o, this.ghostItems.get(it.id), it.kind)); } catch (e) { console.warn('skipped', it.kind, it.id, e.message); } }); // one damaged element does not take the picture with it
@@ -461,9 +471,9 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   areaLine(it) { return outline(it.pts.map(p => this.toLocal(p)), it.pts.map((_, i) => isSharp(it, i)), it.round ?? .7, true); }
 
   // Everything that belongs to one picture, so a prepared one can be put in place of another.
-  bag() { const { base, marks, solid, shift, front, rim, glass, info, m, used, seen, seenCut, before, onStep, style } = this; return { base, marks, solid, shift, front, rim, glass, info, m, used, seen, seenCut, before, onStep, style }; }
+  bag() { const { base, marks, solid, shift, front, rim, glass, info, m, used, seen, seenCut, before, onStep, style, planes } = this; return { planes, base, marks, solid, shift, front, rim, glass, info, m, used, seen, seenCut, before, onStep, style }; }
   mount(bag) { this.scene.remove(this.base, this.marks); Object.assign(this, bag); this.scene.add(this.base, this.marks); this.reset(); }
-  emptyBag() { return { base: new T.Group(), marks: new T.Group(), solid: new T.Scene(), shift: [], front: [], rim: null, glass: null, info: null, m: this.m, used: new Set(), seen: [], seenCut: [], before: null, onStep: null, style: this.style }; }
+  emptyBag() { return { planes: null, base: new T.Group(), marks: new T.Group(), solid: new T.Scene(), shift: [], front: [], rim: null, glass: null, info: null, m: this.m, used: new Set(), seen: [], seenCut: [], before: null, onStep: null, style: this.style }; }
   drop(bag) { this.dispose(bag.base); this.dispose(bag.marks); bag.solid.children.forEach(o => o.material.dispose()); this.dropRim(bag.rim); }
 
   step(quiet) {
@@ -558,7 +568,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     if (!this.pick) return null;
     for (const h of this.aim(x, y).intersectObject(this.pick)) {
       const tri = Math.floor(this.pick.geometry.index.getX(h.faceIndex * 3) / 3), face = this.m.triFace[tri];
-      const mode = this.info[face].mode; if (mode === 'h' || (through && mode === 'x') || (gone && gone(this.m.faces[face].part))) continue;
+      const mode = this.info[face].mode; if (this.planes && cutOff(this.planes, h.point.x, h.point.y, h.point.z, this.m.faces[face].part)) continue; if (mode === 'h' || (through && mode === 'x') || (gone && gone(this.m.faces[face].part))) continue;
       return { point: h.point, face, part: this.m.faces[face].part, tri };
     }
     return null;
@@ -716,6 +726,9 @@ export function farFirst(g, cam, dir) {
   const N = 65535, k = N / (hi - lo || 1), count = new Uint32Array(N + 2), ix = g.index ? g.index.array : new Uint32Array(n * 3); for (let i = 0; i < n; i++) count[(d[i] = N - Math.round((d[i] - lo) * k)) + 1]++; for (let i = 0; i <= N; i++) count[i + 1] += count[i];
   for (let i = 0; i < n; i++) { const j = count[d[i]]++ * 3; ix[j] = i * 3; ix[j + 1] = i * 3 + 1; ix[j + 2] = i * 3 + 2; } if (g.index) g.index.needsUpdate = true; else g.setIndex(new T.BufferAttribute(ix, 1));
 }
+// `planes`: what is on their far side is not drawn. Signs that float before the model are never cut.
+export function clipped(o, it, planes) { if (it.free || it.stand || it.vertical || it.kind === 'pin') return; o.traverse(q => { const m = q.material; if (m && m.clippingPlanes !== planes) { m.clippingPlanes = planes; m.clipShadows = true; m.needsUpdate = true; } }); }
+export const CAP_LINE = 1.7, capInk = (c, st) => C(c.color || CUT_COLOR).multiplyScalar(.12).lerp(C(st.edge), .15);
 export const faceKey = (P, f) => `f:${P.alias ? '' : P.key}:${f.pid}`;
 
 const star = (pts, c) => { let s = 0; return pts.every((p, i) => { const q = pts[(i + 1) % pts.length], k = Math.sign((p.x - c.x) * (q.z - c.z) - (q.x - c.x) * (p.z - c.z)); if (!s) s = k; return k === s && k !== 0; }); };

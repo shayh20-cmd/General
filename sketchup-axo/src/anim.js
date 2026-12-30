@@ -6,19 +6,22 @@ import { EFFECTS, effectOf, land, corn } from './effects.js';
 import { divide, pieces, caps } from './pieces.js';
 import { heights, deform, tree, chain } from './heights.js';
 import { cutSets, owner } from './lines.js';
-import { ringSets, farFirst } from './render.js';
+import { ringSets, farFirst, clipped, capInk, CAP_LINE } from './render.js';
+import { cutsIn, planeOf, reach, closing, withFaces, cutAway } from './section.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { layerTest, isHidden } from './layers.js';
 import { PATTERN, patternNumber, surfaceFrames, placeOn } from './textures.js';
 import { arrowGeometry } from './shapes.js';
 
-const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff'), WIDE = 1024, ROWS = 5;
+const V = (x, y, z) => new T.Vector3(x, y, z), C = c => new T.Color(c), WHITE = C('#ffffff'), WIDE = 1024;
+export const ROWS = 6; // of the table of the movement, for each part
 const clamp = x => Math.min(1, Math.max(0, x));
 export const ease = x => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 const pop = x => { x = clamp(x); const c = 1.4; return x <= 0 ? 0 : 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; }; // a little past the end and back
 const spring = x => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.cos(x * 14) * Math.exp(-5.5 * x) * (1 - x); };
 // In steps of about three metres, at least two and at most fourteen.
 const floors = (x, h) => { x = clamp(x); const n = Math.min(14, Math.max(2, Math.round(h / 3))), i = Math.floor(x * n); return x >= 1 ? 1 : (i + ease((x * n - i) * 1.5)) / n; };
-export const TRACKS = { out: ['מה שנעלם', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1], turn: ['תנועת מצלמה', 1] };
+export const TRACKS = { out: ['מה שנעלם', .5], vol: ['נפחים', 1.7], size: ['גובה', 1.4], paint: ['צביעה', 1], cut: ['חתך', 1.6], area: ['פוליגונים', .8], arrow: ['חצים', 1.1], plant: ['עצים', .9], man: ['אנשים', 1], car: ['מכוניות', 1], sign: ['סימונים וטקסט', .7], line: ['קו מתאר', 1.2], focus: ['מיקוד', 1], explode: ['פירוק לקומות', 1], waves: ['גלים', 1], sun: ['שמש', 1], cam: ['זום', 1], turn: ['תנועת מצלמה', 1] };
 // Not in the row of things that happen one after the other: about during the whole step, or added to it.
 export const APART = { man: [0, 1], car: [0, 1], waves: [0, 1], focus: [.1, .8], explode: [.1, .8], sun: [.05, .9], cam: [0, .85], turn: [0, .3] };
 export const EXTRA = ['line', 'focus', 'explode', 'waves', 'sun', 'cam'];
@@ -27,8 +30,9 @@ const trackOf = it => ({ area: 'area', arrow: 'arrow', scatter: { tree: 'plant',
 // Row 0: height in the view before = x * y + y0; bottom and top of the group. Row 1: comes 1 / goes -1 / stays 0, how far it is, own bottom, part of the project.
 // Row 2: how far the painting is, effect of the volume, effect of the painting. Row 3: centre of the group, then what its effect needs: width and hop, or the number of storeys and of blocks.
 // Row 4: taken apart into storeys: metres up and aside for each, how many there are, and how far (0 to 1).
-// aK: the storey and the block a point belongs to; 1 for a face that only closes a piece, -1 for a line that shows when all is in place.
-const MOVE = `uniform highp sampler2D anim;uniform float far;uniform vec3 aside;in vec3 aK;bool aOff;float aFade;float aPen;float aG;
+// Row 5: which of the section cuts take from this part.
+// aK: the storey and the block a point belongs to; 1 for a face that only closes a piece, -1 for a line that shows when all is in place; .1 to .4 for the face that closes cut 1 to 4.
+const MOVE = `uniform vec4 cutP[4];vec3 aAt;uniform highp sampler2D anim;uniform float far;uniform vec3 aside;in vec3 aK;bool aOff;float aFade;float aPen;float aG;
 vec4 aRow(float i,int r){int k=int(i+.5)*${ROWS}+r;return texelFetch(anim,ivec2(k%${WIDE},k/${WIDE}),0);}
 vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.5;aFade=1.;aPen=-1.;aG=0.;
   if(abs(b.x)<.5){p.y=mix(a.x*p.y+a.y,p.y,v);return p;}
@@ -46,23 +50,27 @@ vec3 aMove0(vec3 p,float i){vec4 a=aRow(i,0),b=aRow(i,1);float v=b.y;aOff=aK.z>.
     vec2 g=p.xz-e.xy;p.xz=e.xy+vec2(g.x*cos(t)-g.y*sin(t),g.x*sin(t)+g.y*cos(t))+aside.xz*q*h*1.6;p.y+=q*far*.32;}
   else{vec4 e=aRow(i,3);aG=.7*(p.y-a.z)/max(.01,a.w-a.z)+.3*(dot(p.xz-e.xy,normalize(aside.xz))/max(.01,e.z)*.5+.5);aPen=v*1.5;aFade=v>=1.?1.:(v*1.5-.38-aG)*9.+.5;} // the pen goes up along the volume, its faces follow
   return p;}
-vec3 aMove(vec3 p,float i){p=aMove0(p,i);vec4 x=aRow(i,4);if(x.w>0.){vec4 b=aRow(i,1);if(abs(b.x)<.5||b.y>=1.){aOff=aK.z<-.5;float n=max(1.,x.z-1.),e=clamp(x.w*1.6-.6*(1.-aK.x/n),0.,1.);e=e*e*(3.-2.*e);p.y+=x.x*aK.x*e;p.xz+=aside.xz*x.y*(mod(aK.x,2.)<.5?-1.:1.)*e;}}return p;}
+vec3 aMove(vec3 p,float i){bool aGo=false;if(aK.z>.05&&aK.z<.45&&abs(cutP[int(aK.z*10.+.5)-1].y)>.5){vec3 t=aMove0(vec3(p.x,aRow(i,0).w,p.z),i);aGo=aOff||t.y<p.y;}
+  float aY=p.y;p=aMove0(p,i);if(aK.z>.05&&aK.z<.45&&abs(cutP[int(aK.z*10.+.5)-1].y)>.5){p.y=aY;aOff=aGo;}vec4 x=aRow(i,4);if(x.w>0.){vec4 b=aRow(i,1);if(abs(b.x)<.5||b.y>=1.){aOff=aK.z<-.5;float n=max(1.,x.z-1.),e=clamp(x.w*1.6-.6*(1.-aK.x/n),0.,1.);e=e*e*(3.-2.*e);p.y+=x.x*aK.x*e;p.xz+=aside.xz*x.y*(mod(aK.x,2.)<.5?-1.:1.)*e;}}aAt=p;return p;}
+bool aCut(float i,int k){return aRow(i,5)[k]>.5&&int(aK.z*10.+.5)!=k+1;}
+float aFar(int k,vec3 p){return dot(cutP[k].xyz,p)-cutP[k].w;}
+vec4 aCuts(float i){vec4 q=vec4(-1.);for(int k=0;k<4;k++)if(aCut(i,k))q[k]=aFar(k,aAt);return q;}
 `;
 const VOLUME = { rise: 0, floors: 0, sink: 0, drop: 1, fly: 1, stretch: 2, pop: 3, shrink: 3, slide: 4, fade: 5, draw: 6, popcorn: 7, cards: 8, unstack: 8, blocks: 9 }, COAT = { up: 0, down: 1, side: 2, center: 3, fade: 4, scan: 5 };
 // Fading is done by leaving out a share of the samples of each pixel, so shadows fade along.
 const GRAIN = 'uniform float seed;float aGrain(){return fract(seed+fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));}\n';
-const VERT = 'attribute vec3 aX;attribute float aZ;varying vec3 vX;varying vec2 vY;\n' + MOVE;
+const VERT = 'attribute vec3 aX;attribute float aZ;varying vec3 vX;varying vec2 vY;varying vec4 vQ;\n' + MOVE, FRAG = 'varying vec3 vX;varying vec2 vY;varying vec4 vQ;';
 // How far the new colour has come at this vertex: vX.x against the place vX.y. In a plain exchange (vY.y) all of it changes at once.
-const COATED = 'vec4 aR=aRow(aX.x,2);float aW=aR.z<.5||aR.z>4.5?aX.y:aR.z<1.5?1.-aX.y:aR.z<2.5?aZ:aZ;vX=vec3(aR.x,aW,aX.z);vY=vec2(aFade,aR.z>4.5?3.:aR.z>3.5?2.:aR.z>2.5?1.:0.);';
+const COATED = 'vQ=aCuts(aX.x);vec4 aR=aRow(aX.x,2);float aW=aR.z<.5||aR.z>4.5?aX.y:aR.z<1.5?1.-aX.y:aR.z<2.5?aZ:aZ;vX=vec3(aR.x,aW,aX.z);vY=vec2(aFade,aR.z>4.5?3.:aR.z>3.5?2.:aR.z>2.5?1.:0.);';
 const SHOWN = 'float aP=vY.y>.5&&vY.y<1.5?abs(vX.y-.5)*2.:vX.y;float aShow=vX.x>=1.?1.:vX.x<=0.?0.:vY.y>1.5&&vY.y<2.5?vX.x:smoothstep(aP-.004,aP+.004,vX.x*1.01-.005);\n';
 // `whole`: the passes that lines and shading are read from take a fading surface as there or not there.
-const CUT = whole => SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5&&vY.y<2.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
+const CUT = whole => 'if(max(max(vQ.x,vQ.y),max(vQ.z,vQ.w))>.0005)discard;\n' + SHOWN + (whole ? 'float aT=.5;' : 'float aT=vY.y>1.5&&vY.y<2.5?1.-aGrain():.5;') + `if(vX.z>.5&&aShow<aT||vX.z<-.5&&aShow>=aT||vY.x<1.&&vY.x<=${whole ? '.5' : 'aGrain()'})discard;\n`;
 function inject(s, u, look, tex, whole, glass) {
   Object.assign(s.uniforms, u);
   s.vertexShader = VERT + (look ? 'attribute vec3 aC;varying vec3 vA;\n' : '') + (glass ? 'attribute vec2 aO;varying vec2 vO;\n' : '') + (look && tex ? 'attribute vec2 aU;attribute vec2 aT;attribute vec3 aF;attribute vec2 aT0;attribute vec3 aF0;varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' : '') + s.vertexShader
     .replace('#include <begin_vertex>', 'vec3 transformed=aMove(position,aX.x);' + COATED + (look ? 'vA=aC;' : '') + (glass ? 'vO=aO;' : '') + (look && tex ? 'vU=aU;vT=vec4(aT,aT0);vF=aF;vF0=aF0;' : ''))
     .replace('#include <project_vertex>', '#include <project_vertex>\nif(aOff)gl_Position=vec4(2.,2.,2.,1.);');
-  s.fragmentShader = 'varying vec3 vX;varying vec2 vY;\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (glass ? 'varying vec2 vO;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole) + (glass === 'shade' ? 'if(aGrain()>=mix(vO.x,vO.y,aShow)*.7)discard;\n' : ''));
+  s.fragmentShader = FRAG + '\n' + GRAIN + (look ? 'varying vec3 vA;\n' : '') + (glass ? 'varying vec2 vO;\n' : '') + (look && tex ? 'varying vec2 vU;varying vec4 vT;varying vec3 vF;varying vec3 vF0;\n' + PATTERN : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + CUT(whole) + (glass === 'shade' ? 'if(aGrain()>=mix(vO.x,vO.y,aShow)*.7)discard;\n' : ''));
   if (look) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '{vec3 b=vColor.rgb,a=vA;' + (glass ? 'diffuseColor.a=mix(vO.x,vO.y,aShow);' : '') + (tex ? 'if(vT.x>-.5)b=mix(b,vF,pattern(floor(vT.x+.5),vU/vT.y));if(vT.z>-.5)a=mix(a,vF0,pattern(floor(vT.z+.5),vU/vT.w));' : '') + 'diffuseColor.rgb*=mix(a,b,aShow);if(vY.y>2.5&&vX.x>0.&&vX.x<1.&&abs(vX.z)<.5){float d=(vX.y-vX.x)*15.;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.25,1.4,1.5),exp(-d*d)*.95);}}');
 }
 const withKey = (m, f, key) => { m.onBeforeCompile = f; m.customProgramCacheKey = () => key; return m; };
@@ -114,7 +122,7 @@ const later = (state, m, n) => new Set(state.schemes.slice(n + 1).flatMap(s => (
 
 // All that the clip of step n is made of, besides what the whole film shares: as long as it is the same, the clip can stay.
 export function basis(R, state, n, subj, cams) {
-  const m = R.m0, rows = rowsOf(state), all = common(state), of = i => { const s = state.schemes[i]; if (!s) return 0; const v = s.vid || {}; return [s.name, s.paint, s.items, s.hide, (v.explode || []).map(q => q.key), v.alone, s.items.map(q => (q.kind === 'scatter' ? rows.get(plain(q)) : 0)), cams[i]]; };
+  const m = R.m0, rows = rowsOf(state), all = common(state), of = i => { const s = state.schemes[i]; if (!s) return 0; const v = s.vid || {}; return [s.name, s.paint, s.items, s.hide, cutsIn(state, s), (v.explode || []).map(q => q.key), v.alone, s.items.map(q => (q.kind === 'scatter' ? rows.get(plain(q)) : 0)), cams[i]]; };
   return JSON.stringify([of(n - 1), of(n), n ? 0 : state.schemes[n].items.map(i => all(plain(i))), [...later(state, m, n - 1)], [...later(state, m, n)], [...subj]]);
 }
 
@@ -135,14 +143,22 @@ export const kept = () => [...lists].reduce((n, q) => n + q.l.byteLength, 0);
 
 export function prepare(R, state, n, subj, cams) {
   point(R, cams[n]); const rows0 = rowsOf(state), turning = n > 0 && JSON.stringify(cams[n]) !== JSON.stringify(cams[n - 1]);
-  const B = state.schemes[n], m0 = R.m0, st = state.style, opts = { arrow: false, color: '#d2232a', line: true, order: 'seq', ...state.video }, alone = (B.vid || {}).alone || [], was = R.bag();
-  let A = state.schemes[n - 1], itemsA, first = !n; const itemsB = shownIn(B, rows0);
+  let m0 = R.m0; const B = state.schemes[n], st = state.style, opts = { arrow: false, color: '#d2232a', line: true, order: 'seq', ...state.video }, alone = (B.vid || {}).alone || [], was = R.bag();
+  let A = state.schemes[n - 1], itemsA, first = !n; const toLocal = p => R.toLocal(p), planesOf = l => l.map(c => planeOf(R.m0, c, toLocal)), standing = (l, sc) => { const q = planesOf(cutsIn(state, sc)); return l.filter(i => !cutAway(i, q, toLocal)); }, itemsB = standing(shownIn(B, rows0), B);
   if (first) { // before the first view: the surroundings alone
     A = { ...B, paint: Object.fromEntries(Object.entries(B.paint).map(([k, q]) => [k, painted(state, q.t) ? { ...q, t: undefined } : q])) }; const always = common(state); itemsA = itemsB.filter(i => always(plain(i)));
-  } else itemsA = shownIn(A, rows0);
+  } else itemsA = standing(shownIn(A, rows0), A);
   const hA = heights(m0, A.paint), hB = heights(m0, B.paint), clip = R.emptyBag(); R.mount(clip); R.style = st;
   try {
-    const usedA = new Set(), usedB = new Set(), a0 = R.faceInfo(state, A, usedA), b0 = R.faceInfo(state, B, usedB), N = m0.parts.length;
+    // ---------- section cuts: one that is in both views stands, the others move in or out. A cut that leaves while another comes the same way moves over to it.
+    const slots = clip.slots = [], cA = cutsIn(state, A), cB = cutsIn(state, B); if (cA.length || cB.length) {
+      const M = hB.some(q => q[0] !== 1 || q[1]) ? deform(m0, hB) : m0, plane = c => ({ ...planeOf(M, c, toLocal), c }), old = cA.filter(c => !cB.some(q => q.id === c.id)).map(plane);
+      for (const c of cB) { const q = plane(c), stays = cA.some(o => o.id === c.id), i = stays ? -1 : old.findIndex(o => o.n.every((v, k) => Math.abs(v - q.n[k]) < 1e-4) && String(o.c.only || '') === String(c.only || '')); if (stays) Object.assign(q, { from: q.d, to: q.d }); else Object.assign(q, { from: i < 0 ? null : old.splice(i, 1)[0].d, to: q.d }); slots.push(q); }
+      for (const q of old) slots.push(Object.assign(q, { from: q.d, to: null, leaves: true })); slots.splice(4);
+      for (const q of slots) { q.by = reach(M, q); const end = Math.max(q.d, ...[...q.by.values()].map(e => e.hi)) + .05; if (q.from === null) q.from = end; if (q.to === null) q.to = end; q.end = end; q.plane = new T.Plane(V(...q.n).negate(), 0); }
+      const w = withFaces(M, slots); clip.capFace = w.at; m0 = { ...m0, faces: w.m.faces, glass: null }; R.m = m0; clip.planes = R.planes = slots;
+    }
+    const usedA = new Set(), usedB = new Set(), a0 = R.faceInfo(state, A, usedA), b0 = R.faceInfo(state, B, usedB), N = m0.parts.length; for (const q of slots) if (q.from === q.end || q.to === q.end) m0.faces.forEach((f, i) => { if (f.cap === q.id) { if (q.leaves) b0[i] = { ...a0[i], mode: b0[i].mode }; else a0[i] = { ...b0[i], mode: a0[i].mode }; } });
     if (first) m0.faces.forEach((f, i) => { if (subj.has(f.part)) a0[i] = { ...a0[i], mode: 'h' }; });
     const notYet = later(state, m0, n - 1), stillNot = clip.later = later(state, m0, n); if (notYet.size) m0.faces.forEach((f, i) => { if (notYet.has(f.part)) a0[i] = { ...a0[i], mode: 'h' }; if (stillNot.has(f.part)) b0[i] = { ...b0[i], mode: 'h' }; });
     const visA = new Uint8Array(N), visB = new Uint8Array(N), mode = new Int8Array(N); m0.faces.forEach((f, i) => { if (a0[i].mode !== 'h') visA[f.part] = 1; if (b0[i].mode !== 'h') visB[f.part] = 1; });
@@ -159,6 +175,7 @@ export function prepare(R, state, n, subj, cams) {
     m0.faces.forEach((f, i) => { const k = mode[f.part]; if (k > 0) a0[i] = { ...bare[i], mode: b0[i].mode }; else if (k < 0) b0[i] = a0[i]; if (!same(a0[i], b0[i]) && (a0[i].mode !== 'h' || b0[i].mode !== 'h')) faces[i] = 1; });
     const changed = new Set(); m0.faces.forEach((f, i) => { if (faces[i]) changed.add(f.part); });
     for (let t = 0; t < m.tris; t++) { const f = m.triFace[t]; if (!faces[f]) continue; for (let v = t * 9; v < t * 9 + 9; v += 3) { const x = m.pos[v] * right.x + m.pos[v + 1] * right.y + m.pos[v + 2] * right.z, y = m.pos[v + 1]; if (x < low[f]) low[f] = x; if (x > high[f]) high[f] = x; if (y < y0[f]) y0[f] = y; if (y > y1[f]) y1[f] = y; } }
+    if (slots.length) { const of = new Map(); m0.faces.forEach((f, i) => { if (f.cap && faces[i]) of.set(f.part, [...(of.get(f.part) || []), i]); }); if (of.size) for (let t = 0; t < m.tris; t++) { const l = of.get(m.faces[m.triFace[t]].part); if (l) for (const f of l) for (let v = t * 9; v < t * 9 + 9; v += 3) { const x = m.pos[v] * right.x + m.pos[v + 1] * right.y + m.pos[v + 2] * right.z, y = m.pos[v + 1]; low[f] = Math.min(low[f], x); high[f] = Math.max(high[f], x); y0[f] = Math.min(y0[f], y); y1[f] = Math.max(y1[f], y); } } }
     m0.faces.forEach((f, i) => { if (faces[i] && y1[i] - y0[i] > .3) up[f.part] = 1; });
     // ---------- groups, their range and their turn
     const range = l => l.reduce((r, i) => [Math.min(r[0], m.parts[i].y0), Math.max(r[1], m.parts[i].y1)], [Infinity, -Infinity]), place = ({ k, l }) => { const [a, b] = range(l), i = l.reduce((s, q) => (m.parts[q].y1 > m.parts[s].y1 ? q : s), l[0]); return { k, l, a, b, top: i }; };
@@ -168,7 +185,7 @@ export function prepare(R, state, n, subj, cams) {
     const rising = line(groupsOf(m0, comes, alone).map(place)), sizing = line(groupsOf(m0, grows, alone).map(place)), sinking = groupsOf(m0, goes).map(place), filling = line(groupsOf(m0, changed, alone).map(place)), gap = l => (opts.order === 'all' || l.length < 2 ? 0 : .75 * (1 - 1 / l.length));
     const rows = Math.max(1, Math.ceil(N * ROWS / WIDE)), D = new Float32Array(WIDE * rows * 4), data = new T.DataTexture(D, WIDE, rows, T.RGBAFormat, T.FloatType), put = (i, r, ...v) => D.set(v, (i * ROWS + r) * 4), span = m.parts.map(P => [P.y0, P.y1]);
     const fill = new Map(); filling.forEach(g => { g.side = [Infinity, -Infinity]; g.l.forEach(i => fill.set(i, g)); }); m0.faces.forEach((f, i) => { if (faces[i]) { const n = fill.get(f.part).side; n[0] = Math.min(n[0], low[i]); n[1] = Math.max(n[1], high[i]); } });
-    m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); });
+    m.parts.forEach((P, i) => { const [a, b] = hB[i], [c, d] = hA[i]; put(i, 0, c / a, d - b * c / a, P.y0, P.y1); put(i, 1, mode[i], 1, P.y0, subj.has(i) ? 1 : 0); put(i, 2, 1, 0, 0, 0); put(i, 5, ...[0, 1, 2, 3].map(k => (slots[k] ? slots[k].on[i] : 0))); });
     for (const g of [...rising, ...sinking]) { const q = g.l.map(boxOf).filter(Boolean), x = [0, 1, 2, 3].map(n => Math[n % 2 ? 'max' : 'min'](...q.map(v => v[n]))); g.half = Math.abs((x[1] - x[0]) * right.x) / 2 + Math.abs((x[3] - x[2]) * right.z) / 2; for (const i of g.l) { D[(i * ROWS) * 4 + 2] = g.a; D[(i * ROWS) * 4 + 3] = g.b; put(i, 3, (x[0] + x[1]) / 2, (x[2] + x[3]) / 2, 0, 0); } }
     const apart = new Map(); for (const g of [...rising, ...sinking]) { g.cut = divide(m, g.l, g.a, g.b); for (const i of g.l) apart.set(i, g.cut); }
     clip.open = new Map(); for (const { key } of (B.vid || {}).explode || []) { const l = partsOf(m, key); if (!l.length) continue; const [a, b] = range(l), cut = divide(m, l, a, b); clip.open.set(key, { l, n: cut.floors }); for (const i of l) apart.set(i, cut); for (const g of [...rising, ...sinking]) if (g.l.every(i => l.includes(i))) g.cut = cut; }
@@ -180,7 +197,7 @@ export function prepare(R, state, n, subj, cams) {
     const plainNow = i => !painted(state, R.look(m0.faces[i].part, i, B.paint).t), wasInk = i => painted(state, R.look(m0.faces[i].part, i, A.paint).t), leaves = new Map(); if (!first) m0.faces.forEach((f, i) => { if (faces[i]) { const g = fill.get(f.part); leaves.set(g, leaves.get(g) !== false && plainNow(i) && wasInk(i)); } }); const BACK = { up: 'down', down: 'up' };
     many(filling, 'paint', g => (v, fx) => { if (leaves.get(g)) fx = BACK[fx] || fx; for (const i of g.l) { D[(i * ROWS + 2) * 4] = ease(v); D[(i * ROWS + 2) * 4 + 2] = COAT[fx]; } data.needsUpdate = true; });
     data.needsUpdate = true;
-    const u = clip.u = { anim: { value: data }, seed: { value: 0 }, far: { value: R.unit * 95 / Math.max(.4, R.facing()[1].y) }, aside: { value: right.clone().multiplyScalar(R.unit * 16) } }; clip.onStep = i => { u.seed.value = i * .61803399 % 1; };
+    const u = clip.u = { cutP: { value: [0, 1, 2, 3].map(k => (slots[k] ? new T.Vector4(...slots[k].n, slots[k].from) : new T.Vector4())) }, anim: { value: data }, seed: { value: 0 }, far: { value: R.unit * 95 / Math.max(.4, R.facing()[1].y) }, aside: { value: right.clone().multiplyScalar(R.unit * 16) } }; clip.onStep = i => { u.seed.value = i * .61803399 % 1; };
     // ---------- outlines around single groups: which pieces belong to which
     const oA = first ? {} : A.paint, oB = B.paint, rimKeys = [...new Set([...Object.keys(oA), ...Object.keys(oB)])].filter(k => (oA[k] || {}).o || (oB[k] || {}).o), rim = rimKeys.length ? ringSets(m, rimKeys) : null;
     // ---------- surfaces
@@ -196,15 +213,16 @@ export function prepare(R, state, n, subj, cams) {
     buf.forEach((q, x) => { const k = q.n * 3; Object.assign(q, { i: 0, ...(x ? { aO: new Float32Array(k * 2) } : {}), position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3), aK: new Float32Array(k * 3), aZ: new Float32Array(k), ...(rim ? { aN: new Float32Array(k) } : {}) }); if (tex) Object.assign(q, { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) }); });
     const p = V(), q = V(), r = V(), c = new T.Color(), pale = C(st.base).lerp(WHITE, .3), inks = new Map(), ink = v => { let x = inks.get(v); if (!x) inks.set(v, x = C(v)); return x; };
     const shade = (l, P, y, out, j) => { c.copy(l.top); if (l.grad && P.y1 - P.y0 > .3) c.lerpColors(pale, l.top, (y - P.y0) / (P.y1 - P.y0)); c.toArray(out, j); };
-    const lay = (f, t, pos, o, floor, block, cap) => {
+    const blank = (k, x) => ({ n: k / 3, i: 0, ...(x ? { aO: new Float32Array(k * 2) } : {}), position: new Float32Array(k * 3), normal: new Float32Array(k * 3), color: new Float32Array(k * 3), aC: new Float32Array(k * 3), aX: new Float32Array(k * 3), aK: new Float32Array(k * 3), aZ: new Float32Array(k), ...(rim ? { aN: new Float32Array(k) } : {}), ...(tex ? { aU: new Float32Array(k * 2), aT: new Float32Array(k * 2).fill(-1), aT0: new Float32Array(k * 2).fill(-1), aF: new Float32Array(k * 3), aF0: new Float32Array(k * 3) } : {}) });
+    const lay = (f, t, pos, o, floor, block, cap, into, frame = frames) => {
       const k = plan[f]; if (!k) return; const F = m.faces[f], P = m.parts[F.part], a = a0[f], b = b0[f], g = fill.get(F.part); p.fromArray(pos, o); q.fromArray(pos, o + 3).sub(p); r.fromArray(pos, o + 6).sub(p); q.cross(r).normalize();
       for (let x = 0; x < 2; x++) {
-        if (!(k & (1 << x)) || (x && cap)) continue; const Q = buf[x], own = x ? 'x' : '', inA = a.mode === own, inB = b.mode === own, dir = inA && inB ? 0 : inB ? 1 : -1, la = inA ? a : b, lb = inB ? b : a;
+        if (!(k & (1 << x)) || (x && cap)) continue; const Q = into || buf[x], own = x ? 'x' : '', inA = a.mode === own, inB = b.mode === own, dir = inA && inB ? 0 : inB ? 1 : -1, la = inA ? a : b, lb = inB ? b : a;
         for (let v = 0; v < 3; v++) {
           const j = Q.i * 3, X = pos[o + v * 3], Y = pos[o + v * 3 + 1], Z = pos[o + v * 3 + 2]; Q.aK[j] = floor; Q.aK[j + 1] = block; Q.aK[j + 2] = cap; if (rim) Q.aN[Q.i] = rim.num[f]; Q.position[j] = X; Q.position[j + 1] = Y; Q.position[j + 2] = Z; q.toArray(Q.normal, j); shade(lb, P, Y, Q.color, j); shade(la, P, Y, Q.aC, j); if (x) { Q.aO[Q.i * 2] = la.a; Q.aO[Q.i * 2 + 1] = lb.a; }
           // Filled from the bottom of its group up; flat surfaces from one side to the other.
           const w = !faces[f] ? 0 : up[F.part] ? (Y - g.a) / Math.max(.01, g.b - g.a) : (X * right.x + Y * right.y + Z * right.z - low[f]) / Math.max(.01, high[f] - low[f]); Q.aX[j] = F.part; if (faces[f]) { const n = g.side; Q.aZ[Q.i] = clamp((X * right.x + Y * right.y + Z * right.z - n[0]) / Math.max(.01, n[1] - n[0])); } Q.aX[j + 1] = clamp(w); Q.aX[j + 2] = dir;
-          if (tex && t >= 0 && (la.tex || lb.tex)) { const e = Q.i * 2; placeOn(frames, F.part, t, X, Y, Z, P.y0, uv); Q.aU[e] = uv[0]; Q.aU[e + 1] = uv[1]; for (const [l, T1, F1] of [[lb, Q.aT, Q.aF], [la, Q.aT0, Q.aF0]]) if (l.tex) { T1[e] = patternNumber(l.tex.p); T1[e + 1] = l.tex.s; ink(l.tex.fg).toArray(F1, j); } }
+          if (tex && t >= 0 && (la.tex || lb.tex)) { const e = Q.i * 2; placeOn(frame, F.part, t, X, Y, Z, P.y0, uv); Q.aU[e] = uv[0]; Q.aU[e + 1] = uv[1]; for (const [l, T1, F1] of [[lb, Q.aT, Q.aF], [la, Q.aT0, Q.aF0]]) if (l.tex) { T1[e] = patternNumber(l.tex.p); T1[e + 1] = l.tex.s; ink(l.tex.fg).toArray(F1, j); } }
           Q.i++;
         }
       }
@@ -213,19 +231,34 @@ export function prepare(R, state, n, subj, cams) {
     for (const [f, t, pos, fl, bl, cap] of bits) lay(f, t, pos, 0, fl, bl, cap);
     clip.mask = new T.Scene(); const off = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     buf.forEach((Q, x) => {
-      if (!Q.n) return; const g = new T.BufferGeometry(); g.userData.shared = []; for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, once(g, Q[k], s, k));
+      if (!Q.n) return; const g = new T.BufferGeometry(); g.userData.shared = []; for (const [k, s] of [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(x ? [['aO', 2]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])]) g.setAttribute(k, once(g, Q[k], s, k)); show(g, x);
+    });
+    function show(g, x) {
       const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, depthWrite: !x, ...off }), key = 'film' + (tex ? 'tex' : ''), mesh = new T.Mesh(g, mat);
       if (x) { withKey(mat, s => inject(s, u, true, tex, false, true), key + 'x'); farFirst(g, R.cam, R.dir); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u, false, false, false, 'shade'), 'filmshade'); } else { // a part of a shadow, as in the still picture: by grain, so that even one sample has the right tone
         R.shaded(mat, s => inject(s, u, true, tex), key); mesh.customDepthMaterial = withKey(new T.MeshDepthMaterial(), s => inject(s, u), 'filmdepth');
         const nm = new T.Mesh(g, withKey(new T.MeshNormalMaterial({ side: T.DoubleSide, ...off }), s => inject(s, u, false, false, true), 'filmnormal')); nm.frustumCulled = false; clip.solid.add(nm);
       }
       { // what belongs to a chosen volume, for outlines and focus; see-through ones count too, and hide nothing behind them
-        const mb = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vS=aRow(aX.x,2).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vS;' + GRAIN + 'void main(){' + CUT(true) + (x ? 'if(vS<.5)discard;' : '') + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mb), more = clip.body;
+        const mb = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'varying float vS;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vS=aRow(aX.x,2).w;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: FRAG + 'varying float vS;' + GRAIN + 'void main(){' + CUT(true) + (x ? 'if(vS<.5)discard;' : '') + 'gl_FragColor=vec4(vS,0.,0.,1.);}' }), body = new T.Mesh(g, mb), more = clip.body;
         body.frustumCulled = false; clip.mask.add(body); clip.body = { on: new Float32Array(N), free: () => { mb.dispose(); if (more) more.free(); } };
       }
       if (rim) rimBody(clip, g, u, x);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
-    });
+    }
+    // ---------- the faces that close what is cut, made anew for every place of the cut
+    if (slots.length) {
+      const g = new T.BufferGeometry(); g.userData.shared = []; const sizes = [['position', 3], ['normal', 3], ['color', 3], ['aC', 3], ['aX', 3], ['aK', 3], ['aZ', 1], ...(rim ? [['aN', 1]] : []), ...(tex ? [['aU', 2], ['aT', 2], ['aT0', 2], ['aF', 3], ['aF0', 3]] : [])];
+      const fillIn = () => {
+        const all = [], k3 = slots.map((q, k) => (q.caps || []).forEach(c => { const f = clip.capFace(q, c.part, c.floor) ?? clip.capFace(q, c.part, 0); if (f !== undefined && plan[f]) for (const t of c.tris) if (apart.has(c.part)) pieces(apart.get(c.part), t, (p, fl, bl) => { for (let v = 2; v < p.length; v++) all.push([f, [...p[0], ...p[v - 1], ...p[v]], fl, bl, k]); }); else all.push([f, t.flat(), 0, 0, k]); }));
+        const Q = blank(all.length * 3, 0); for (const [f, pos, fl, bl, k] of all) lay(f, 0, pos, 0, fl, bl, (k + 1) / 10, Q, frames && { best: frames.best, N: slots[k].n }); g.dispose(); for (const [k, s] of sizes) g.setAttribute(k, new T.BufferAttribute(Q[k], s));
+      };
+      const edge = slots.map((q, k) => { if (!(st.edgeW > 0)) return null; const l = moving(R.line(clip.base, [0, 0, 0, 0, 0, 0], capInk(q.c, st), st.edgeW * CAP_LINE), [0, 0], u, [0, 0, 0]); clip.shift.push([l, 0, st.edgeW * CAP_LINE]); return l; });
+      const trace = (q, k) => { const l = edge[k]; if (!l) return; const P = [], at = [], K = []; for (const c of q.caps) { const f = clip.capFace(q, c.part, c.floor) ?? clip.capFace(q, c.part, 0); if (f === undefined || !plan[f]) continue; const put = (s, fl, bl) => { P.push(...s[0], ...s[1]); at.push(c.part, 0); K.push(fl, bl, (k + 1) / 10); }; for (const s of c.lines) if (apart.has(c.part)) pieces(apart.get(c.part), s, put); else put(s, 0, 0); } l.visible = P.length > 0; if (!P.length) return; const G = new LineSegmentsGeometry(); G.setPositions(P); G.setAttribute('aL', new T.InstancedBufferAttribute(new Float32Array(at), 2)); G.setAttribute('aK', new T.InstancedBufferAttribute(new Float32Array(K), 3)); l.geometry.dispose(); l.geometry = G; };
+      const cut = (q, k, d) => { if (q.caps && Math.abs(q.d - d) < 1e-5) return false; q.d = d; u.cutP.value[k].w = d; q.plane.constant = d + .03; q.caps = d >= q.end - 1e-3 ? [] : closing(m, q, q.by, d); trace(q, k); return true; };
+      slots.forEach((q, k) => { q.by = reach(m, q); cut(q, k, q.from); }); fillIn(); show(g, 0);
+      const l = slots.filter(q => q.from !== q.to); l.forEach((q, i) => cast.push({ k: 'cut', id: q.id, name: { label: q.c.name, parts: [] }, turn: l.length > 1 ? i / (l.length - 1) : 0, gap: gap(l), set: (v, fx) => { v = fx === 'steady' ? clamp(v) : ease(v); if (cut(q, slots.indexOf(q), v >= 1 ? q.to : q.from + (q.to - q.from) * v)) fillIn(); } })); clip.cutting = l.length;
+    }
     // ---------- lines
     const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [], e: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
     m.parts.forEach((P, i) => {
@@ -243,7 +276,7 @@ export function prepare(R, state, n, subj, cams) {
     R.seen = clip.seen; R.seenCut = clip.seenCut; R.shift = clip.shift; R.groundOf(st); if (rim) R.rim = clip.rim = rimsOf(R, clip, rimKeys, rim.on, oA, oB);
     // ---------- drawn elements: the same one in both views stands still
     const left = itemsA.map(plain), stay = [], news = []; for (const it of itemsB) { const i = left.indexOf(plain(it)); if (i < 0) news.push(it); else { left[i] = null; stay.push(it); } }
-    const olds = itemsA.filter((_, i) => left[i] !== null), state2 = new Map([...news.map(i => [i, 1]), ...olds.map(i => [i, -1])]); R.buildMarks(state, [...itemsB, ...olds]);
+    const olds = itemsA.filter((_, i) => left[i] !== null), state2 = new Map([...news.map(i => [i, 1]), ...olds.map(i => [i, -1])]); R.buildMarks(state, [...itemsB, ...olds]); { const l = slots.filter(q => q.all).map(q => q.plane); if (l.length) for (const g of R.marks.children) clipped(g, g.userData.it, l); }
     const turns = {}; for (const g of R.marks.children) { const it = g.userData.it, w = state2.get(it), tr = trackOf(it), going = tr === 'man' || tr === 'car'; if (!w && !going && tr !== 'arrow') continue; const k = w < 0 ? 'out' : trackOf(it), l = turns[k] = turns[k] || [], a = { k, id: it.id, name: { it }, set: actor(R, g, u), stay: !w, same: going && plain(it), was: going && w < 0 && tr }; l.push(a); cast.push(a); }
     clip.idle = turns.arrow && turns.arrow.every(a => a.stay); for (const k in turns) turns[k].filter(a => !a.stay).forEach((a, i, l) => { a.gap = l.length > 1 && k !== 'out' && !APART[k] ? .6 : 0; a.turn = l.length > 1 ? i / (l.length - 1) : 0; });
     // ---------- an arrow above each volume that grows or shrinks
@@ -252,7 +285,7 @@ export function prepare(R, state, n, subj, cams) {
       const o = { pts: [from, to], w: R.unit * 1.9, heads: 1, from: col, to: col, flat: R.dir.clone().cross(V(0, 1, 0)).normalize(), lift: 0 }, G = new T.Group(); for (const [x, z] of [[{ grow: R.unit * .35, from: WHITE, to: WHITE }, 0], [{}, 1]]) { const k = new T.Mesh(arrowGeometry({ ...o, ...x }), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false })); k.renderOrder = 90 + z; k.frustumCulled = false; G.add(k); }
       G.position.set((q[0] + q[1]) / 2, 0, (q[2] + q[3]) / 2); R.marks.add(G); clip.arrows.push({ G, id: g.k, k: mode[i] > 0 ? 'vol' : 'size', from: before, to: now, tall: g.b - g.a, gap: R.unit * .8 });
     }
-    clip.has = Object.keys(TRACKS).filter(k => ({ turn: turning, out: sinking.length || olds.length, vol: rising.length, size: sizing.length, paint: filling.length, line: 0 }[k] ?? turns[k]));
+    clip.has = Object.keys(TRACKS).filter(k => ({ turn: turning, out: sinking.length || olds.length, vol: rising.length, size: sizing.length, paint: filling.length, cut: clip.cutting, line: 0 }[k] ?? turns[k]));
     clip.legend = [{ used: usedA, items: itemsA, name: A.name }, { used: usedB, items: itemsB, name: B.name }];
     let from = null; if (turning) { point(R, cams[n - 1]); from = centerOf(R, m, subj); point(R, cams[n]); }
     clip.before = () => clip.rings.forEach(q => q.draw()); R.info = b0;
@@ -265,12 +298,12 @@ export function prepare(R, state, n, subj, cams) {
 function moving(l, a, u, k) {
   l.geometry.setAttribute('aK', new T.InstancedBufferAttribute(new Float32Array(k || Array.from({ length: a.length / 2 * 3 }, (_, i) => (i % 3 === 2 ? -1 : 0))), 3));
   l.geometry.setAttribute('aL', new T.InstancedBufferAttribute(new Float32Array(a), 2)); const m = l.material; Object.assign(m.uniforms, u);
-  let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x);float gS=aG;vec3 aE=aMove(instanceEnd,aL.x);float gE=aG;bool aNo=aOff;vL=aPen>=0.?1.:aFade;if(aPen>=0.&&aPen<1.5){if(min(gS,gE)>=aPen)aNo=true;else if(gS>aPen)aS=mix(aE,aS,(aPen-gE)/(gS-gE));else if(gE>aPen)aE=mix(aS,aE,(aPen-gS)/(gE-gS));}if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
+  let s = m.vertexShader; s = 'attribute vec2 aL;varying float vL;\n' + MOVE + s.replace('void main() {', 'void main() {\nvec3 aS=aMove(instanceStart,aL.x);float gS=aG;vec3 aE=aMove(instanceEnd,aL.x);float gE=aG;bool aNo=aOff;for(int k=0;k<4;k++)if(aCut(aL.x,k)){float s=aFar(k,aS)-.002,e=aFar(k,aE)-.002;if(s>0.&&e>0.)aNo=true;else if(s>0.)aS=mix(aE,aS,e/(e-s));else if(e>0.)aE=mix(aS,aE,s/(s-e));}vL=aPen>=0.?1.:aFade;if(aPen>=0.&&aPen<1.5){if(min(gS,gE)>=aPen)aNo=true;else if(gS>aPen)aS=mix(aE,aS,(aPen-gE)/(gS-gE));else if(gE>aPen)aE=mix(aS,aE,(aPen-gS)/(gE-gS));}if(abs(aL.y)>.5){float w=aRow(aL.x,2).x;aNo=aNo||(aL.y>0.?w<.5:w>=.5);}').replace('vec4( instanceStart, 1.0 )', 'vec4( aS, 1.0 )').replace('vec4( instanceEnd, 1.0 )', 'vec4( aE, 1.0 )');
   const e = s.lastIndexOf('}'); m.vertexShader = s.slice(0, e) + 'if(aNo)gl_Position=vec4(2.,2.,2.,1.);\n}'; m.fragmentShader = 'varying float vL;\n' + GRAIN + m.fragmentShader.replace('void main() {', 'void main() {\nif(vL<1.&&vL<=aGrain())discard;'); m.needsUpdate = true; return l;
 }
 // The outer outlines of single groups. One that is in both views stays; a new one draws itself towards the end of the step, one that goes draws back at its start.
 function rimBody(clip, g, u, x) {
-  const mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'attribute float aN;varying float vN;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vN=aN;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 vX;varying vec2 vY;varying float vN;' + GRAIN + 'void main(){' + CUT(true) + (x ? 'if(vN<.5)discard;' : '') + 'gl_FragColor=vec4(vN/255.,0.,0.,1.);}' }), b = new T.Mesh(g, mat); b.frustumCulled = false; (clip.rimScene = clip.rimScene || new T.Scene()).add(b);
+  const mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: u, vertexShader: VERT + 'attribute float aN;varying float vN;void main(){vec3 p=aMove(position,aX.x);' + COATED + 'vN=aN;gl_Position=aOff?vec4(2.,2.,2.,1.):projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: FRAG + 'varying float vN;' + GRAIN + 'void main(){' + CUT(true) + (x ? 'if(vN<.5)discard;' : '') + 'gl_FragColor=vec4(vN/255.,0.,0.,1.);}' }), b = new T.Mesh(g, mat); b.frustumCulled = false; (clip.rimScene = clip.rimScene || new T.Scene()).add(b);
 }
 function rimsOf(R, clip, keys, on, A, B) {
   const scene = clip.rimScene || new T.Scene(), lines = new T.Group(), list = keys.map((k, j) => ({ ...((B[k] || {}).o || A[k].o), on: on[j], way: (B[k] || {}).o ? ((A[k] || {}).o ? 0 : 1) : -1 })); clip.base.add(lines);
