@@ -2,6 +2,7 @@ import { OLD } from './old.js';
 import * as T from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { dress, edgeFacts, partInks } from './edges.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
@@ -208,7 +209,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     const parted = this.partModes(paint), info = this.faceInfo(state, state.schemes[state.cur]), tex = info.some(q => q.tex && q.mode !== 'h');
     // When only colours changed, only they are written again: in a big model that is the difference between at once and half a second.
     const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide]), was = this.built; this.unfair = true;
-    if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.landLines(state, state.schemes[state.cur]); this.restyle(st); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
+    if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.landLines(state, state.schemes[state.cur]); this.restyle(st, info); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; this.glass = null; lineTable(m); const cuts = cutSets(state.cut); this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
     const base = C(st.base), place = new Int32Array(m.tris), made = [];
     this.info = info;
@@ -232,20 +233,21 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       if (!B.i) return;
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(B.p, 3)); g.setAttribute('color', made[x] = new T.BufferAttribute(B.c, x ? 4 : 3)); g.boundingSphere = new T.Sphere(V(...[0, 1, 2].map(k => (m.min[k] + m.max[k]) / 2)), this.diag / 2 + 1); g.setAttribute('normal', new T.BufferAttribute(B.n, 3)); if (tex) { g.setAttribute('aU', new T.BufferAttribute(B.u, 2)); g.setAttribute('aT', new T.BufferAttribute(B.t, 2)); g.setAttribute('aF', new T.BufferAttribute(B.f, 3)); }
       made[x].of = g; const mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, shadowSide: T.DoubleSide, transparent: !!x, depthWrite: !x, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-      mesh.castShadow = !x; mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh); if (x) this.glass = { g, at: '' };
+      mesh.castShadow = true; if (x) mesh.customDepthMaterial = this.thinShade(); mesh.receiveShadow = true; mesh.renderOrder = x ? 8 : 0; this.base.add(mesh); if (x) this.glass = { g, at: '' };
       if (x && tex) { mesh.material.onBeforeCompile = s => this.textured(s); mesh.material.customProgramCacheKey = () => 'tex'; }
       if (!x) { this.shaded(mesh.material, tex ? s => this.textured(s) : null, tex && 'tex'); this.solid.add(new T.Mesh(g, new T.MeshNormalMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); }
     });
-    const E = [[], []], edges = [], turned = [], turns = new Uint8Array(m.parts.length); for (const q of m.turners || []) turns.fill(1, q.p0, q.p1); m.parts.forEach((P, i) => { const k = parted[i]; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; const cut = cuts[owner(P)]; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) { if (cut && cut.has(P.edgeIds[e / 6])) { this.seenCut.push(P.e0 + e / 6); continue; } this.seen.push(P.e0 + e / 6); if (turns[i]) turned.push([k === 'x' ? 1 : 0, t.length, P, e]); for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); } });
+    const E = [[], []], ids = [[], []], edges = [], turned = [], turns = new Uint8Array(m.parts.length); for (const q of m.turners || []) turns.fill(1, q.p0, q.p1); m.parts.forEach((P, i) => { const k = parted[i]; if (k === 'h') return; const t = E[k === 'x' ? 1 : 0], num = ids[k === 'x' ? 1 : 0], own = P.edgeLayers; if (!own && off(P)) return; const cut = cuts[owner(P)]; for (let e = 0; e < P.edges.length; e += 6) if (!own || !off(P, own[e / 6])) { if (cut && cut.has(P.edgeIds[e / 6])) { this.seenCut.push(P.e0 + e / 6); continue; } this.seen.push(P.e0 + e / 6); num.push(P.e0 + e / 6); if (turns[i]) turned.push([k === 'x' ? 1 : 0, t.length, P, e]); for (let v = 0; v < 6; v++) t.push(P.edges[e + v]); } });
+    edgeFacts(m, this.m0); const inks = glass => partInks(m, info, st, glass);
     if (st.sketch > 0) {
       // By hand: a loose main stroke that runs past the corners, and a lighter one drawn over it.
-      const [a, b] = this.sketch(E[0], st.sketch), near = -.35 * st.sketch; E[0] = a; E[1] = this.sketch(E[1], st.sketch)[0];
-      if (st.edgeW > 0) { if (a.length) this.shift.push([this.line(this.base, a, st.edge, st.edgeW), near]); if (b.length) this.shift.push([this.line(this.base, b, C(st.edge).lerp(WHITE, .3), Math.max(.4, st.edgeW * .6)), near]); }
-    } else if (st.edgeW > 0 && E[0].length) this.shift.push(edges[0] = [this.line(this.base, E[0], st.edge, st.edgeW), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
-    if (st.edgeW > 0 && E[1].length) edges[1] = [this.line(this.base, E[1], C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7))];
+      const s0 = this.sketch(E[0], st.sketch), [a, b] = s0, near = -.35 * st.sketch, s1 = this.sketch(E[1], st.sketch), num = (s, n, q) => s.of[n].map(i => q[i]), i0 = ids[0]; E[0] = a; E[1] = s1[0]; ids[0] = num(s0, 0, i0); ids[1] = num(s1, 0, ids[1]);
+      if (st.edgeW > 0) { if (a.length) this.shift.push([dress(this.line(this.base, a, st.edge, st.edgeW), m, ids[0], inks(), st), near]); if (b.length) this.shift.push([dress(this.line(this.base, b, st.edge, Math.max(.4, st.edgeW * .6)), m, num(s0, 1, i0), inks(), st), near]); }
+    } else if (st.edgeW > 0 && E[0].length) this.shift.push(edges[0] = [dress(this.line(this.base, E[0], st.edge, st.edgeW), m, ids[0], inks(), st), 0, st.edgeW]); // drawn a hair forward: in a fold both surfaces would bury half of it
+    if (st.edgeW > 0 && E[1].length) edges[1] = [dress(this.line(this.base, E[1], st.edge, Math.max(.6, st.edgeW * .7)), m, ids[1], inks(true), st)];
     const ground = this.base.userData.ground = this.groundOf(st); this.landLines(state, state.schemes[state.cur]); this.rims(state, true);
     this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
-    this.style = st; this.built = { base: this.base, m, want, parted, info, tex, sketch: st.sketch, place, made, edges, turned, yaw: m.yaw, ground, low: low.clone() }; this.reset();
+    this.style = st; this.built = { base: this.base, m, want, parted, info, tex, sketch: st.sketch, place, made, edges, ids, turned, yaw: m.yaw, ground, low: low.clone() }; this.reset();
   }
   // The contour lines of the land that are seen in a view, as [part, colour, width, dash, points]. Every fifth can be bolder.
   landSet(state, sc, how) {
@@ -259,8 +261,8 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
     for (const [, c, w, d, p] of this.landSet(state, sc, this.m !== this.m0 ? heights(this.m0, sc.paint) : null)) { const l = this.line(this.base, p, c, w, d); this.shift.push([l, 0, w]); this.landL.list.push(l); }
   }
   // Another colour or width of the lines, another background: the same model.
-  restyle(st) {
-    const { edges: [a, b], ground } = this.built; if (a) { a[0].material.color.set(st.edge); a[0].material.linewidth = a[2] = st.edgeW; } if (b) { b[0].material.color.copy(C(st.edge).lerp(WHITE, .45)); b[0].material.linewidth = Math.max(.6, st.edgeW * .7); }
+  restyle(st, info) {
+    const { m, ids, edges: [a, b], ground } = this.built; if (a) { dress(a[0], m, ids[0], partInks(m, info, st), st); a[0].material.linewidth = a[2] = st.edgeW; } if (b) { dress(b[0], m, ids[1], partInks(m, info, st, true), st); b[0].material.linewidth = Math.max(.6, st.edgeW * .7); }
     if (ground) { ground.userData.bg.value.set(st.ground); } this.scene.background.set(st.groundOn ? st.ground : '#ffffff');
   }
   recolour(info, low) {
@@ -306,6 +308,10 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       if (!P.length) return; const o = this.line(q.lines, P, l.c, l.w, l.d); Object.assign(o.material, { transparent: true, depthTest: false, depthWrite: false }); o.renderOrder = 8.5 + Math.min(90, l.deep || 0) * .001 + j * 1e-6; // of two around the same thing, the inner one on top
     });
   }
+  // The shadow of a see-through volume: it is there in as many of the samples as the volume is solid.
+  thinShade() {
+    const m = new T.MeshDepthMaterial({ side: T.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.uBar = this.bar = this.bar || { value: 1 }; s.vertexShader = 'attribute vec4 color;uniform float uBar;\n' + s.vertexShader.replace(/\}\s*$/, 'if(color.a*.7<uBar)gl_Position=vec4(2.,2.,2.,1.);\n}'); }; m.customProgramCacheKey = () => 'thin'; return m;
+  }
   groundOf(st) {
     const m = this.m;
     if (st.groundOn && m.tris) {
@@ -322,26 +328,33 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // Bends straight edges in the plane of the picture. Repeatable, so the strokes hold still between updates.
   sketch(E, k, past = 1) {
-    const out = [[], []], u = this.unit * k, x = V().setFromMatrixColumn(this.cam.matrixWorld, 0), y = V().setFromMatrixColumn(this.cam.matrixWorld, 1), a = V(), b = V(), t = V(), s = V(), p = V(), q = V();
+    const out = [[], []], of = [[], []], u = this.unit * k, x = V().setFromMatrixColumn(this.cam.matrixWorld, 0), y = V().setFromMatrixColumn(this.cam.matrixWorld, 1), a = V(), b = V(), t = V(), s = V(), p = V(), q = V();
     const heavy = E.length / 6 > 60000, strokes = heavy ? 1 : 2; let h = 1; const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0; return (h >>> 0) / 4294967296 * 2 - 1; };
     for (let i = 0; i < E.length; i += 6) {
       a.fromArray(E, i); b.fromArray(E, i + 3); t.copy(b).sub(a); const len = t.length(), tx = t.dot(x), ty = t.dot(y), on = Math.hypot(tx, ty); if (len < 1e-6) continue;
-      if (on < len * .02) { for (let n = 0; n < strokes; n++) out[n].push(a.x, a.y, a.z, b.x, b.y, b.z); continue; } // seen end-on
+      if (on < len * .02) { for (let n = 0; n < strokes; n++) { out[n].push(a.x, a.y, a.z, b.x, b.y, b.z); of[n].push(i / 6); } continue; } // seen end-on
       h = Math.imul(Math.round((a.x + b.x) * 50), 73856093) ^ Math.imul(Math.round((a.y + b.y) * 50), 19349663) ^ Math.imul(Math.round((a.z + b.z) * 50), 83492791) || 1; r();
       s.copy(x).multiplyScalar(-ty / on).addScaledVector(y, tx / on); t.multiplyScalar(1 / len);
       const amp = Math.min(u * .32, len * .05), over = Math.min(u * 1.1, len * .1) * past, steps = heavy ? 2 : Math.min(8, Math.max(3, Math.ceil(on / this.unit / 2.5)));
       for (let n = 0; n < strokes; n++) {
         const from = -over * (.5 + .5 * r()), to = len + over * (.5 + .5 * r()), d0 = r() * amp, d1 = r() * amp, bow = r() * amp * .8, w = r() * 3, f = 2 + r();
-        for (let j = 0; j <= steps; j++) { const v = j / steps; q.copy(a).addScaledVector(t, from + (to - from) * v).addScaledVector(s, d0 + (d1 - d0) * v + bow * Math.sin(Math.PI * v) + amp * .35 * Math.sin(w + v * f * 6)); if (j) out[n].push(p.x, p.y, p.z, q.x, q.y, q.z); p.copy(q); }
+        for (let j = 0; j <= steps; j++) { const v = j / steps; q.copy(a).addScaledVector(t, from + (to - from) * v).addScaledVector(s, d0 + (d1 - d0) * v + bow * Math.sin(Math.PI * v) + amp * .35 * Math.sin(w + v * f * 6)); if (j) { out[n].push(p.x, p.y, p.z, q.x, q.y, q.z); of[n].push(i / 6); } p.copy(q); }
       }
     }
-    return out;
+    out.of = of; return out;
   }
   line(g, p, color, w, kind) { // `kind`: dashed or dotted, in steps that go by the width of the line
     const q = new LineSegmentsGeometry(); q.setPositions(p);
     const l = new LineSegments2(q, new LineMaterial({ color, linewidth: w })); l.frustumCulled = false; g.add(l); l.onBeforeRender = () => { l.material.uniforms.resolution.value.set(PAGE * this.W / this.H, PAGE); };
-    if (kind === 'dashed' || kind === 'dotted') { const s = Math.max(w, 1) * this.unit * 100 / PAGE, m = l.material; m.dashed = true; m.dashSize = s * (kind === 'dotted' ? 1 : 3.6); m.gapSize = s * (kind === 'dotted' ? 1.3 : 2.4); l.computeLineDistances(); }
+    if (kind === 'dashed' || kind === 'dotted') { const s = Math.max(w, 1) * this.unit * 100 / PAGE, m = l.material; m.dashed = true; m.dashSize = s * (kind === 'dotted' ? 1 : 3.6); m.gapSize = s * (kind === 'dotted' ? 1.3 : 2.4); l.computeLineDistances(); this.fitDashes(l, p, m.dashSize, m.dashSize + m.gapSize); }
     return l;
+  }
+  // Every straight run gets a whole number of steps, with half a dash at each end: a corner is always drawn.
+  fitDashes(l, p, dash, step) {
+    const q = l.geometry.attributes.instanceDistanceStart.data.array, n = p.length / 6, a = V(), b = V(), was = V(), end = V(); let run = [], L = 0;
+    const close = () => { const k = Math.max(1, Math.round(L / step)) * step / (L || 1); let d = dash / 2; for (const [i, w] of run) { q[i * 2] = d; d += w * k; q[i * 2 + 1] = d; } run = []; L = 0; };
+    for (let i = 0; i < n; i++) { a.fromArray(p, i * 6); b.fromArray(p, i * 6 + 3).sub(a); const w = b.length(); if (w > 1e-9) b.multiplyScalar(1 / w); if (run.length && (a.distanceTo(end) > step * .05 || was.dot(b) < .8)) close(); run.push([i, w]); L += w; was.copy(b); end.fromArray(p, i * 6 + 3); }
+    close(); l.geometry.attributes.instanceDistanceStart.data.needsUpdate = true;
   }
   // 1% of the picture height at the depth of p, so icons keep one size in perspective.
   pageScale(p) { const f = this.focus, c = this.cam; return c.isPerspectiveCamera ? this.unit * Math.max(.02, p.clone().sub(c.position).dot(this.dir) / f.clone().sub(c.position).dot(this.dir)) : this.unit; }
@@ -446,7 +459,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   step(quiet) {
     if (this.quick) { if (!this.stale || !this.cam || !this.rt) return false; this.stale = false; this.n = 0; } else if (this.n >= this.max || !this.cam || !this.rt) return false;
     const quick = this.quick; // on the move in a big model: one pass, with plain light in place of the sky
-    this.lighten(quick); const st = this.style, i = this.n + 1; if (this.onStep) this.onStep(i);
+    this.lighten(quick); const st = this.style, i = this.n + 1; (this.bar = this.bar || { value: 1 }).value = quick ? 2 : hal(Math.ceil(i / 3), 5); if (this.onStep) this.onStep(i);
     // Shares of the light reaching an open roof: sun + sky + flat fill = 1. Cutting the first two gives shadow and ambient occlusion.
     let sunE = st.shadow * .8, skyE = st.ao * .8; const over = Math.max(1, (sunE + skyE) / .93); sunE /= over; skyE /= over;
     // One sun sample for every two sky samples. Each light has its own sequence; sharing one would skip directions.

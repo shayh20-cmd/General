@@ -1,3 +1,4 @@
+import { dress, edgeFacts, partInks } from './edges.js';
 // One step of the film: the way from one view to the next, worked out from what differs between them.
 // All geometry is prepared once; moving on only changes a few uniforms and the drawn elements.
 import * as T from 'three';
@@ -176,19 +177,19 @@ export function prepare(R, state, n, subj) {
       mesh.castShadow = !x; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = x ? 8 : 0; clip.base.add(mesh);
     });
     // ---------- lines
-    const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
+    const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [], e: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
     m.parts.forEach((P, i) => {
       const own = P.edgeLayers, cut = cuts[owner(P)], a = mode[i] > 0 || (first && subj.has(i)) ? 'h' : pmA[i], b = pmB[i];
       for (let e = 0; e < P.edges.length; e += 6) {
         const l = own ? own[e / 6] : -1, on = (w, o) => w !== 'h' && !(own ? o(P, l) : o(P)), ia = on(a, offA), ib = on(b, offB); if (!ia && !ib) continue; if (cut && cut.has(P.edgeIds[e / 6])) { clip.seenCut.push(P.e0 + e / 6); continue; } clip.seen.push(P.e0 + e / 6);
-        const add = (w, show) => { const Q = E[w === 'x' ? 1 : 0], put = (l, fl, bl) => { Q.p.push(...l[0], ...l[1]); Q.a.push(i, show); Q.k.push(fl, bl, 0); }, l = [[P.edges[e], P.edges[e + 1], P.edges[e + 2]], [P.edges[e + 3], P.edges[e + 4], P.edges[e + 5]]]; if (apart.has(i)) pieces(apart.get(i), l, put); else put(l, 0, 0); };
+        const add = (w, show) => { const Q = E[w === 'x' ? 1 : 0], put = (l, fl, bl) => { Q.p.push(...l[0], ...l[1]); Q.a.push(i, show); Q.k.push(fl, bl, 0); Q.e.push(P.e0 + e / 6); }, l = [[P.edges[e], P.edges[e + 1], P.edges[e + 2]], [P.edges[e + 3], P.edges[e + 4], P.edges[e + 5]]]; if (apart.has(i)) pieces(apart.get(i), l, put); else put(l, 0, 0); };
         if (mode[i]) add(mode[i] > 0 ? b : a, 0); else if (ia && ib && (a === 'x') === (b === 'x')) add(b, 0); else { if (ia) add(a, -1); if (ib) add(b, 1); }
       }
     });
     // Contour lines go with their land; those of one view only come or go with the lines.
     { const a = R.landSet(state, A, hB), b = R.landSet(state, B, hB), id = q => JSON.stringify(q.slice(0, 4)), inA = new Set(a.map(id)), inB = new Set(b.map(id));
       for (const [q, show] of [...b.map(q => [q, inA.has(id(q)) ? 0 : 1]), ...a.filter(q => !inB.has(id(q))).map(q => [q, -1])]) { const [i, c, w, d, p] = q, P = [], K = [], at = [], put = (l, fl, bl) => { P.push(...l[0], ...l[1]); at.push(i, mode[i] ? 0 : show); K.push(fl, bl, 0); }; for (let e = 0; e < p.length; e += 6) { const l = [p.slice(e, e + 3), p.slice(e + 3, e + 6)]; if (apart.has(i)) pieces(apart.get(i), l, put); else put(l, 0, 0); } if (P.length) clip.shift.push([moving(R.line(clip.base, P, c, w, d), at, u, K), 0, w]); } }
-    if (st.edgeW > 0) { if (E[0].p.length) clip.shift.push([moving(R.line(clip.base, E[0].p, st.edge, st.edgeW), E[0].a, u, E[0].k), 0, st.edgeW]); if (E[1].p.length) moving(R.line(clip.base, E[1].p, C(st.edge).lerp(WHITE, .45), Math.max(.6, st.edgeW * .7)), E[1].a, u, E[1].k); }
+    edgeFacts(m, m0); if (st.edgeW > 0) { if (E[0].p.length) clip.shift.push([dress(moving(R.line(clip.base, E[0].p, st.edge, st.edgeW), E[0].a, u, E[0].k), m, E[0].e, partInks(m, b0, st), st, partInks(m, a0, st)), 0, st.edgeW]); if (E[1].p.length) dress(moving(R.line(clip.base, E[1].p, st.edge, Math.max(.6, st.edgeW * .7)), E[1].a, u, E[1].k), m, E[1].e, partInks(m, b0, st, true), st, partInks(m, a0, st, true)); }
     R.seen = clip.seen; R.seenCut = clip.seenCut; R.shift = clip.shift; R.groundOf(st); if (rim) R.rim = clip.rim = rimsOf(R, clip, rimKeys, rim.on, oA, oB);
     // ---------- drawn elements: the same one in both views stands still
     const left = itemsA.map(plain), stay = [], news = []; for (const it of itemsB) { const i = left.indexOf(plain(it)); if (i < 0) news.push(it); else { left[i] = null; stay.push(it); } }
@@ -202,7 +203,7 @@ export function prepare(R, state, n, subj) {
       G.position.set((q[0] + q[1]) / 2, 0, (q[2] + q[3]) / 2); R.marks.add(G); clip.arrows.push({ G, id: g.k, k: mode[i] > 0 ? 'vol' : 'size', from: before, to: now, tall: g.b - g.a, gap: R.unit * .8 });
     }
     clip.has = Object.keys(TRACKS).filter(k => ({ out: sinking.length || olds.length, vol: rising.length, size: sizing.length, paint: filling.length, line: 0 }[k] ?? turns[k]));
-    clip.legend = [{ used: usedA, items: itemsA }, { used: usedB, items: itemsB }];
+    clip.legend = [{ used: usedA, items: itemsA, name: A.name }, { used: usedB, items: itemsB, name: B.name }];
     clip.before = () => clip.rings.forEach(q => q.draw()); R.info = b0;
     R.reset(); Object.assign(clip, R.bag(), { u, cast, arrows: clip.arrows, has: clip.has, legend: clip.legend, before: clip.before, onStep: clip.onStep, open: clip.open, idle: clip.idle, subj, edge: st.edge, m, center: centerOf(R, m, subj) }); syncRings(R, state, n, clip); return clip;
   } finally { R.mount(was); }

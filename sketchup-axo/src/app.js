@@ -21,7 +21,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 const call = (name, ...a) => { if (su && su[name]) su[name](...a); };
 let R, model, S, tool = 'select', sel = null, draft = null, hover = null, drag = null, point = null, open = null, exporting = false, past = [], ahead = [], timer;
 let fill = null, plain = '#e2553d', lastPlain = '#e2553d', arrow = null, icon = 'person', layerList = [], pinNew = { color: '#2f7f9e', letter: 'א' }, shapeNew = { shape: 'rect', stand: false, stem: true, w: 0, d: 0, fill: '#f2b26b', line: '#1f2a33', lw: 1.5 }, surface = false;
-const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#5f8f86' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' }, car: { what: 'car', gap: 14, h: 1.6, color: '#e9ebec' } };
+const PLANT = { tree: { what: 'tree', gap: 8, h: 7, color: '#8fa58a' }, man: { what: 'man', gap: 5, h: 1.75, color: '#737b82' }, car: { what: 'car', gap: 14, h: 1.6, color: '#e9ebec' } };
 let txt = { text: 'שם הרחוב', size: 2.2, color: '#3a3f44', bg: '#ffffff', plate: false, stand: false, stem: true }, sca = PLANT.tree;
 const scheme = () => S.schemes[S.cur], item = id => scheme().items.find(i => i.id === id), clone = v => JSON.parse(JSON.stringify(v));
 // Several elements can be selected: `sel` is the one picked last, and `also` the others. They hold only as long as `sel` is the same.
@@ -550,11 +550,11 @@ function panel() {
       ...[['קווים', 'edge', 'lines'], ['נפחים', 'base', 'solids'], ['רקע', 'ground', 'ground']].map(([tip, k, id]) => {
         const b = el('button', { className: 'swatch', 'data-tip': tip, 'aria-label': tip, id, 'aria-expanded': String(open === k), innerHTML: SWATCH[k], onclick: () => { open = open === k ? null : k; panel(); $('#' + b.id).focus(); } }); b.style.setProperty('--c', st[k]); return b;
       }))), ...(open === 'edge' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'קווים' }, el('div', { className: 'paint' }, swatch('edge', 'צבע הקו', st.edge, v => { st.edge = v; $('#lines').style.setProperty('--c', v); after('base'); })),
-      s('עובי קווים', 'edgeW', 0, 3, .1), el('p', { className: 'dim', textContent: 'קו מתאר חיצוני קובעים לכל קבוצה בנפרד: בוחרים אותה, תחת "עריכה".' }), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
+      s('עובי קווים', 'edgeW', 0, 3, .1), check('בגוון הנפח הצבוע', st.edgeTone, v => change(() => { st.edgeTone = v; }, 'base')), el('p', { className: 'dim', textContent: 'קו מתאר חיצוני קובעים לכל קבוצה בנפרד: בוחרים אותה, תחת "עריכה".' }), s('סקיצתי', 'sketch', 0, 1, .02))] : []),
     ...(open === 'base' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'נפחים' }, el('div', { className: 'paint' }, swatch('base', 'צבע הנפחים', st.base, v => { st.base = v; $('#solids').style.setProperty('--c', v); after('base'); })),
       check('צבעים מקוריים מהמודל', st.materials, v => change(() => { st.materials = v; }, 'base')))] : []),
     ...(open === 'ground' ? [el('div', { className: 'lines', role: 'group', 'aria-label': 'רקע' }, el('div', { className: 'paint' }, swatch('ground', 'צבע הרקע', st.ground, v => { st.ground = v; $('#ground').style.setProperty('--c', v); after('base'); })),
-      check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => change(() => { st.legend = v; }, 'marks')))] : []),
+      check('משטח קרקע', st.groundOn, v => change(() => { st.groundOn = v; }, 'base')), s('דהייה בשוליים', 'vignette', 0, 1, .02, 'view'), check('מקרא', st.legend, v => { change(() => { st.legend = v; }, 'marks'); panel(); }), ...(st.legend ? [check('שם המבט במקרא', st.legendTitle, v => change(() => { st.legendTitle = v; }, 'marks'))] : []))] : []),
   ));
   const now = part + '|' + (part === 'edit' ? [tool, ...list.map(q => q.id), ...units.map(u => u.k)].join() : ''), top = now === panelFor ? $('#panel').scrollTop : 0; panelFor = now;
   $('#panel').replaceChildren(partBar(), ...(bulb ? [bulbPanel()] : []), ...{ edit: ['item', 'paint'], layers: ['views'], style: ['style'] }[part].filter(k => have[k]).map(k => partView(k, have[k]))); $('#panel').scrollTop = top;
@@ -1013,17 +1013,20 @@ function overlay() {
 const typed = i => (i.noFill || (i.own && i.own.color) ? null : i.type); // a colour of its own is not in the legend
 function legendRows(film) { // `film`: what shows at that moment
   const sc = scheme(), used = new Set(film ? [...film.items.map(typed), ...film.used] : [...sc.items.filter(i => !isHidden(i, sc.hide)).map(typed), ...(R.used || [])]);
-  return S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t, line: true }))] : [];
+  const out = S.style.legend ? [...S.fillTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t })), ...S.arrowTypes.filter(t => used.has(t.id) && !t.hide).map(t => ({ t, line: true }))] : []; if (S.style.legendTitle) out.title = film ? film.name : sc.name; return out;
 }
 function drawLegend(c, W, H, rows) {
-  const k = H / 700, x = W - 22 * k; let y = H - (rows.length * 25 + 8) * k; c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.font = `${15 * k}px "Segoe UI",Arial,sans-serif`;
-  // A pale card keeps the names readable over a busy city.
-  if (rows.length) { const w = Math.max(...rows.map(r => c.measureText(r.t.name).width)) + 62 * k; c.fillStyle = '#ffffffe0'; c.fillRect(x - w + 11 * k, y - 19 * k, w, (rows.length * 25 + 13) * k); }
+  if (!rows.length) return; const k = H / 700, x = W - 26 * k, up = 23, head = rows.title ? 28 : 0, tall = rows.length * up + head + 14, font = (n, b) => `${b ? '600 ' : ''}${n * k}px "Segoe UI",Arial,sans-serif`;
+  c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.font = font(15, true); const room = W * .4; let title = rows.title || ''; if (c.measureText(title).width > room) { while (title && c.measureText(title + '…').width > room) title = title.slice(0, -1); title += '…'; }
+  const wide = c.measureText(title).width; c.font = font(14); const w = Math.max(wide, ...rows.map(r => c.measureText(r.t.name).width + (r.line ? 38 : 24) * k)) + 28 * k; let y = H - (tall + 14) * k;
+  // An almost solid card: the names are read over a busy city too.
+  c.fillStyle = '#fffffff4'; c.strokeStyle = '#00000018'; c.lineWidth = k; c.beginPath(); c.rect(x - w + 14 * k, y, w, tall * k); c.fill(); c.stroke(); y += 7 * k + up * k / 2;
+  if (title) { c.fillStyle = '#1b2126'; c.font = font(15, true); c.fillText(title, x, y + k); y += head * k; c.font = font(14); }
   for (const { t, line } of rows) {
     c.fillStyle = c.strokeStyle = t.color;
-    if (!line) c.fillRect(x - 30 * k, y - 7 * k, 30 * k, 14 * k);
-    else { const w = Math.max(2, Math.min(6, t.width * 2)) * k; c.lineWidth = w; c.lineCap = t.dash === 'dotted' ? 'round' : 'butt'; c.setLineDash(t.dash === 'dashed' ? [w * 2, w * 1.2] : t.dash === 'dotted' ? [.01, w * 1.8] : []); c.beginPath(); c.moveTo(x - 30 * k, y); c.lineTo(x, y); c.stroke(); c.setLineDash([]); }
-    c.fillStyle = '#23292e'; c.fillText(t.name, x - 40 * k, y); y += 25 * k;
+    if (!line) { c.fillRect(x - 14 * k, y - 7 * k, 14 * k, 14 * k); c.strokeStyle = '#00000030'; c.lineWidth = k; c.strokeRect(x - 13.5 * k, y - 6.5 * k, 13 * k, 13 * k); }
+    else { const s = Math.max(2, Math.min(6, t.width * 2)) * k; c.lineWidth = s; c.lineCap = t.dash === 'dotted' ? 'round' : 'butt'; c.setLineDash(t.dash === 'dashed' ? [s * 2, s * 1.2] : t.dash === 'dotted' ? [.01, s * 1.8] : []); c.beginPath(); c.moveTo(x - 28 * k, y); c.lineTo(x, y); c.stroke(); c.setLineDash([]); }
+    c.fillStyle = '#23292e'; c.fillText(t.name, x - (line ? 38 : 24) * k, y + k); y += up * k;
   }
 }
 function legend(rows = legendRows()) { if (!S || !R.W) return; const c = $('#legend'), d = Math.min(devicePixelRatio || 1, 2); c.width = R.W * d; c.height = R.H * d; drawLegend(c.getContext('2d'), c.width, c.height, rows); }
@@ -1130,6 +1133,7 @@ function start() {
   $('#bulb').onclick = () => { if (S) setBulb(!bulb); };
   $('#undo').onclick = () => undo(); $('#redo').onclick = () => undo(true); $('#view').onclick = () => call('refresh_view'); $('#whole').onclick = whole; $('#persp').onclick = () => go(flip(R.camData, inches(R.toWorld(R.focus))));
   $('#refresh').onclick = () => { busy('קורא את המודל…'); setTimeout(() => call('refresh'), 60); };
+  $('#tabs').addEventListener('wheel', e => { const t = $('#tabs'); if (e.deltaY && t.scrollWidth > t.clientWidth) { e.preventDefault(); t.scrollLeft -= e.deltaY; } }, { passive: false }); // the first view is on the right
   $('#view-new').onclick = newView; $('#view-copy').onclick = copyView;
   const out = on => { $('#out').hidden = !on; $('#out-open').setAttribute('aria-expanded', on); }; $('#out-open').onclick = () => out($('#out').hidden); addEventListener('pointerdown', e => { if (!$('#outbox').contains(e.target)) out(false); }, true); $('#outbox').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#out').hidden) { e.stopPropagation(); out(false); $('#out-open').focus(); } });
   $('#one').onclick = () => { out(false); exportPng(false); }; $('#many').onclick = () => { out(false); exportPng(true); }; $('#film-export').onclick = () => exportFilm();

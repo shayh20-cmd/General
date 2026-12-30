@@ -4,7 +4,7 @@ export const uid = () => Math.random().toString(36).slice(2, 9);
 export const STYLES = {
   model: { name: 'מאקט', edge: '#8d8782', edgeW: .7, sketch: 0, base: '#f6f3ef', ground: '#eeebe6', shadow: .6, ao: .44, face: .7, reach: 9, blur: .2, warm: .35, fade: .2, halo: true, pin: 'solid', vignette: 0, el: 42 },
   soft: { name: 'רך ונופי', edge: '#8b8f92', edgeW: .9, sketch: 0, base: '#ffffff', ground: '#fbfaf7', shadow: .4, ao: .5, face: .5, reach: 9, blur: .6, warm: .3, vignette: .5, fade: .6, halo: false, pin: 'solid' },
-  line: { name: 'קווי', edge: '#141414', edgeW: 1.7, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: .5, fade: 0, halo: true, pin: 'line' },
+  line: { name: 'קווי', edge: '#141414', edgeW: 1.3, sketch: 0, base: '#ffffff', ground: '#ffffff', shadow: .3, ao: 0, face: 0, reach: 9, blur: 0, warm: 0, vignette: .5, fade: 0, halo: true, pin: 'line' },
   vivid: { name: 'צבע רווי', edge: '#4a4d52', edgeW: 1, sketch: 0, base: '#f6f7f8', ground: '#ffffff', shadow: .34, ao: .42, face: .45, reach: 9, blur: .25, warm: 0, vignette: .5, fade: .25, halo: true, pin: 'solid' },
 };
 // What something is painted with: a type from the list, or a plain colour written as '#rrggbb', which has no name and no legend row.
@@ -12,7 +12,7 @@ export const STYLES = {
 export const SOURCE = '@src', BARE = '@none', isWord = t => t === SOURCE || t === BARE;
 export const isPlain = t => typeof t === 'string' && t[0] === '#';
 export const paintOf = (t, types) => isPlain(t) ? { id: t, color: t, grad: false } : isTexture(t) ? { id: t, color: readTexture(t).bg, grad: false, tex: readTexture(t) } : types[t];
-const ROAD = { id: 'road', name: 'כביש', color: '#6b6967', grad: false, hide: true };
+const ROAD = { id: 'road', name: 'כביש', color: '#c4bfb7', grad: false, hide: true };
 export const defaults = () => ({
   v: 2,
   arrowTypes: [
@@ -29,7 +29,7 @@ export const defaults = () => ({
     { id: 'grn', name: 'שטח ירוק', color: '#7fb069', grad: true },
     ROAD,
   ],
-  style: { az: null, materials: false, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
+  style: { az: null, materials: false, edgeTone: true, legendTitle: true, preset: 'model', ...STYLES.model, groundOn: true, legend: true },
   schemes: [{ id: uid(), name: 'מצב קיים', paint: {}, items: [] }],
   icons: [], // pictures the user added: { id, name, src, tint }
   cur: 0,

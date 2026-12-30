@@ -58,8 +58,8 @@ function city(changed) {
 // ---------- ready-made schemes, so there is something to judge at once
 function startState() {
   const d = defaults(), g = (x, y, z = .06) => [...rot(x, y), z]; let n = 0; const id = () => 'd' + n++;
-  const row = (a, b, o) => ({ id: id(), kind: 'scatter', what: 'tree', gap: 9, h: 8, color: '#5f8f86', pts: b ? [g(...a), g(...b)] : [g(...a)], ...o }), man = { what: 'man', gap: 5, h: 1.9, color: '#4d555c' };
-  const text = (t, x) => ({ id: id(), kind: 'text', text: t, size: 2.6, color: '#ffffff', pts: [g(x, 10), g(x, 70)] });
+  const row = (a, b, o) => ({ id: id(), kind: 'scatter', what: 'tree', gap: 9, h: 8, color: '#8fa58a', pts: b ? [g(...a), g(...b)] : [g(...a)], ...o }), man = { what: 'man', gap: 5, h: 1.9, color: '#4d555c' };
+  const text = (t, x) => ({ id: id(), kind: 'text', text: t, size: 2.6, color: '#4a4642', pts: [g(x, 10), g(x, 70)] });
   const context = () => [text('רחוב הרצל', 95), text('שדרות בן גוריון', -97), row([107, -110], [107, 170]), row([-86, -120], [-86, 170]), row([-70, -30], [-10, -30]), row([-72, -8], [-8, -8], { gap: 12 }), row([-68, 14], [-12, 14]), row([84.5, -100], [84.5, 150], man), row([-10, -42], [84, -42], man)];
   const arrow = (type, ...p) => ({ id: id(), kind: 'arrow', type, pts: p }), pin = (icon, color, p) => ({ id: id(), kind: 'pin', icon, color, pts: [p] });
   const road = { roads: { t: 'road' } }, S = (name, paint, items) => ({ id: id(), name, paint: { ...road, ...paint }, items: [...context(), ...items] });
@@ -77,6 +77,8 @@ function load() {
   let q; try { q = JSON.parse(localStorage.getItem(KEY)); } catch (e) { q = null; }
   if (!q || !q.state) return startState();
   const st = q.state.style, now = STYLES[st.preset] || {}; for (const k in now) if (st[k] === (q.preset || {})[k]) st[k] = now[k];
+  // So do the colours of the example itself, where they are still the first ones.
+  const road = (q.state.fillTypes || []).find(t => t.id === 'road'); if (road && road.color === '#6b6967') { road.color = '#c4bfb7'; for (const s of q.state.schemes) for (const i of s.items) if (/^d\d+$/.test(i.id)) { if (i.kind === 'text' && i.color === '#ffffff') i.color = '#4a4642'; if (i.what === 'tree' && i.color === '#5f8f86') i.color = '#8fa58a'; } }
   return q.state;
 }
 
