@@ -53,7 +53,7 @@ function city(changed, alts) {
     for (let q = 0; q < 2; q++) { const cx = x0 + dep + 5 + r() * Math.max(1, x1 - x0 - 2 * dep - 20), cy = y0 + dep + 4 + r() * Math.max(1, y1 - y0 - 2 * dep - 16); solid('b' + k++, [[cx, cx + 8, cy, cy + 8, 4 + r() * 4]]); }
   }
   if (alts) for (const [key, at, list] of [['altb', 430, [[8, 80, -38, 24, 1], [10, 24, -36, 20, 24, 1], [28, 78, -36, -20, 18, 1], [28, 78, 4, 20, 18, 1]]], ['altc', 560, [[8, 80, -38, 24, 1], [14, 34, -30, -10, 72, 1], [42, 62, -8, 12, 57, 1], [36, 78, -36, -22, 9, 1]]]]) list.forEach((b, i) => solid(`${key}/${i}`, [[b[0] + at, b[1] + at, ...b.slice(2)]], i > 0, { c: 0xe6dccb }));
-  return { v: 1, title: 'עיר לדוגמה', names: { altb: 'תצורה עם חצר', altc: 'שני מגדלים', proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', 'proj/glass': 'ביתן זכוכית', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
+  return { v: 1, title: 'עיר לדוגמה', alts: alts ? [{ k: 'alts', n: 'חלופות', o: [{ k: 'proj', n: 'הפרויקט', v: true }, { k: 'altb', n: 'חצר פתוחה', v: true }, { k: 'altc', n: 'שני מגדלים', v: true }] }] : [], names: { altb: 'חצר פתוחה', altc: 'שני מגדלים', proj: 'הפרויקט', 'proj/plinth': 'מסד', 'proj/tower': 'המגדל', 'proj/mid': 'בניין אמצעי', 'proj/side': 'בניין צד', 'proj/public': 'מבנה ציבור', 'proj/yard': 'חצר', 'proj/glass': 'ביתן זכוכית', park: 'פארק', roads: 'כבישים' }, layers: LAYERS.map(q => q[1]), origin: [0, 0, 0], defs, inst };
 }
 
 // ---------- ready-made schemes, so there is something to judge at once
@@ -123,6 +123,6 @@ addEventListener('DOMContentLoaded', () => {
     const t = JSON.stringify({ style: AXO.debug.S.style, arrowTypes: AXO.debug.S.arrowTypes, fillTypes: AXO.debug.S.fillTypes });
     try { await navigator.clipboard.writeText(t); $('#note').textContent = 'הסגנון הועתק. אפשר להדביק אותו בצ\'אט'; } catch (e) { $('#styletext').value = t; $('#styledlg').showModal(); $('#styletext').select(); }
   }, $('#tip'));
-  button('alts', 'דוגמת חלופות', () => { send('scene', { ...city(changed, true), cam: camera() }); AXO.debug.whole(); AXO.debug.note('מימין לעיר עומדות עוד שתי תצורות של הפרויקט. פותחים את הכלי "חלופות" ולוחצים על שלושתן'); }, $('#tip'));
+  button('alts', 'דוגמת חלופות', () => { send('scene', { ...city(changed, true), cam: camera() }); AXO.debug.whole(); AXO.debug.note('מימין לעיר עומדות עוד שתי תצורות של הפרויקט, כאילו כל השלוש בקבוצה "חלופות" ב־Outliner. הכלי "חלופות" פתוח בצד'); AXO.debug.setTool('alt'); }, $('#tip'));
   button('restart', 'איפוס הדוגמה', () => { try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ } changed = false; send('scene', { ...city(false), cam: camera(), state: JSON.stringify(startState()) }); }, $('#tip'));
 });

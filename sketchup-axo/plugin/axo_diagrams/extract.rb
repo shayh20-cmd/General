@@ -15,13 +15,14 @@ module AxoDiagrams
       @layers = []
       @layer_index = {}
       @names = {}
+      @alts = []
     end
 
     def scene
       walk(@model.entities, Geom::Transformation.new, '', nil, 'root', [], nil)
       b = @model.bounds
       { v: 1, title: clean(@model.title), origin: b.empty? ? [0, 0, 0] : xyz(b.center),
-        cam: camera, defs: @defs, inst: @inst, layers: @layers, names: @names }
+        cam: camera, defs: @defs, inst: @inst, layers: @layers, names: @names, alts: @alts }
     end
 
     def camera
@@ -92,7 +93,11 @@ module AxoDiagrams
 
     # `material`: of the group around it, for faces that have none of their own.
     # `pivot`: where the thing around it stands, when it always turns to the viewer; the page goes on turning it.
-    def walk(entities, tr, path, material, cache_key, layers, pivot)
+    # A group whose name starts like this holds alternatives: each group in it is one, also when it is hidden.
+    HOLDER = /\A\s*(חלופות|אלטרנטיבות|alternatives)/i
+
+    # `set`: the alternatives of the group whose content this is; false inside an alternative, where no more are looked for.
+    def walk(entities, tr, path, material, cache_key, layers, pivot, set = nil)
       index = @cache[cache_key] ||= pack(entities)
       unless index == :empty
         one = { d: index, t: tr.to_a.map(&:to_f), k: path, c: color_of(material), a: alpha_of(material), l: layers }
@@ -101,7 +106,8 @@ module AxoDiagrams
       end
       entities.each do |e|
         next unless e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)
-        next unless shown?(e)
+        seen = shown?(e)
+        next unless seen || set
 
         d = e.definition
         turns = d.behavior.always_face_camera?
@@ -110,8 +116,11 @@ module AxoDiagrams
         key = path.empty? ? e.persistent_id.to_s : "#{path}/#{e.persistent_id}"
         name = name_of(e)
         @names[key] = name unless name.empty?
+        set[:o] << { k: key, n: name, v: seen } if set
+        inner = set ? false : set
+        @alts << (inner = { k: key, n: name.strip, o: [] }) if set.nil? && name =~ HOLDER
         walk(d.entities, tr * local, key, e.material || material, d.entityID, own.negative? ? layers : layers | [own],
-             pivot || (turns ? xyz((tr * local).origin) : nil))
+             pivot || (turns ? xyz((tr * local).origin) : nil), inner)
       end
     end
 

@@ -18,8 +18,8 @@ export function createVideo(app) {
   const dur = i => (S().schemes[i].vid || {}).dur || 4, total = () => S().schemes.reduce((t, _, i) => t + dur(i), 0), start = i => S().schemes.slice(0, i).reduce((t, _, j) => t + dur(j), 0);
   // The step a moment belongs to, and how far into it.
   const where = t => { const n = S().schemes.length; let i = 0; while (i < n - 1 && t >= start(i + 1) - 1e-6) i++; return [i, Math.min(1, (t - start(i)) / dur(i))]; };
-  const shared = () => [S().style, S().fillTypes, S().arrowTypes, S().cut, S().alts, S().icons.length, { ...opts(), style: 0, line: 0 }];
-  const signature = () => JSON.stringify([S().schemes.map(s => [s.id, s.name, s.paint, s.items, s.hide, s.alt, ((s.vid || {}).explode || []).map(q => q.key), (s.vid || {}).rise, (s.vid || {}).alone, app.angle(s)]), ...shared()]);
+  const shared = () => [S().style, S().fillTypes, S().arrowTypes, S().cut, S().alts, S().cuts, S().icons.length, { ...opts(), style: 0, line: 0 }];
+  const signature = () => JSON.stringify([S().schemes.map(s => [s.id, s.name, s.paint, s.items, s.hide, s.alt, s.cuts, ((s.vid || {}).explode || []).map(q => q.key), (s.vid || {}).rise, (s.vid || {}).alone, app.angle(s)]), ...shared()]);
   let recording = 0, rows = null; // samples for each picture while a file is made; what the legend shows
   const vid = i => S().schemes[i].vid || (S().schemes[i].vid = {});
   function drop() { if (still && R()) R().mount(still); clips.forEach(c => free(R(), c)); clips = []; shown = -1; before.clear(); if (R()) { R().hour = null; R().crop(null); } }

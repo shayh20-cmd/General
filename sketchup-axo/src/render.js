@@ -173,12 +173,12 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   // Another light on the same model: nothing to build.
   relight(state) { this.style = state.style; this.reset(); }
 
-  look(part, face, paint) {
+  look(part, face, paint, pid) { // `pid`: another name for the face
     const P = this.m.parts[part]; let r = {};
     const add = k => { const v = paint[k]; if (v) r = { ...r, ...v }; };
     if (P.alias) P.alias.forEach(add);
     else P.key.split('/').reduce((a, s) => { const k = a ? a + '/' + s : s; add(k); return k; }, '');
-    if (face !== null) { const f = this.m.faces[face]; if (f.cap) r = { m: r.m === 'h' ? 'h' : '' }; add(faceKey(P, f)); if (f.cap && r.m === 'x') r.m = ''; } // the face of a cut is solid, and has the colour of the cut until it is given its own
+    if (face !== null) { const f = this.m.faces[face]; if (f.cap) r = { m: r.m === 'h' ? 'h' : '' }; add(faceKey(P, pid ? { ...f, pid } : f)); if (f.cap && r.m === 'x') r.m = ''; } // the face of a cut is solid, and has the colour of the cut until it is given its own
     return r;
   }
   // How a face shows: hidden, solid, or see-through and how much. Without a word from the user it is as in SketchUp. (An empty text says solid, 'n' as it was.)
@@ -191,13 +191,13 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   // What each face looks like in a view. `used` collects the types that show, for the legend.
   faceInfo(state, sc, used = this.used) {
     const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide, sc.alt), base = C(st.base);
-    const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], shade = Object.fromEntries((state.cuts || []).map(c => [c.id, C(c.color || CUT_COLOR)])), found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
-    const filled = new Map((state.cuts || []).filter(c => c.fill && (sc.cuts || {})[c.id]).map(c => [c.id, c])), caps = new Map(), capTop = f => { // the colour of a group inside a cut, where the cut has no single one
+    const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], open = cutsIn(state, sc), floors = new Set(open.filter(c => c.floors).map(c => c.id)), shade = Object.fromEntries(open.map(c => [c.id, C(c.color || CUT_COLOR)])), found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
+    const filled = new Map(open.filter(c => c.fill).map(c => [c.id, c])), caps = new Map(), capTop = f => { // the colour of a group inside a cut, where the cut has no single one
       const c = filled.get(f.cap); if (!c) return shade[f.cap] || C(CUT_COLOR); const k = f.part + ' ' + f.cap; if (caps.has(k)) return caps.get(k); let v = null;
       if (c.fill === 'free') { const o = ownColor(c, m.parts[f.part]); if (o) v = C(o); } else { const t = this.look(f.part, null, sc.paint).t, q = t ? paintFor(t) : null, n = t === BARE ? -1 : materials(this.m0)[f.part]; if (q) v = q.c; else if (n >= 0) v = new T.Color(n); }
       caps.set(k, v = v || shade[f.cap]); return v; };
     return m.faces.map((f, i) => {
-      const L = own[f.part] || f.cap ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
+      const L = own[f.part] || f.cap ? this.look(f.part, i, sc.paint, f.cap && !floors.has(f.cap) ? 'cut-' + f.cap : 0) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
       const [mode, a] = off(m.parts[f.part], f.layer) ? ['h', 1] : this.showing(L, f); if (mode !== 'h' && L.t && (!f.cap || (sc.cuts || {})[f.cap])) used.add(L.t);
       const land = f.land && state.land && state.land[f.land]; if (land && land.fill === 'steps' && !(sc.noLand || {})[f.land]) return { mode, a, top: f.band < 0 ? C(land.side) : C(land.from).lerp(C(land.to), shareOf(m.topo.get(f.land), f.band)) };
       return { mode, a, top: t ? T0.c : L.t !== BARE && f.cap ? capTop(f) : L.t !== BARE && (st.materials || L.t === SOURCE) && f.color >= 0 ? new T.Color(f.color) : base, grad: t && t.grad, tex: t && t.tex };

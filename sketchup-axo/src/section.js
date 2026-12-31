@@ -1,11 +1,13 @@
 // Section cuts. A cut is a plane that takes away what is on one side of it; what it goes through is closed with a face of its own colour, which can be painted.
-// state.cuts: { id, name, kind: 'v' | 'h', a: angle of the side that goes, flip, pt: a point on the plane (metres, up is third), color, only: groups or null, floors, fill: nothing for one colour, 'group' for that of each group, 'free' for those in `groups`: { group: colour } }. scheme.cuts: { id: true }.
+// state.cuts: { id, name, kind: 'v' | 'h', a: angle of the side that goes, flip, pt: a point on the plane (metres, up is third), color, only: groups or null }: one place for all the views.
+// scheme.cuts: { id: true or how it is painted in this view: { color, fill, groups, floors } }. fill: nothing for one colour, 'group' for that of each group, 'free' for those in `groups`: { group: colour }.
 import { ShapeUtils, Vector2 } from 'three';
 import { divide, slabs } from './pieces.js';
 import { landParts } from './topo.js';
+import { around } from './alts.js';
 
 export const CUT_COLOR = '#3d464e', MOST = 4;
-export const cutsIn = (state, sc) => (sc.cuts && state.cuts ? state.cuts.filter(c => sc.cuts[c.id]).slice(0, MOST) : []);
+export const cutsIn = (state, sc) => (sc.cuts && state.cuts ? state.cuts.filter(c => sc.cuts[c.id]).slice(0, MOST).map(c => ({ ...c, color: CUT_COLOR, ...(sc.cuts[c.id] === true ? {} : sc.cuts[c.id]) })) : []);
 // Towards the side that is taken away.
 export const normalOf = c => { const s = c.flip ? -1 : 1, a = (c.a || 0) * Math.PI / 180; return c.kind === 'h' ? [0, s, 0] : [Math.cos(a) * s, 0, Math.sin(a) * s]; };
 const touches = (P, keys) => !keys || keys.some(k => (P.alias ? P.alias.includes(k) || P.key === k : P.key === k || P.key.startsWith(k + '/')));
@@ -18,7 +20,7 @@ export function materials(m) {
   for (let t = 0; t < m.tris; t++) { const f = m.faces[m.triFace[t]]; if (!f || f.cap) continue; const o = t * 9, u = [p[o + 3] - p[o], p[o + 4] - p[o + 1], p[o + 5] - p[o + 2]], v = [p[o + 6] - p[o], p[o + 7] - p[o + 1], p[o + 8] - p[o + 2]], q = by[f.part]; q.set(f.color, (q.get(f.color) || 0) + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])); }
   l = by.map(q => { let c = -1, a = 0; for (const [k, s] of q) if (k >= 0 && s > a) { a = s; c = k; } return c; }); covers.set(m.triFace, l); return l;
 }
-export function planeOf(m, c, toLocal) { const n = normalOf(c), p = toLocal(c.pt); return { id: c.id, n, d: n[0] * p.x + n[1] * p.y + n[2] * p.z, flat: c.kind === 'h', floors: !!c.floors && c.kind !== 'h', on: Uint8Array.from(m.parts, P => +touches(P, c.only)), all: !c.only }; }
+export function planeOf(m, c, toLocal) { const n = normalOf(c), p = toLocal(c.pt); return { id: c.id, n, d: n[0] * p.x + n[1] * p.y + n[2] * p.z, flat: c.kind === 'h', floors: !!c.floors && c.kind !== 'h', inner: !!c.floors, on: Uint8Array.from(m.parts, P => +touches(P, c.only)), all: !c.only }; }
 export const cutKey = cuts => cuts.map(c => [c.id, c.kind, c.a, c.flip ? 1 : 0, c.pt, c.only || 0, c.floors ? 1 : 0].join()).join('|');
 export const far = (q, x, y, z) => q.n[0] * x + q.n[1] * y + q.n[2] * z - q.d;
 // Is a point of the model taken away? `part`: whose it is; without one, only cuts through everything count.
@@ -62,7 +64,7 @@ function areas(segs, up, sole) {
 const axes = q => (q.flat ? [p => p[0], p => p[2], (u, v, d) => [u, d, v]] : [p => p[2] * q.n[0] - p[0] * q.n[2], p => p[1], (u, v, d) => [q.n[0] * d - q.n[2] * u, v, q.n[2] * d + q.n[0] * u]]);
 // Heights at which the storeys of a part end: those of the whole group it is in, so that they run on through all of it.
 function storeys(m, part) {
-  const t = m.storeys || (m.storeys = new Map()), P = m.parts[part], k = P.alias ? P.key : P.key.split('/')[0]; if (t.has(k)) return t.get(k);
+  const t = m.storeys || (m.storeys = new Map()), P = m.parts[part], k = around(m, P)[0]; if (t.has(k)) return t.get(k);
   const l = P.alias ? [part] : m.parts.flatMap((q, i) => (!q.alias && (q.key === k || q.key.startsWith(k + '/')) && q.y1 >= q.y0 ? [i] : [])), a = Math.min(...l.map(i => m.parts[i].y0)), b = Math.max(...l.map(i => m.parts[i].y1)), y = b - a > 4 && isFinite(b - a) ? divide(m, l, a, b).y : []; t.set(k, y); return y;
 }
 // The triangles of the model, by part, with how far each goes along the direction of a cut; asked for again and again while the cut moves.
@@ -92,7 +94,7 @@ export function closing(m, q, by, d = q.d) {
     for (const a of g.list) {
       const pts = [...a.out, ...a.holes.flat()]; let I = []; try { I = ShapeUtils.triangulateShape(a.out.map(c => new Vector2(...c)), a.holes.map(h => h.map(c => new Vector2(...c)))); } catch (x) { /* what cannot be filled stays open */ }
       for (const t of I) { const f = t.map(k => pts[k]); if (!ys.length) of(0).tris.push(f.map(on)); else for (const [r, n] of slabs(f, c => c[1], ys)) for (let k = 2; k < r.length; k++) of(n).tris.push([r[0], r[k - 1], r[k]].map(on)); }
-      for (const [n, y] of ys.entries()) { const x = []; for (const l of [a.out, ...a.holes]) for (let k = 0; k < l.length; k++) { const s = l[k], e = l[(k + 1) % l.length]; if ((s[1] > y) !== (e[1] > y)) x.push(s[0] + (e[0] - s[0]) * (y - s[1]) / (e[1] - s[1])); } x.sort((s, e) => s - e); for (let k = 1; k < x.length; k += 2) if (x[k] - x[k - 1] > .02) of(n).lines.push([on([x[k - 1], y]), on([x[k], y])]); }
+      if (q.inner) for (const [n, y] of ys.entries()) { const x = []; for (const l of [a.out, ...a.holes]) for (let k = 0; k < l.length; k++) { const s = l[k], e = l[(k + 1) % l.length]; if ((s[1] > y) !== (e[1] > y)) x.push(s[0] + (e[0] - s[0]) * (y - s[1]) / (e[1] - s[1])); } x.sort((s, e) => s - e); for (let k = 1; k < x.length; k += 2) if (x[k] - x[k - 1] > .02) of(n).lines.push([on([x[k - 1], y]), on([x[k], y])]); }
     }
     for (const l of g.lines) if (!ys.length) of(0).lines.push(l.map(on)); else for (const [r, n] of slabs(l, c => c[1], ys)) of(n).lines.push(r.map(on));
     for (const r of by.values()) { for (const t of r.tris) { const [x, y, z] = t, a = y.map((v, k) => v - x[k]), b = z.map((v, k) => v - x[k]); if ((a[1] * b[2] - a[2] * b[1]) * q.n[0] + (a[2] * b[0] - a[0] * b[2]) * q.n[1] + (a[0] * b[1] - a[1] * b[0]) * q.n[2] < 0) t.reverse(); } if (r.tris.length) all.push(r); }

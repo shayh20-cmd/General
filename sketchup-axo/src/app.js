@@ -15,7 +15,7 @@ import { createVideo } from './video.js';
 import { sortCard, sorting } from './sort.js';
 import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
 import { hiddenItems, hiddenThings, unhide } from './bulb.js';
-import { placed, altKey, shownOpt, moveOf, holds } from './alts.js';
+import { placed, altKey, shownOpt, moveOf, holds, live, synced, around as groupsOf } from './alts.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 import { CUT_COLOR, MOST, cutAway, isCap, normalOf } from './section.js';
 
@@ -43,18 +43,19 @@ window.AXO = {
 };
 function setScene(d) {
   if (film && film.on) setMode(false);
-  const first = !S; altMode = ''; altLeft = []; altPins = altNew = altSeen = null;
+  const first = !S; altMode = ''; altLeft = []; altPins = altSeen = null;
   try { model = raw = loadModel(d); molded = '[]'; model.title = d.title || ''; } catch (e) { return AXO.error(e.message); }
   try { takeScene(d, first); } catch (e) { console.error(e); AXO.error(e.message); }
 }
 function takeScene(d, first) {
   const fresh = first || 'state' in d, seen = R.camData; R.setModel(model); R.setCamera(d.cam); page = { w: d.cam.w, h: d.cam.h }; if (fresh) aimed = null;
   if ('state' in d || first) { S = restore(d.state, d.office); past = []; ahead = []; fill = S.fillTypes[0].id; arrow = S.arrowTypes[0].id; for (const q of [S.style, ...S.styles.map(a => a.style), ...S.schemes.map(v => v.st).filter(Boolean)]) if (q.az === null) q.az = R.sunBearing(); worn = {}; if (S.icons.length) loadIcons(S.icons).then(() => { after('marks'); panel(); }); }
-  mold(); layerList = modelLayers(raw); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
+  const had = S.alts ? altSets().flatMap(live) : []; mold(); layerList = modelLayers(raw); if (fresh) free = d.cam; else look(seen); // a new model does not turn the picture
   $('#file').textContent = d.title || 'קובץ ללא שם'; $('#file').title = d.title || ''; draft = sel = null; units = []; ctx = ''; marked = new Set(); inSight.key = ''; busy(''); aim(); fit(); all();
-  const lost = orphans(), missing = (S.alts || []).flatMap(a => a.opts).filter(o => !altThere(o));
+  const lost = orphans(), sets = altSets(), was = new Set(had.map(o => o.id)), there = sets.flatMap(live), gone = had.filter(o => !there.some(q => q.id === o.id)), found = there.filter(o => !was.has(o.id)); if (gone.length || found.length) keep();
   if (!model.tris) note(model.parts.some(P => P.edges.length) ? 'במודל יש רק קווים, בלי משטחים. אפשר לסמן עליו, אבל אין מה לצבוע' : 'המודל ריק, או שהכול בו מוסתר', true);
-  else if (missing.length) note(`${missing.map(o => `"${o.name}"`).join(', ')} לא נמצאו במודל. אולי הן מוסתרות בסקצ'אפ: כל החלופות צריכות להיות גלויות בזמן הרענון`, true);
+  else if (gone.length) note(`${gone.map(o => `"${o.name}"`).join(', ')} כבר לא במודל. המבטים שהציגו אותה מציגים את החלופה הראשונה`, true);
+  else if (found.length) note(`נמצאו חלופות: ${found.map(o => o.name).join(', ')}. בוחרים ביניהן בכלי "חלופות"`);
   else if (lost) note(`${lost} צביעות לא נמצאו במודל המעודכן: הנפחים נמחקו או נבנו מחדש`, true);
   else note(`נטענו ${model.tris.toLocaleString()} משולשים`);
 }
@@ -231,7 +232,10 @@ function alive() { if (!S.fillTypes.some(t => t.id === fill)) fill = S.fillTypes
 function change(fn, what = 'all') { snap(); fn(); after(what); }
 // The model as it came, and what the user made of its land. Another smoothness or density makes the surface anew.
 let raw = null, molded = '[]';
+// The alternatives follow the model: whatever state comes in, their list is that of the model now.
+function follow() { if (!S) return; const l = synced(raw, S.alts); if (l === S.alts || (!l.length && !S.alts)) return; if (l.length) S.alts = l; else delete S.alts; }
 function mold() {
+  follow();
   const sets = altMode ? null : S.alts, key = landKey(S.land) + altKey(sets); if (key === molded) return false; molded = key; const seen = R.camData; model = withLand(placed(raw, sets), S.land); model.title = raw.title; R.setModel(model); if (seen) R.setCamera(seen); aimed2 = null; openUnit2 = null;
   units = units.flatMap(u => (u.kind === 'group' ? [group(model, u.k)] : u.kind === 'body' ? [looseBody(R.m, u.part)] : [])); return true;
 }
@@ -262,7 +266,7 @@ const busy = t => { $('#busy').textContent = t; $('#busy').hidden = !t; };
 // The angle on the screen, when it is not the saved one: a new view starts from what is seen, and leaving a view does not lose it in silence.
 const turned = () => (drifted() ? { ang: newAngle(R.camData) } : {}); // inside a change
 function leave(fn) { const s = scheme(), c = drifted() && angle(R.camData); fn(); if (c && s !== scheme() && S.schemes.includes(s)) note(`הזווית שסובבת אליה ב"${s.name}" לא נשמרה.`, false, ['שמירה כזווית חדשה', () => { change(() => { s.ang = newAngle(c); }); note(`הזווית "${angleIn(s).name}" נוספה למבט "${s.name}"`); }]); }
-const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], look: styleIn(S, scheme()).id, ...(scheme().st ? { st: clone(scheme().st) } : {}), ...turned() }); S.cur = S.schemes.length - 1; }); sel = null; tabs(); panel(); };
+const newView = () => { change(() => { S.schemes.push({ id: uid(), name: 'מבט ' + (S.schemes.length + 1), paint: {}, items: [], look: styleIn(S, scheme()).id, ...(scheme().st ? { st: clone(scheme().st) } : {}), ...turned() }); S.cur = S.schemes.length - 1; cutTurn(); }); sel = null; tabs(); panel(); };
 // What the film knows about an element by its id goes along with the copy.
 const renamed = (q, a, b) => { const s = k => (k === a ? b : k.endsWith('/' + a) ? k.slice(0, -a.length) + b : k); return typeof q === 'string' ? s(q) : Array.isArray(q) ? q.map(v => renamed(v, a, b)) : q && typeof q === 'object' ? Object.fromEntries(Object.entries(q).map(([k, v]) => [s(k), renamed(v, a, b)])) : q; };
 // A copy with ids of its own. It is not hidden in the film, and what is built in the view is not built again in the copy.
@@ -277,7 +281,7 @@ function tabs() {
   if (list.length !== t.children.length || list.some((c, i) => t.children[i] !== c)) t.replaceChildren(...list);
   if (t.scrollWidth > t.clientWidth && tabs.at !== scheme().id) t.children[S.cur].scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabs.at = scheme().id;
 }
-const indexOf = id => S.schemes.findIndex(s => s.id === id), show = i => { if (i !== S.cur && S.schemes[i]) leave(() => { S.cur = i; sel = draft = null; point = null; all(); }); };
+const indexOf = id => S.schemes.findIndex(s => s.id === id), show = i => { if (i !== S.cur && S.schemes[i]) leave(() => { S.cur = i; sel = draft = null; point = null; cutTurn(); all(); }); };
 function card(id) {
   const c = el('button', { className: 'card', 'data-view': id, onclick: () => { if (!sorting()) show(indexOf(id)); }, ondblclick: () => renameCard(id), onpointerdown: e => sortCard(e, id, S.schemes.map(s => s.id), k => cards.get(k), placeView), oncontextmenu: e => { e.preventDefault(); cardMenu(id, e.clientX, e.clientY); } }, shotOf(id), el('span')); return c;
 }
@@ -297,7 +301,7 @@ function smallRenderer() {
   const r = new Renderer(el('canvas')), pickOwn = r.setPick; r.sun.shadow.mapSize.set(2048, 2048); r.face = () => false; // the large picture turns the trees and people
   r.setPick = function () { if (this.m !== R.m || !R.pick) return pickOwn.call(this); this.shape = (this.shape || 0) + 1; this.pick = R.pick; this.diag = R.diag; }; return r;
 }
-const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.alt, s.noLand, s.cuts && (S.cuts || []).filter(c => s.cuts[c.id]), angleOf(s), page, styleOf(S, s), S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
+const sigOf = s => JSON.stringify([s.paint, s.items, s.hide, s.alt, s.noLand, s.cuts && [s.cuts, (S.cuts || []).filter(c => s.cuts[c.id])], angleOf(s), page, styleOf(S, s), S.land, S.cut, S.fillTypes, S.arrowTypes, S.icons.map(q => q.id)]);
 function miniature(now) {
   if (!asked || altMode || mini === false || document.hidden || R.n < R.max || going || draft || pressed || now - Math.max(due, busyAt) < pause) return;
   try {
@@ -325,38 +329,29 @@ const TOOL_ICONS = {
   clean: '<path d="M3 5.500h6M3 9.500h3" stroke-dasharray="2 2"/><path d="m14.500 5 6 6-8 8h-4l-3.500-3.500a1.200 1.200 0 0 1 0-1.700zM10 9.500l6 6M12.500 19h8"/>',
   scatter: '<circle cx="8" cy="8.500" r="5"/><path d="M8 9.500v11"/><circle class="s" cx="18" cy="9.500" r="1.800"/><path d="M18 13v4.500M15.800 14h4.400M18 17.500l-1.600 3M18 17.500l1.600 3"/>',
 };
-const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף עוד · גרירה על שטח ריק: מסגרת בחירה · Ctrl וגרירה: עותק · חצים: הזזה · לחיצה כפולה: כניסה לקבוצה או עריכת טקסט'], paint: ['דלי צבע', 'לחיצה צובעת את הקבוצה שמתחת לסמן · לחיצה כפולה נכנסת רמה אחת פנימה וצובעת שם · Shift ולחיצה: דגימת צבע · Esc: רמה החוצה'], area: ['ציור פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], alt: ['חלופות', 'כמה תצורות על אותו אתר, ובכל מבט רואים אחת · לחיצה על תצורה במודל מוסיפה אותה · Esc: סיום'], cut: ['חתך', 'לחיצה על בניין פותחת חתך דרכו · גוררים את החץ כדי להזיז · לחיצה במקום אחר מעבירה את החתך לשם · Esc: סיום'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
+const TOOLS = { select: ['בחירה', 'לחיצה בוחרת גוף או אלמנט, Shift מוסיף עוד · גרירה על שטח ריק: מסגרת בחירה · Ctrl וגרירה: עותק · חצים: הזזה · לחיצה כפולה: כניסה לקבוצה או עריכת טקסט'], paint: ['דלי צבע', 'לחיצה צובעת את הקבוצה שמתחת לסמן · לחיצה כפולה נכנסת רמה אחת פנימה וצובעת שם · Shift ולחיצה: דגימת צבע · Esc: רמה החוצה'], area: ['ציור פוליגון', 'לוחצים על פינות הפוליגון. Enter או לחיצה כפולה לסיום, Esc מבטל וחוזר לבחירה.'], shape: ['צורות', 'בוחרים צורה בפאנל ולוחצים על המשטח: קרקע, גג או קיר.'], arrow: ['חץ', 'הלחיצה הראשונה קובעת את הגובה, והשאר נשארות באותו מישור. Enter או לחיצה כפולה לסיום.'], vert: ['חץ אנכי', 'לחיצה על המודל, ואז לחיצה מעל או מתחת לקביעת האורך והכיוון.'], pin: ['אייקון', 'לחיצה על המודל מציבה אייקון.'], text: ['טקסט', 'כותבים את הטקסט בצד. על המשטח: שתי לחיצות לאורך הכיוון. מול הצופה: לחיצה אחת.'], alt: ['חלופות', 'כמה תצורות על אותו אתר, ובכל מבט רואים אחת · מגדירים אותן בסקצ\'אפ, בקבוצה בשם "חלופות"'], cut: ['חתך', 'לחיצה על בניין פותחת חתך דרכו · גוררים את החץ כדי להזיז · לחיצה במקום אחר מעבירה את החתך לשם · Esc: סיום'], clean: ['ניקוי קווים', 'מסמנים קווים מיותרים של המודל ומוחקים. Delete מוחק, Esc מבטל את הסימון.'], scatter: ['עצים ואנשים', 'לוחצים נקודות לאורך קו ו־Enter מסיים. נקודה אחת ו־Enter מציבים פריט בודד.'] };
 // The letters are places on the keyboard, so they work in a Hebrew layout too. B, R, E and the space bar are as in SketchUp.
 const LETTERS = { select: 'V', paint: 'B', area: 'P', shape: 'R', arrow: 'A', vert: 'U', pin: 'I', text: 'T', cut: 'C', alt: 'H', clean: 'E', scatter: 'G' }, BY_KEY = Object.fromEntries(Object.entries(LETTERS).map(([k, l]) => ['Key' + l, k]));
 function setTool(t) { cutMode = ''; if (t !== 'alt' && altMode) altEnd(); if (t === 'cut' && !(cutNow() && cutOn(cutNow()))) cutId = ((S.cuts || []).find(c => cutOn(c)) || (S.cuts || [])[0] || {}).id || null; if (bulb && t !== 'select') setBulb(false); if (t !== tool) { marked = new Set(); box = null; nearLine = null; restoring = false; } tool = t; if (t === 'clean') look4(); if (t !== 'select') reveal(); draft = null; sel = t === 'select' ? sel : null; point = null; hover = null; aimed2 = null; panel(); overlay(); }
 
 // ---------- alternatives: designs for one site, one of which shows in each view
-let altMode = '', altId = null, altLeft = [], altSeen = null; // 'new': every click takes in another design; 'pin': the clicks give the common point, one for each of `altLeft`. In both the model stands as it was built, side by side.
-const altNow = () => (S.alts || []).find(a => a.id === altId) || (S.alts || [])[0] || null, altThere = o => altParts(o).length > 0, altKept = (what, o, make) => { const m = raw.alted || (raw.alted = new Map()), k = what + JSON.stringify([o.keys, o.tag]); if (!m.has(k)) m.set(k, make()); return m.get(k); }, altParts = o => altKept('p', o, () => raw.parts.flatMap((P, i) => (holds(raw, o, P) ? [i] : [])));
-const ordinal = (word, taken) => { const l = [...'אבגדהוזחטיכלמנ']; return `${word} ${l.find(x => !taken.includes(`${word} ${x}`)) || taken.length + 1}`; };
+let altMode = '', altId = null, altLeft = [], altSeen = null; // 'pin': the clicks give the common point, one for each of `altLeft`. The model stands meanwhile as it was built, side by side.
+const altSets = () => (S.alts || []).filter(a => live(a).length), altNow = () => altSets().find(a => a.id === altId) || altSets()[0] || null, altKept = (what, o, make) => { const m = raw.alted || (raw.alted = new Map()), k = what + JSON.stringify([o.keys, o.tag]); if (!m.has(k)) m.set(k, make()); return m.get(k); }, altParts = o => altKept('p', o, () => raw.parts.flatMap((P, i) => (holds(raw, o, P) ? [i] : [])));
 function altStart(mode) { if (!altMode) altSeen = [S.cur, R.camData]; altMode = mode; hover = null; dropUnits(); aimed2 = null; all(); }
-function altEnd() { if (!altMode) return; altMode = ''; altLeft = []; altPins = altNew = hover = null; const seen = altSeen; altSeen = null; if (seen && seen[0] === S.cur) look(seen[1]); all(); }
+function altEnd() { if (!altMode) return; altMode = ''; altLeft = []; altPins = hover = null; const seen = altSeen; altSeen = null; if (seen && seen[0] === S.cur) look(seen[1]); all(); }
 // The room a design takes up in plan, as it was built.
 const altBox = o => altKept('b', o, () => boxNow(o));
 function boxNow(o) { const on = new Set(altParts(o)), b = [Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let t = 0; t < raw.tris; t++) if (on.has(raw.faces[raw.triFace[t]].part)) for (let i = t * 9; i < t * 9 + 9; i += 3) { b[0] = Math.min(b[0], raw.pos[i]); b[1] = Math.min(b[1], raw.pos[i + 2]); b[2] = Math.max(b[2], raw.pos[i]); b[3] = Math.max(b[3], raw.pos[i + 2]); b[4] = Math.max(b[4], raw.pos[i + 1]); } return b; }
 // Designs that stand elsewhere in the model and have no common point yet.
-const altApart = a => { const [f, ...l] = a.opts.map(altBox); return !f ? [] : a.opts.slice(1).filter((o, i) => !o.pt && l[i][0] < Infinity && (l[i][0] > f[2] || l[i][2] < f[0] || l[i][1] > f[3] || l[i][3] < f[1])); };
-function addAlt(o, more) {
-  const sets = S.alts || [], parts = altParts(o); if (!parts.length) return note(o.tag ? 'בשכבה הזו אין קבוצות. חלופה לפי שכבה צריכה קבוצה או קומפוננט שמשויכים לשכבה' : 'לא נמצא במודל', true);
-  const had = sets.flatMap(a => a.opts.map(q => [a, q])).find(([, q]) => parts.some(i => holds(raw, q, raw.parts[i]))); if (had) return note(`זה כבר חלק מ"${had[1].name}"`, true);
-  const a = altNew ? null : altNow(), last = a && a.opts[a.opts.length - 1]; if (more && last && last.keys) { change(() => { last.keys = [...last.keys, ...o.keys]; }); panel(); return overlay(); }
-  change(() => { const q = { id: uid(), name: o.name || ordinal('חלופה', a ? a.opts.map(v => v.name) : []), ...(o.keys ? { keys: o.keys } : { tag: o.tag }) }; if (a) a.opts.push(q); else { const n = { ...(altNew || { id: uid(), name: 'חלופות' }), opts: [q] }; for (const v of sets) if (v.name === 'חלופות') v.name = 'אתר 1'; S.alts = [...sets, n]; altId = n.id; altNew = null; } });
-  if (!altMode && o.keys) altStart('new'); panel(); overlay();
-}
+const altApart = a => { const [f, ...l] = live(a).map(altBox); return !f ? [] : live(a).slice(1).filter((o, i) => !o.pt && l[i][0] < Infinity && (l[i][0] > f[2] || l[i][2] < f[0] || l[i][1] > f[3] || l[i][3] < f[1])); };
 function altClick(e, x, y) {
   if (altMode === 'pin') {
     const p = cornerAt(x, y), a = altNow(), o = a && a.opts.find(q => q.id === altLeft[0]); if (!o) return altEnd(); if (!p) return note('מתקרבים ולוחצים על פינה של המודל. נקודה על משטח לא מספיק מדויקת', true); const w = R.toWorld(p);
     altPins[o.id] = w; altLeft = altLeft.slice(1); if (altLeft.length) return altClose();
-    const pins = altPins, first = a.opts[0]; altPins = null; change(() => { if (pins[first.id]) { const was = a.at, d = moveOf(a, first); a.at = pins[first.id].map((v, i) => v + (d ? d[i] : 0)); if (was) for (const q of a.opts) if (q.pt && !pins[q.id]) q.pt = q.pt.map((v, i) => v + a.at[i] - was[i]); } for (const q of a.opts) if (pins[q.id]) q.pt = pins[q.id]; });
-    altEnd(); const far = a.opts.filter(q => pins[q.id] && q !== first).map(q => `${q.name}: ${metres(Math.hypot(...moveOf(a, q)))}`), high = a.opts.filter(q => Math.abs((moveOf(a, q) || [0, 0, 0])[2]) > .02).map(q => q.name); return high.length ? note(`שימו לב: יש הפרש גובה ב${high.join(', ')}. אם לא נלחצה אותה פינה בדיוק, מאפסים אותו בצד`, true) : note(`כל החלופות על אותה נקודה. הוזזו בתצוגה בלבד: ${far.join(' · ')}`);
+    const pins = altPins, first = live(a)[0]; altPins = null; change(() => { if (pins[first.id]) { const was = a.at, d = moveOf(a, first); a.at = pins[first.id].map((v, i) => v + (d ? d[i] : 0)); if (was) for (const q of a.opts) if (q.pt && !pins[q.id]) q.pt = q.pt.map((v, i) => v + a.at[i] - was[i]); } for (const q of a.opts) if (pins[q.id]) q.pt = pins[q.id]; });
+    altEnd(); const far = a.opts.filter(q => pins[q.id] && q !== first).map(q => `${q.name}: ${metres(Math.hypot(...moveOf(a, q)))}`), high = live(a).filter(q => Math.abs((moveOf(a, q) || [0, 0, 0])[2]) > .02).map(q => q.name); return high.length ? note(`שימו לב: יש הפרש גובה ב${high.join(', ')}. אם לא נלחצה אותה פינה בדיוק, מאפסים אותו בצד`, true) : note(`כל החלופות על אותה נקודה. הוזזו בתצוגה בלבד: ${far.join(' · ')}`);
   }
-  if (altMode !== 'new') { if (S.alts) return note('בוחרים בצד איזו חלופה מוצגת, או "הוספת חלופה"'); altStart('new'); }
-  const h = R.hit(x, y); if (!h) return; const P = R.m.parts[h.part]; addAlt({ keys: [P.alias ? P.key : P.key.split('/')[0]] }, e.shiftKey);
+  note(altNow() ? 'בוחרים בצד איזו חלופה מוצגת במבט הזה' : 'את החלופות מגדירים בסקצ\'אפ. ההסבר בצד');
 }
 let altPins = null; // the points given so far
 function altPin(list) { altPins = {}; altLeft = list; altStart('pin'); altClose(); }
@@ -369,45 +364,41 @@ function cornerAt(x, y) {
   return best;
 }
 function drawAlts(s) {
-  const a = altNow(); for (const set of S.alts || []) for (const o of set.opts) {
+  const a = altNow(); for (const set of altSets()) for (const o of live(set)) {
     const b = altBox(o); if (b[0] === Infinity) continue; if (set === a) for (const k of o.keys || []) { const u = cutBody(k); if (u.tris.length) { drawBox(s, u, 'boxhalo'); drawBox(s, u, 'unitbox'); } }
     const [x, y] = R.project(R.focus.clone().set((b[0] + b[2]) / 2, b[4], (b[1] + b[3]) / 2)), next = altMode === 'pin' && altLeft[0] === o.id, t = s('text', { x, y: y - 12, class: 'altname' + (next ? ' on' : '') }); t.textContent = o.name;
   }
   if (altMode === 'pin') for (const k in altPins || {}) { const [x, y] = R.project(R.toLocal(altPins[k])); s('circle', { cx: x, cy: y, r: 6, class: 'altpin' }); }
 }
-const setAlt = (a, s, v) => { s.alt = { ...s.alt }; if (v === a.opts[0].id) delete s.alt[a.id]; else s.alt[a.id] = v; if (!Object.keys(s.alt).length) delete s.alt; };
-const altPick = (a, s, i) => { const o = shownOpt(a, s); return row(a.name, pickOne({ ...Object.fromEntries(a.opts.map(q => [q.id, q.name])), '': 'ללא' }, o ? o.id : '', v => { change(() => setAlt(a, s, v)); panel(); }, `${a.name} במבט ${s.name}`)); };
+const setAlt = (a, s, v) => { s.alt = { ...s.alt, [a.id]: v }; };
+const altPick = (a, s, i) => { const o = shownOpt(a, s); return row(a.name, pickOne({ ...Object.fromEntries(live(a).map(q => [q.id, q.name])), '': 'ללא' }, o ? o.id : '', v => { change(() => setAlt(a, s, v)); panel(); }, `${a.name} במבט ${s.name}`)); };
 function altPanel() {
-  const sets = S.alts || [], a = altNew ? null : altNow(), sc = scheme(), set = (fn, what = 'all') => { change(fn, what); panel(); overlay(); }, out = [];
+  const sets = altSets(), a = altNow(), sc = scheme(), set = (fn, what = 'all') => { change(fn, what); panel(); overlay(); }, out = [];
   if (altMode === 'pin' && a) { const o = a.opts.find(q => q.id === altLeft[0]), n = Object.keys(altPins || {}).length; return sec('נקודה משותפת', el('p', { textContent: n ? 'עכשיו על אותה פינה בדיוק ב' : 'לוחצים על פינה ברורה, למשל פינת המגרש או המסד, ב' }, el('b', { textContent: `"${o ? o.name : ''}"` })), el('p', { className: 'dim', textContent: `${n + 1} מתוך ${n + altLeft.length}. הסמן נצמד לפינות של המודל. אפשר לסובב ולהתקרב בין לחיצה ללחיצה.` }), el('button', { className: 'ghost', textContent: 'ביטול', onclick: () => altEnd() })); }
   if (altMode === 'pin') return altEnd(), sec('חלופות');
-  if (!a || altMode === 'new') out.push(el('p', { textContent: 'לוחצים על כל אחת מהתצורות במודל. מתחילים מזו שעומדת במקום הנכון באתר.' }), el('p', { className: 'dim', textContent: 'Shift ולחיצה מוסיפה עוד קבוצה לחלופה האחרונה.' }));
+  if (!a) return sec('חלופות', el('p', { textContent: 'את החלופות מגדירים בסקצ\'אפ, ב־Outliner:' }), el('ol', { className: 'how' }, el('li', { textContent: 'כל חלופה היא קבוצה עם שם.' }), el('li', { textContent: 'מקבצים את כולן יחד לקבוצה בשם "חלופות".' }), el('li', { textContent: 'לוחצים כאן "רענון מהמודל".' })), el('p', { className: 'dim', textContent: 'חלופה יכולה להיות מוסתרת בסקצ\'אפ. מה שמשותף לכולן, כמו מגרש ושכנים, נשאר מחוץ לקבוצה. לעוד מגרש: "חלופות צפון", "חלופות דרום".' }));
   if (sets.length > 1) out.push(row('אתר', pickOne(Object.fromEntries(sets.map(q => [q.id, q.name])), a.id, v => { altId = v; panel(); overlay(); }, 'אתר')));
-  if (a) {
-    const now = shownOpt(a, sc), rows = a.opts.map(o => { const d = moveOf(a, o), far = d && Math.hypot(...d) > .001, there = altThere(o); return el('div', { className: 'cutrow' + (!altMode && o === now ? ' on' : '') },
-      el('button', { className: 'eye layer', innerHTML: EYE, 'aria-pressed': !altMode && o === now, disabled: !!altMode, title: o === now ? 'מוצגת במבט הזה' : 'הצגה במבט הזה', 'aria-label': `${o.name} במבט הזה`, onclick: () => set(() => setAlt(a, sc, o.id)) }),
-      el('input', { type: 'text', value: o.name, 'aria-label': 'שם החלופה', onchange: e => { const n = e.target.value.trim(); if (n) set(() => { o.name = n; }, 'marks'); else e.target.value = o.name; } }),
-      el('button', { className: 'x', textContent: '×', title: 'הסרה מהרשימה. המודל לא משתנה', 'aria-label': 'הסרת ' + o.name, onclick: () => { set(() => { a.opts = a.opts.filter(q => q !== o); for (const s of S.schemes) if (s.alt && s.alt[a.id] === o.id) { delete s.alt[a.id]; if (!Object.keys(s.alt).length) delete s.alt; } if (!a.opts.length) { S.alts = sets.filter(q => q !== a); if (!S.alts.length) delete S.alts; for (const s of S.schemes) if (s.alt) { delete s.alt[a.id]; if (!Object.keys(s.alt).length) delete s.alt; } } }); note(`"${o.name}" הוסרה מהחלופות`, false, ['ביטול', () => undo()]); } }),
-      ...(!there ? [el('small', { className: 'warn', textContent: 'לא נמצאת במודל. אולי מוסתרת בסקצ\'אפ' })] : far ? [el('small', { textContent: `מוזזת בתצוגה ${metres(Math.hypot(d[0], d[1]))}` })] : []), ...(there && d && Math.abs(d[2]) > .02 ? [el('small', { className: 'warn' }, `${d[2] > 0 ? 'הוגבהה' : 'הונמכה'} ב־${metres(Math.abs(d[2]))} `, el('button', { className: 'link', textContent: 'איפוס הגובה', onclick: () => set(() => { o.pt = [o.pt[0], o.pt[1], a.at[2]]; }) }))] : [])); });
-    if (sets.length > 1) out.push(row('שם', el('input', { type: 'text', value: a.name, 'aria-label': 'שם האתר', onchange: e => { const n = e.target.value.trim(); if (n) set(() => { a.name = n; }, 'marks'); else e.target.value = a.name; } }))); if (!altMode) out.push(el('p', { className: 'dim', textContent: 'העין קובעת מה מוצג במבט הנוכחי.' })); out.push(...rows);
-    if (!altMode && a.opts.length) out.push(el('button', { className: 'ghost', textContent: 'ללא חלופה במבט הזה', 'aria-pressed': !now, onclick: () => set(() => setAlt(a, sc, now ? '' : a.opts[0].id)) }));
-    const apart = altApart(a); if (apart.length && a.opts.length > 1) out.push(el('p', { textContent: 'החלופות עומדות זו ליד זו. כדי להניח אותן על אותו מקום לוחצים על אותה פינה בכל אחת.' }));
-    if (a.opts.length > 1) out.push(el('button', { id: 'alt-pin', className: apart.length ? 'main' : '', textContent: a.at ? (apart.length ? 'השלמת הנקודה המשותפת' : 'קביעת הנקודה מחדש') : 'קביעת נקודה משותפת', onclick: () => altPin((a.at && apart.length ? [a.opts[0], ...apart.filter(o => o !== a.opts[0])] : a.opts).filter(altThere).map(o => o.id)) }));
+  const l = live(a), now = shownOpt(a, sc), base = l.find(o => o.pt) || l[0];
+  out.push(el('p', { className: 'dim', textContent: 'מה מוצג במבט הזה:' }), el('div', { className: 'alts', role: 'radiogroup', 'aria-label': `${a.name} במבט הזה` }, ...[...l, null].map(o => { const d = o && moveOf(a, o); return el('div', { className: 'altrow' }, el('label', {}, el('input', { type: 'radio', name: 'alt', checked: o === now, onchange: () => set(() => setAlt(a, sc, o ? o.id : '')) }), el('span', { textContent: o ? o.name : 'ללא' })),
+    ...(d && Math.hypot(...d) > .001 ? [el('small', { textContent: `מוזזת בתצוגה ${metres(Math.hypot(d[0], d[1]))}` })] : []), ...(d && Math.abs(d[2]) > .02 ? [el('small', { className: 'warn' }, `${d[2] > 0 ? 'הוגבהה' : 'הונמכה'} ב־${metres(Math.abs(d[2]))} `, el('button', { className: 'link', textContent: 'איפוס הגובה', onclick: () => set(() => { o.pt = [o.pt[0], o.pt[1], a.at[2]]; }) }))] : [])); })));
+  if (l.length > 1) {
+    const apart = altApart(a); out.push(el('button', { id: 'alt-views', textContent: 'מבט לכל חלופה', title: 'משכפל את המבט הנוכחי לכל חלופה שאין לה עדיין מבט משלה: אותה זווית, אותם סימונים', onclick: () => altViews(a) }));
+    if (apart.length) out.push(el('p', { textContent: 'החלופות עומדות זו ליד זו. כדי להניח אותן על אותו מקום לוחצים על אותה פינה בכל אחת.' }));
+    if (apart.length || a.at) out.push(el('button', { id: 'alt-pin', className: apart.length ? 'main' : 'ghost', textContent: a.at ? (apart.length ? 'השלמת הנקודה המשותפת' : 'קביעת הנקודה מחדש') : 'קביעת נקודה משותפת', onclick: () => altPin((a.at && apart.length ? [base, ...apart.filter(o => o !== base)] : l).map(o => o.id)) }));
   }
-  const tags = layerList.filter(([k]) => k !== 'm:' && !sets.some(q => q.opts.some(o => o.tag === k)));
-  if (altMode === 'new') out.push(el('button', { textContent: 'סיום ההוספה', onclick: () => altEnd() })); else if (a) out.push(el('button', { className: 'ghost', textContent: '+ הוספת חלופה מהתמונה', onclick: () => altStart('new') }));
-  if (tags.length) out.push(row('לפי שכבה', pickOne({ '': 'הוספת שכבה…', ...Object.fromEntries(tags) }, '', v => { if (v) addAlt({ tag: v, name: v.slice(2) }); panel(); }, 'הוספת חלופה לפי שכבה')));
-  if (a && !altMode && a.opts.length > 1) out.push(el('button', { id: 'alt-views', textContent: 'מבט לכל חלופה', title: 'משכפל את המבט הנוכחי לכל חלופה שאין לה עדיין מבט משלה: אותה זווית, אותם סימונים', onclick: () => altViews(a) }));
-  if (a && !altMode) out.push(el('button', { className: 'ghost', textContent: '+ אתר נוסף', title: 'קבוצת חלופות נפרדת, למגרש אחר באותו מודל', onclick: () => { altNew = { id: uid(), name: `אתר ${sets.length + 1}` }; altStart('new'); panel(); } }));
+  out.push(el('p', { className: 'dim', textContent: raw.holders.has(a.id) ? 'הרשימה והשמות מגיעים מה־Outliner בסקצ\'אפ ומתעדכנים ברענון.' : 'החלופות האלה סומנו ידנית בגרסה קודמת. עכשיו מגדירים אותן ב־Outliner, בקבוצה בשם "חלופות".' })); if (!raw.holders.has(a.id)) out.push(el('button', { className: 'ghost', textContent: 'הסרת ההגדרה הישנה', onclick: () => set(() => { S.alts = S.alts.filter(q => q !== a); if (!S.alts.length) delete S.alts; }) }));
   return sec('חלופות', ...out);
 }
-let altNew = null; // a set that waits for its first design
 // A copy of the view for every other design that no view shows yet.
-function altViews(a) { const now = shownOpt(a, scheme()), have = new Set(S.schemes.map(s => (shownOpt(a, s) || {}).id)), l = a.opts.filter(o => o !== now && (!have.has(o.id))); const need = l.length ? l : []; if (!need.length) return note('לכל חלופה כבר יש מבט'); change(() => { let i = S.cur; for (const o of need) { const c = twin(scheme()); c.name = o.name; setAlt(a, c, o.id); S.schemes.splice(++i, 0, c); } }); tabs(); panel(); note(need.length === 1 ? `נוסף מבט: ${need[0].name}` : `נוספו ${need.length} מבטים`, false, ['ביטול', () => undo()]); }
+function altViews(a) { const now = shownOpt(a, scheme()), have = new Set(S.schemes.map(s => (shownOpt(a, s) || {}).id)), l = live(a).filter(o => o !== now && (!have.has(o.id))); const need = l.length ? l : []; if (!need.length) return note('לכל חלופה כבר יש מבט'); change(() => { let i = S.cur; for (const o of need) { const c = twin(scheme()); c.name = o.name; setAlt(a, c, o.id); S.schemes.splice(++i, 0, c); } }); tabs(); panel(); note(need.length === 1 ? `נוסף מבט: ${need[0].name}` : `נוספו ${need.length} מבטים`, false, ['ביטול', () => undo()]); }
 
 // ---------- section cuts: a plane that opens the model, in the views where it is switched on
 let cutId = null, cutMode = '', cutHeavy = 0; // `cutMode`: what the next click in the picture does: 'new' or 'only'
 const cutNow = () => (S.cuts || []).find(c => c.id === cutId) || null, cutOn = (c, s = scheme()) => !!(s.cuts && s.cuts[c.id]);
+// How a cut is painted in the open view: to read, and to write.
+const cutSeen = c => { const v = (scheme().cuts || {})[c.id]; return v && v !== true ? v : {}; }, cutPaint = c => { const s = scheme(); if (!s.cuts || typeof s.cuts[c.id] !== 'object') s.cuts = { ...s.cuts, [c.id]: {} }; return s.cuts[c.id]; };
+// In a view without a cut the tool is put down: what is there can be edited at once.
+function cutTurn() { cutMode = ''; if (tool !== 'cut') return; const c = (S.cuts || []).find(q => cutOn(q)); if (c) { if (!cutNow() || !cutOn(cutNow())) cutId = c.id; } else tool = 'select'; }
 const setCutOn = (c, s, on) => { s.cuts = { ...s.cuts }; if (on) s.cuts[c.id] = true; else delete s.cuts[c.id]; if (!Object.keys(s.cuts).length) delete s.cuts; };
 const cutFull = s => Object.keys(s.cuts || {}).length >= MOST;
 // Where a cut can be: the box of what it cuts, along its direction.
@@ -424,32 +415,32 @@ function cutMoved(done) { if (!done && cutHeavy > 90) return overlay(); const t 
 const freeName = () => { const l = [...'אבגדהוזחטיכלמנ']; return 'חתך ' + (l.find(x => !(S.cuts || []).some(c => c.name === 'חתך ' + x)) || (S.cuts || []).length + 1); };
 function newCut(x, y) {
   const h = R.hit(x, y); if (!h) return note('לוחצים על המודל, במקום שבו עובר החתך', true); if (cutFull(scheme())) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true);
-  const P = model.parts[h.part], room = u => { const l = boxOf(model, u.tris).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); return l.length && Math.min(...l) > 3.5; }, inner = P.alias ? [] : P.key.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')).reverse().map(k => group(model, k)), u = P.alias ? looseBody(model, h.part) : inner.find(room) || inner[inner.length - 1], at = u.tris.flatMap(t => [0, 3, 6].map(v => [model.pos[t * 9 + v], model.pos[t * 9 + v + 1], model.pos[t * 9 + v + 2]])), box = boxOf(model, u.tris), e = box[0], w = Math.atan2(e[1][2] - e[0][2], e[1][0] - e[0][0]) * 180 / Math.PI;
+  const P = model.parts[h.part], room = u => { const l = boxOf(model, u.tris).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); return l.length && Math.min(...l) > 3.5; }, inner = P.alias ? [] : groupsOf(model, P).reverse().map(k => group(model, k)), u = P.alias ? looseBody(model, h.part) : inner.find(room) || inner[inner.length - 1], at = u.tris.flatMap(t => [0, 3, 6].map(v => [model.pos[t * 9 + v], model.pos[t * 9 + v + 1], model.pos[t * 9 + v + 2]])), box = boxOf(model, u.tris), e = box[0], w = Math.atan2(e[1][2] - e[0][2], e[1][0] - e[0][0]) * 180 / Math.PI;
   // Through the smallest group under the click that is large enough to be a building or a wing of one, not a window. Along its walls, and open towards the viewer.
-  const c = { id: uid(), name: freeName(), kind: 'v', a: 0, color: CUT_COLOR, pt: R.toWorld(h.point) }, seen = a => { const n = normalOf({ kind: 'v', a }); return -(n[0] * R.dir.x + n[2] * R.dir.z); }; c.a = [0, 90, 180, 270].map(k => Math.round((w + k + 720) % 360 * 10) / 10).sort((a, b) => seen(b) - seen(a))[0];
+  const c = { id: uid(), name: freeName(), kind: 'v', a: 0, pt: R.toWorld(h.point) }, seen = a => { const n = normalOf({ kind: 'v', a }); return -(n[0] * R.dir.x + n[2] * R.dir.z); }; c.a = [0, 90, 180, 270].map(k => Math.round((w + k + 720) % 360 * 10) / 10).sort((a, b) => seen(b) - seen(a))[0];
   const n = normalOf(c), D = at.map(p => p[0] * n[0] + p[2] * n[2]), mid = at.length ? (Math.min(...D.slice(0, 1e5)) + Math.max(...D.slice(0, 1e5))) / 2 : 0, big = isLand(u) || R.lands.has(h.part) || (P.y1 - P.y0) * 8 < box.reduce((s, q) => Math.max(s, Math.hypot(q[1][0] - q[0][0], q[1][2] - q[0][2])), 0); change(() => { putCut(c, big ? h.point.x * n[0] + h.point.z * n[2] : mid); S.cuts = [...(S.cuts || []), c]; setCutOn(c, scheme(), true); }); cutId = c.id; cutMode = ''; panel(); overlay();
 }
 function cutClick(e, x, y) {
   const c = cutNow(), g = c && cutOn(c) && cutGrip(c); if (g && Math.hypot(g[0] - x, g[1] - y) < 16) { drag = { cut: c, x, y, before: JSON.stringify(S), d: cutRoom(c).d }; $('#over').setPointerCapture(e.pointerId); return; }
-  if (cutMode === 'only' && c) { const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part], k = P.alias ? P.key : P.key.split('/')[0], had = c.only || []; change(() => { const l = e.shiftKey ? (had.includes(k) ? had.filter(q => q !== k) : [...had, k]) : [k]; if (l.length) c.only = l; else delete c.only; const r = cutRoom(c); if (r.d <= r.lo + .02 || r.d >= r.hi - .02) putCut(c, (r.lo + r.hi) / 2); }); if (!e.shiftKey) cutMode = ''; panel(); return overlay(); }
+  if (cutMode === 'only' && c) { const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part], k = groupsOf(model, P)[0], had = c.only || []; change(() => { const l = e.shiftKey ? (had.includes(k) ? had.filter(q => q !== k) : [...had, k]) : [k]; if (l.length) c.only = l; else delete c.only; const r = cutRoom(c); if (r.d <= r.lo + .02 || r.d >= r.hi - .02) putCut(c, (r.lo + r.hi) / 2); }); if (!e.shiftKey) cutMode = ''; panel(); return overlay(); }
   if (cutMode === 'fill' && c && cutOn(c)) return cutFill(c, R.hit(x, y), e.shiftKey);
-  if (cutMode === 'new' || !c || !cutOn(c)) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2])); panel(); overlay();
+  if (cutMode !== 'new' && c && !cutOn(c)) return note(`"${c.name}" כבוי במבט הזה. מפעילים אותו בצד, או "+ חתך נוסף"`); if (cutMode === 'new' || !c) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2])); panel(); overlay();
 }
 // The colour goes to the whole group under the click, wherever the cut goes through it; with Shift only to the innermost one. '' takes a colour off.
 let cutTint = '#d2512c'; const TINTS = ['#d2512c', '#e3a33b', '#6f9a5b', '#3f7fa6', '#7b5ea7', '#8d8782', CUT_COLOR, '#ffffff'], capsIn = (c, k) => R.m.faces.some(f => f.cap === c.id && holds(R.m, { keys: [k] }, R.m.parts[f.part]));
 function cutFill(c, h, deep) {
-  if (!h) return; const P = R.m.parts[h.part], k = P.alias || deep ? P.key : P.key.split('/')[0]; if (!capsIn(c, k)) return note('הקבוצה הזו לא נחתכת. לוחצים על קבוצה שהחתך עובר בה', true);
-  change(() => { const g = Object.fromEntries(Object.entries(c.groups || {}).filter(([q]) => q !== k && !q.startsWith(k + '/'))); if (cutTint) g[k] = cutTint; if (Object.keys(g).length) c.groups = g; else delete c.groups; }, 'base'); panel(); overlay();
+  if (!h) return; const P = R.m.parts[h.part], k = deep ? P.key : groupsOf(R.m, P)[0]; if (!capsIn(c, k)) return note('הקבוצה הזו לא נחתכת. לוחצים על קבוצה שהחתך עובר בה', true);
+  change(() => { const w = cutPaint(c), g = Object.fromEntries(Object.entries(w.groups || {}).filter(([q]) => q !== k && !q.startsWith(k + '/'))); if (cutTint) g[k] = cutTint; if (Object.keys(g).length) w.groups = g; else delete w.groups; }, 'base'); panel(); overlay();
 }
 function cutFaces(c, set) {
-  const rest = name => el('div', { className: 'paint' }, swatch('fill', name, c.color, v => { c.color = v; after('base'); }), ...chips([CUT_COLOR, '#d2512c', '#8d8782', '#ffffff'], name, c.color, v => set(() => { c.color = v; }, 'base'))), out = [el('h3', { textContent: 'הפנים של החתך' }), seg({ one: 'צבע אחד', group: 'לפי הקבוצה', free: 'חופשי' }, c.fill || 'one', v => { cutMode = v === 'free' && cutOn(c) ? 'fill' : ''; set(() => { if (v === 'one') delete c.fill; else c.fill = v; }, 'base'); })];
-  if (!c.fill) return [...out, rest('צבע החתך')];
-  if (c.fill === 'group') return [...out, el('p', { className: 'dim', textContent: 'כל קבוצה נחתכת בצבע שלה במבט הזה. קבוצה שלא נצבעה מקבלת את צבע החומר שלה בסקצ\'אפ, ובלי חומר:' }), rest('קבוצות בלי צבע')];
-  const at = cutMode === 'fill', g = Object.entries(c.groups || {}), pick = v => { cutTint = v; if (cutOn(c)) cutMode = 'fill'; panel(); overlay(); };
+  const w = cutSeen(c), tint = w.color || CUT_COLOR, rest = name => el('div', { className: 'paint' }, swatch('fill', name, tint, v => { cutPaint(c).color = v; after('base'); }), ...chips([CUT_COLOR, '#d2512c', '#8d8782', '#ffffff'], name, tint, v => set(() => { cutPaint(c).color = v; }, 'base'))), out = [el('h3', { textContent: 'הפנים של החתך, במבט הזה' }), seg({ one: 'צבע אחד', group: 'לפי הקבוצה', free: 'חופשי' }, w.fill || 'one', v => { cutMode = v === 'free' && cutOn(c) ? 'fill' : ''; cutTint = cutTint || TINTS[0]; set(() => { const q = cutPaint(c); if (v === 'one') delete q.fill; else q.fill = v; }, 'base'); })];
+  if (!w.fill) return [...out, rest('צבע החתך')];
+  if (w.fill === 'group') return [...out, el('p', { className: 'dim', textContent: 'כל קבוצה נחתכת בצבע שלה במבט הזה. קבוצה שלא נצבעה מקבלת את צבע החומר שלה בסקצ\'אפ, ובלי חומר:' }), rest('קבוצות בלי צבע')];
+  const at = cutMode === 'fill', g = Object.entries(w.groups || {}), pick = v => { cutTint = v; if (cutOn(c)) cutMode = 'fill'; panel(); overlay(); };
   out.push(el('div', { className: 'paint' }, swatch('fill', 'הצבע שצובעים בו', cutTint || CUT_COLOR, v => { cutTint = v; if (cutOn(c)) cutMode = 'fill'; }), ...chips(TINTS, 'צביעה ב', at ? cutTint : null, pick)),
     el('div', { className: 'adds' }, el('button', { textContent: 'צביעה בתמונה', disabled: !cutOn(c), 'aria-pressed': at && !!cutTint, onclick: () => { if (at && cutTint) { cutMode = ''; panel(); overlay(); } else pick(cutTint || TINTS[0]); } }), el('button', { textContent: 'הסרת צבע', disabled: !cutOn(c), 'aria-pressed': at && !cutTint, onclick: () => pick('') })),
     el('p', { className: 'dim', textContent: at ? 'לוחצים על קבוצה בתמונה. Shift ולחיצה: רק החלק הפנימי שלה. Esc לסיום.' : 'כשהצביעה כבויה, לחיצה בתמונה מזיזה את החתך.' }));
-  for (const [k, v] of g) out.push(el('div', { className: 'cutrow tint' }, swatch('fill', 'צבע של ' + nameOf(k), v, n => { c.groups[k] = n; after('base'); }), el('span', { textContent: nameOf(k) }), el('button', { className: 'x', textContent: '×', title: 'הסרת הצבע', 'aria-label': 'הסרת הצבע של ' + nameOf(k), onclick: () => set(() => { delete c.groups[k]; if (!Object.keys(c.groups).length) delete c.groups; }, 'base') })));
+  for (const [k, v] of g) out.push(el('div', { className: 'cutrow tint' }, swatch('fill', 'צבע של ' + nameOf(k), v, n => { cutPaint(c).groups[k] = n; after('base'); }), el('span', { textContent: nameOf(k) }), el('button', { className: 'x', textContent: '×', title: 'הסרת הצבע', 'aria-label': 'הסרת הצבע של ' + nameOf(k), onclick: () => set(() => { const q = cutPaint(c); delete q.groups[k]; if (!Object.keys(q.groups).length) delete q.groups; }, 'base') })));
   return [...out, el('p', { className: 'dim', textContent: g.length ? 'שאר הקבוצות:' : 'קבוצות שעוד לא נצבעו:' }), rest('שאר הקבוצות')];
 }
 // The handle: an arrow in the middle of the plane, towards the side that is open.
@@ -467,17 +458,17 @@ function cutPanel() {
     el('input', { type: 'text', value: q.name, 'aria-label': 'שם החתך', onfocus: () => { if (cutId !== q.id) { cutId = q.id; cutMode = ''; panel(); overlay(); const i = $('.cutrow.on input'); if (i) i.focus(); } }, onchange: e => { const n = e.target.value.trim(); if (n) change(() => { q.name = n; }, 'marks'); else e.target.value = q.name; } }), el('button', { className: 'x', textContent: '×', title: 'מחיקת החתך', 'aria-label': 'מחיקת ' + q.name, onclick: () => { set(() => { S.cuts = l.filter(o => o !== q); if (!S.cuts.length) delete S.cuts; for (const s of S.schemes) setCutOn(q, s, false); }); if (cutId === q.id) cutId = null; panel(); overlay(); note(`"${q.name}" נמחק מכל המבטים`, false, ['ביטול', () => undo()]); } })));
   const intro = { new: 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.', only: 'לוחצים על הקבוצה שהחתך יחתוך. Shift ולחיצה מוסיפה עוד אחת.' }[cutMode] || (l.length ? '' : 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.');
   const out = [...(intro ? [el('p', { textContent: intro })] : []), ...rows, ...(l.length ? [el('button', { className: 'ghost', textContent: '+ חתך נוסף', 'aria-pressed': cutMode === 'new', onclick: () => { cutMode = cutMode === 'new' ? '' : 'new'; panel(); } })] : [])];
-  if (c && !cutOn(c)) out.push(el('p', { className: 'dim', textContent: `"${c.name}" כבוי במבט הזה.` }));
-  if (c) {
+  if (c && !cutOn(c)) out.push(el('p', { textContent: `"${c.name}" כבוי במבט הזה.` }), el('button', { id: 'cut-on', className: 'main', textContent: 'הפעלה במבט הזה', onclick: () => { if (cutFull(sc)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); cutMode = ''; set(() => setCutOn(c, sc, true)); } }), el('p', { className: 'dim', textContent: 'המיקום זהה בכל המבטים. הצביעה היא של כל מבט לעצמו.' }));
+  if (c && cutOn(c)) {
     const r = cutRoom(c), quarter = () => set(() => { c.a = ((c.a || 0) + 90) % 360; const q = cutRoom(c); putCut(c, q.d <= q.lo || q.d >= q.hi ? (q.lo + q.hi) / 2 : q.d); });
     out.push(seg({ v: 'אנכי', h: 'אופקי' }, c.kind, v => v !== c.kind && set(() => { c.kind = v; delete c.flip; const q = cutRoom(c); putCut(c, v === 'h' && c.only ? (q.lo + q.hi) / 2 : v === 'h' ? Math.min((q.lo + q.hi) / 2, q.lo + 12) : (q.lo + q.hi) / 2); })),
       row('מיקום', range(Math.round((r.d - r.lo) * 100) / 100, 0, Math.round((r.hi - r.lo) * 100) / 100, .05, v => live(() => putCut(c, r.lo + v)), ' מ\'')),
       ...(c.kind === 'v' ? [row('כיוון', range(Math.round((c.a || 0) * 2) / 2, 0, 360, .5, v => live(() => { c.a = v % 360; }), '°'))] : []),
       el('div', { className: 'adds' }, el('button', { textContent: 'היפוך צד', title: 'מה שנחתך ומה שנשאר מתחלפים', onclick: () => set(() => { if (c.flip) delete c.flip; else c.flip = true; }) }), ...(c.kind === 'v' ? [el('button', { textContent: 'רבע סיבוב', onclick: quarter })] : [])),
       ...cutFaces(c, set),
-      ...(c.kind === 'v' ? [check('חלוקה לקומות', !!c.floors, v => set(() => { if (v) c.floors = true; else delete c.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `לצבע מהמקרא: דלי הצבע, ולחיצה על ${c.floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
+      ...(c.kind === 'v' ? [check('חלוקה לקומות', !!cutSeen(c).floors, v => set(() => { const q = cutPaint(c); if (v) q.floors = true; else delete q.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `לצבע מהמקרא: דלי הצבע, ולחיצה על ${cutSeen(c).floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
       el('h3', { textContent: 'מה נחתך' }), el('div', { className: 'seg' }, el('button', { textContent: 'הכול', 'aria-pressed': !c.only && cutMode !== 'only', onclick: () => { cutMode = ''; if (c.only) set(() => { delete c.only; }); else panel(); } }), el('button', { textContent: c.only ? (c.only.length > 1 ? `${c.only.length} קבוצות` : nameOf(c.only[0])) : 'רק קבוצה…', title: 'לחיצה, ואז בחירת הקבוצה בתמונה', 'aria-pressed': !!c.only || cutMode === 'only', onclick: () => { cutMode = cutMode === 'only' ? '' : 'only'; panel(); } })),
-      ...(S.schemes.length > 1 ? [el('h3', { textContent: 'פעיל במבטים' }), el('div', { className: 'cutviews' }, ...S.schemes.map(s => check(s.name, cutOn(c, s), v => { if (v && cutFull(s)) { panel(); return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); } set(() => setCutOn(c, s, v)); })))] : []));
+      ...(S.schemes.length > 1 ? [el('h3', { textContent: 'פעיל במבטים, באותו מיקום' }), el('div', { className: 'cutviews' }, ...S.schemes.map(s => check(s.name, cutOn(c, s), v => { if (v && cutFull(s)) { panel(); return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); } set(() => setCutOn(c, s, v)); })))] : []));
   }
   return sec('חתך', ...out);
 }
@@ -680,7 +671,7 @@ const seeThrough = (o, def, live) => opacity(o.a ?? def, v => { o.a = v; live();
 // Where in the groups of the model we are. A click goes back out to that level.
 const nameOf = k => model.names[k] || 'קבוצה';
 function levels() {
-  const at = units.length === 1 && units[0].kind === 'group' && tool === 'select' ? units[0].k : ctx, ks = at ? at.split('/').reduce((l, s) => [...l, l.length ? l[l.length - 1] + '/' + s : s], []) : [];
+  const at = units.length === 1 && units[0].kind === 'group' && tool === 'select' ? units[0].k : ctx, ks = at ? at.split('/').reduce((l, s) => [...l, l.length ? l[l.length - 1] + '/' + s : s], []).filter(k => !model.holders.has(k)) : [];
   const go = k => { if (tool === 'paint') ctx = k; else if (!k) dropUnits(); else { ctx = k.includes('/') ? k.slice(0, k.lastIndexOf('/')) : ''; setUnits([group(R.m, k)]); } aimed2 = null; panel(); overlay(); };
   return el('div', { className: 'path', role: 'group', 'aria-label': 'רמה במודל' }, ...['', ...ks].flatMap((k, i) => [...(i ? [el('span', { textContent: '›' })] : []), el('button', { textContent: k ? nameOf(k) : 'המודל', 'aria-pressed': i === ks.length, onclick: () => go(k) })]));
 }
@@ -691,7 +682,6 @@ function unitPanel() {
     wordBar(t === undefined ? '' : t || (S.style.materials ? SOURCE : BARE), v => { unitPlain = null; paintUnits('type', v); }, ON_MODEL), ...paintPick('base', t && wayOf(t) === way ? t : way === 'plain' ? seen : fill, (v, live) => { takePaint(v, true); paintUnits('type', v, live); }, { way, set: v => { unitPlain = v; panel(); }, now: t || (way === 'plain' ? seen : t) }),
     ...(m === 'h' ? [] : [opacity(solid, v => paintUnits(v < 1 ? 'alpha' : 'solid', v, true))]),
     ...lineBox('קו מתאר חיצוני', units.map(u => (paint[u.k] || {}).o).find(Boolean) && (o || (paint[units.find(u => (paint[u.k] || {}).o).k]).o), (q, live) => { const go = () => { for (const u of units) { const e = { ...paint2()[u.k] }; if (q) e.o = { ...q }; else delete e.o; if (Object.keys(e).length) paint2()[u.k] = e; else delete paint2()[u.k]; } }; bare = 'line'; if (live) { go(); after('base'); } else { change(go, 'base'); panel(); } }),
-    ...(units.every(u => u.kind !== 'face') ? [el('button', { id: 'as-alt', textContent: 'הוספה כחלופה', title: 'כמה תצורות על אותו אתר, ובכל מבט רואים אחת', onclick: () => { const l = units.map(u => u.k); setTool('alt'); addAlt({ keys: l }); } })] : []),
     ...(one && one.kind === 'group' && !isLand(one) ? [el('button', { id: 'as-land', textContent: 'הגדרה כטופוגרפיה', title: 'קווי גובה, החלקה וצביעה לפי גובה', onclick: makeLand })] : []), el('button', { className: 'ghost', textContent: 'ביטול הבחירה', title: 'Esc', onclick: () => { dropUnits(); panel(); overlay(); } }));
 }
 const paint2 = () => scheme().paint;
@@ -921,7 +911,7 @@ function layers() {
   const views = S.schemes.map((s, i) => {
     const hide = s.hide || {}, k = s.id, flip = (key, what) => put(`${k}|${key}`, what, () => { s.hide = { ...s.hide }; if (s.hide[key]) delete s.hide[key]; else s.hide[key] = true; }), out = [];
     if (treeOpen.has(k)) {
-      for (const a of S.alts || []) out.push(el('div', { className: 'leaf' }, altPick(a, s, i)));
+      for (const a of altSets()) out.push(el('div', { className: 'leaf' }, altPick(a, s, i)));
       for (const c of S.cuts || []) out.push(el('div', { className: 'leaf' }, eye(`${k}|cut:${c.id}`, cutOn(c, s), c.name, () => { if (!cutOn(c, s) && cutFull(s)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); put(`${k}|cut:${c.id}`, 'all', () => setCutOn(c, s, !cutOn(c, s))); }, c.name)));
       for (const [key, name] of layerList) out.push(el('div', { className: 'leaf' }, eye(`${k}|${key}`, !hide[key], name, () => flip(key, 'all'), name)));
       for (const [kind, name] of Object.entries(DRAWN)) {
@@ -1435,5 +1425,5 @@ function start() {
     requestAnimationFrame(loop); })();
   busy('קורא את המודל…'); setTimeout(() => call('ready'), 60);
 }
-window.AXO.debug = { whole, restore, readWork, note, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
+window.AXO.debug = { whole, setTool, restore, readWork, note, get S() { return S; }, get R() { return R; }, exportPng, exportFilm, measure, slow: () => slow, get model() { return model; }, units: () => units, chosen: () => chosen().map(i => i.id), marked: () => [...marked], get film() { return film; } };
 start();

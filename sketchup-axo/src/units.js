@@ -2,6 +2,7 @@
 // Clicking picks the outermost one; opening a unit (`ctx`) makes its parts the ones to pick, as in SketchUp.
 import { faceKey } from './render.js';
 import { isCap } from './section.js';
+import { around } from './alts.js';
 // The groups around a thing, from the one that is open outwards, up to the first that holds the thing too.
 export const openFor = (ctx, P) => { while (ctx && !(P.key === ctx || P.key.startsWith(ctx + '/'))) ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; return P.alias ? '' : ctx; };
 
@@ -10,7 +11,7 @@ export function unitAt(model, h, ctx = '', had = null) {
   const P = model.parts[h.part], keep = (k, make) => (had && had.k === k && had.m === model ? had : Object.assign(make(), { m: model })), face = () => { const k = faceKey(P, model.faces[h.face]); return keep(k, () => unit(model, k, 'face', [h.face])); };
   if (P.alias || model.faces[h.face].cap) return face(); // the face of a cut is picked by itself, at once
   const inside = ctx && (P.key === ctx || P.key.startsWith(ctx + '/')); if (inside && P.key === ctx) return face();
-  const from = inside ? ctx.length + 1 : 0, next = P.key.indexOf('/', from), k = next < 0 ? P.key : P.key.slice(0, next);
+  const k = around(model, P).find(q => !inside || q.length > ctx.length);
   return keep(k, () => group(model, k));
 }
 export const looseBody = (model, part) => unit(model, model.parts[part].key, 'body', model.faces.flatMap((f, i) => (f.part === part ? [i] : [])), [part]);

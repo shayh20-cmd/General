@@ -43,7 +43,7 @@ export function loadModel(d) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < min[k]) min[k] = pos[i]; if (pos[i] > max[k]) max[k] = pos[i]; }
   const look = d.cam ? [d.cam.target[0] - d.cam.eye[0], d.cam.target[1] - d.cam.eye[1]] : [0, 1];
-  return { turners, yaw: Math.atan2(look[1], look[0]), names: d.names || {}, layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
+  return { turners, yaw: Math.atan2(look[1], look[0]), names: d.names || {}, altSets: d.alts || [], holders: new Set((d.alts || []).map(a => a.k)), layers: d.layers || [], pos, triFace, faces, parts, min, max, tris: T, origin: [ox * IN, oy * IN, oz * IN] };
 }
 
 // Things that always face the viewer, like flat trees and people, came turned to the camera of SketchUp. Here they are turned on by an angle, each around the place where it stands.

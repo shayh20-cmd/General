@@ -176,6 +176,12 @@ def sample_model(persp: false)
   tree_i = Sketchup::ComponentInstance.new(tree, mv.(ox + 6, oy + 2))
   m = Sketchup::Model.new
   m.title = 'בדיקה'; tower.name = 'מגדל'; parts[0].layer = m.layers[0]; m.entities = [tower, *parts, *loose, site, hidden, tree_i]
+  if ENV['ALTS'] # three designs on one plot, as in the Outliner: one open, one hidden, one on a tag that is off
+    alt = ['חלופה 10', 'חלופה 2', 'חלופה 1'].each_with_index.map { |n, i| group([group(box(50, 60, -20, 0, 20 + i * 10))], mv.(0, 0)).tap { |g| g.name = n } }
+    alt[0].layer = Sketchup::Layer.new(false, nil, 'כבוי'); alt[2].hidden = true
+    alt[2].definition.entities << group(box(0, 1, 0, 1, 5)).tap { |g| g.hidden = true }
+    m.entities << group([*alt, Sketchup::Face.new([pt(48, -22, 0), pt(62, -22, 0), pt(62, 2, 0), pt(48, 2, 0)])], mv.(ox, oy)).tap { |g| g.name = 'חלופות צפון' }
+  end
   m.bounds = Sketchup::Bounds.new(pt(ox, oy, 19))
   t = pt(ox, oy, 8); e = pt(ox + 150, oy - 150, 150)
   up = Geom::Vector3d.new(0, 0, 1)
