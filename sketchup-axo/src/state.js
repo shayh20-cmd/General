@@ -60,6 +60,9 @@ export function restore(json, office) {
   if (s && s.cut && typeof s.cut === 'object') d.cut = s.cut; // lines removed by the clean-up tool, by group
   if (s && isObject(s.land)) { const l = Object.entries(s.land).filter(([, v]) => isObject(v) && v.step > 0); if (l.length) d.land = Object.fromEntries(l); } // groups that are topography
   if (s && Array.isArray(s.cuts)) { const l = s.cuts.filter(c => isObject(c) && c.id && Array.isArray(c.pt) && c.pt.length > 2 && c.pt.every(Number.isFinite)).map(c => ({ ...c, name: String(c.name || 'חתך'), kind: c.kind === 'h' ? 'h' : 'v', a: +c.a || 0, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#3d464e' })); if (l.length) d.cuts = l; } // section cuts
+  if (s && Array.isArray(s.alts)) { // designs that share a site
+    const at = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), l = s.alts.filter(a => isObject(a) && a.id && Array.isArray(a.opts)).map(a => ({ id: a.id, name: String(a.name || 'חלופות'), ...(at(a.at) ? { at: a.at } : {}), opts: a.opts.filter(o => isObject(o) && o.id && (Array.isArray(o.keys) || typeof o.tag === 'string')).map(o => ({ id: o.id, name: String(o.name || 'חלופה'), ...(Array.isArray(o.keys) ? { keys: o.keys.filter(k => typeof k === 'string') } : {}), ...(typeof o.tag === 'string' ? { tag: o.tag } : {}), ...(at(o.pt) ? { pt: o.pt } : {}) })) })).filter(a => a.opts.length); if (l.length) d.alts = l;
+  }
   if (s && s.video && typeof s.video === 'object') d.video = s.video; // settings of the film that all steps share
   d.icons = s && Array.isArray(s.icons) ? s.icons : [];
   if (src && Array.isArray(src.styles)) d.styles = src.styles.filter(a => isObject(a) && a.id && isObject(a.style)).map(a => ({ id: a.id, name: String(a.name || 'סגנון'), style: whole(a.style) }));

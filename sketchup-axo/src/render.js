@@ -190,7 +190,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // What each face looks like in a view. `used` collects the types that show, for the legend.
   faceInfo(state, sc, used = this.used) {
-    const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide), base = C(st.base);
+    const m = this.m, st = state.style, types = Object.fromEntries(state.fillTypes.map(t => [t.id, t])), off = layerTest(m, sc.hide, sc.alt), base = C(st.base);
     const faced = new Set(Object.keys(sc.paint).filter(k => k.startsWith('f:')).map(k => k.slice(2, k.lastIndexOf(':')))), own = m.parts.map(P => faced.has(P.alias ? '' : P.key)), whole = [], shade = Object.fromEntries((state.cuts || []).map(c => [c.id, C(c.color || CUT_COLOR)])), found = new Map(), paintFor = k => { let v = found.get(k); if (v === undefined) found.set(k, v = (t => t ? { t, c: C(t.color) } : null)(paintOf(k, types))); return v; };
     return m.faces.map((f, i) => {
       const L = own[f.part] || f.cap ? this.look(f.part, i, sc.paint) : whole[f.part] || (whole[f.part] = this.look(f.part, null, sc.paint)), T0 = L.t ? paintFor(L.t) : null, t = T0 && T0.t;
@@ -218,14 +218,14 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   buildBase(state) {
     this.face(); const open = cutsIn(state, state.schemes[state.cur]); this.pose(state.schemes[state.cur].paint, open);
-    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, off = layerTest(m, state.schemes[state.cur].hide); this.used = new Set();
+    const { m } = this, st = state.style, paint = state.schemes[state.cur].paint, off = layerTest(m, state.schemes[state.cur].hide, state.schemes[state.cur].alt); this.used = new Set();
     const parted = this.partModes(paint), info = this.faceInfo(state, state.schemes[state.cur]), tex = info.some(q => q.tex && q.mode !== 'h');
     // When only colours changed, only they are written again: in a big model that is the difference between at once and half a second.
-    const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide, open.map(c => c.color)]), was = this.built; this.unfair = true;
+    const want = JSON.stringify([st.edgeW > 0, st.groundOn, state.cut, state.schemes[state.cur].hide, state.schemes[state.cur].alt, open.map(c => c.color)]), was = this.built; this.unfair = true;
     if (was && was.base === this.base && was.m === m && was.want === want && !st.sketch && !was.sketch && tex === was.tex && was.parted.every((v, i) => v === parted[i]) && was.info.every((q, i) => q.mode === info[i].mode && (!q.tex === !info[i].tex || q.mode === 'h'))) { if (was.yaw !== m.yaw) this.reface(); this.landLines(state, state.schemes[state.cur]); this.restyle(st, info); this.recolour(info, C(st.base).lerp(WHITE, .3)); this.info = was.info = info; this.style = st; this.rims(state); this.reset(); return; }
     this.dispose(this.base); this.solid.children.forEach(o => o.material.dispose()); this.solid.clear(); this.shift = []; this.glass = null; lineTable(m); const cuts = cutSets(state.cut); this.seen = []; this.seenCut = []; // numbers of the lines that are drawn, and of the removed ones that would be
     const base = C(st.base), place = new Int32Array(m.tris), made = [];
-    this.info = info;
+    this.info = info; this.heights = null; // another design may show now, with another ground
     const size = [0, 0]; for (let i = 0; i < m.tris; i++) { const k = info[m.triFace[i]].mode; if (k !== 'h') size[k === 'x' ? 1 : 0]++; }
     const frames = tex && surfaceFrames(m), uv = [0, 0], fgs = new Map(), ink = c => { let v = fgs.get(c); if (!v) fgs.set(c, v = C(c)); return v; };
     const buf = size.map((s, x) => ({ p: new Float32Array(s * 9), c: new Float32Array(s * (x ? 12 : 9)), n: new Float32Array(s * 9), i: 0, ...(tex ? { u: new Float32Array(s * 6), t: new Float32Array(s * 6).fill(-1), f: new Float32Array(s * 9) } : {}) }));
@@ -265,7 +265,7 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // The contour lines of the land that are seen in a view, as [part, colour, width, dash, points]. Every fifth can be bolder.
   landSet(state, sc, how) {
-    const m = this.m, off = m.topo && layerTest(m, sc.hide), out = []; if (m.topo) for (const [key, T] of m.topo) {
+    const m = this.m, off = m.topo && layerTest(m, sc.hide, sc.alt), out = []; if (m.topo) for (const [key, T] of m.topo) {
       const L = state.land && state.land[key]; if (!L || !L.line || (sc.noLand || {})[key] || off(m.parts[T.part]) || this.look(T.part, null, sc.paint).m === 'h') continue; const [a, b] = how ? how[T.part] : [1, 0];
       for (const bold of [false, true]) { const p = []; for (const { k, pts } of T.lines) if ((L.bold && k % 5 === 0) === bold) for (let i = 1; i < pts.length; i++) p.push(pts[i - 1][0], pts[i - 1][1] * a + b, pts[i - 1][2], pts[i][0], pts[i][1] * a + b, pts[i][2]); const q = m.planes ? p.flatMap((_, i) => (i % 6 ? [] : trim(m.planes, p.slice(i, i + 6), T.part) || [])) : p; if (q.length) out.push([T.part, L.line.c, L.line.w * (bold ? 2 : 1), L.line.d, q]); }
     } return out;

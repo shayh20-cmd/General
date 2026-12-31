@@ -122,7 +122,7 @@ const later = (state, m, n) => new Set(state.schemes.slice(n + 1).flatMap(s => (
 
 // All that the clip of step n is made of, besides what the whole film shares: as long as it is the same, the clip can stay.
 export function basis(R, state, n, subj, cams) {
-  const m = R.m0, rows = rowsOf(state), all = common(state), of = i => { const s = state.schemes[i]; if (!s) return 0; const v = s.vid || {}; return [s.name, s.paint, s.items, s.hide, cutsIn(state, s), (v.explode || []).map(q => q.key), v.alone, s.items.map(q => (q.kind === 'scatter' ? rows.get(plain(q)) : 0)), cams[i]]; };
+  const m = R.m0, rows = rowsOf(state), all = common(state), of = i => { const s = state.schemes[i]; if (!s) return 0; const v = s.vid || {}; return [s.name, s.paint, s.items, s.hide, s.alt, state.alts, cutsIn(state, s), (v.explode || []).map(q => q.key), v.alone, s.items.map(q => (q.kind === 'scatter' ? rows.get(plain(q)) : 0)), cams[i]]; };
   return JSON.stringify([of(n - 1), of(n), n ? 0 : state.schemes[n].items.map(i => all(plain(i))), [...later(state, m, n - 1)], [...later(state, m, n)], [...subj]]);
 }
 
@@ -260,7 +260,7 @@ export function prepare(R, state, n, subj, cams) {
       const l = slots.filter(q => q.from !== q.to); l.forEach((q, i) => cast.push({ k: 'cut', id: q.id, name: { label: q.c.name, parts: [] }, turn: l.length > 1 ? i / (l.length - 1) : 0, gap: gap(l), set: (v, fx) => { v = fx === 'steady' ? clamp(v) : ease(v); if (cut(q, slots.indexOf(q), v >= 1 ? q.to : q.from + (q.to - q.from) * v)) fillIn(); } })); clip.cutting = l.length;
     }
     // ---------- lines
-    const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [], e: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide), offB = layerTest(m, B.hide);
+    const pmA = R.partModes(A.paint), pmB = R.partModes(B.paint), E = [0, 1].map(() => ({ p: [], a: [], k: [], e: [] })), cuts = cutSets(state.cut), offA = layerTest(m, A.hide, A.alt), offB = layerTest(m, B.hide, B.alt);
     m.parts.forEach((P, i) => {
       const own = P.edgeLayers, cut = cuts[owner(P)], a = mode[i] > 0 || (first && subj.has(i)) ? 'h' : pmA[i], b = pmB[i];
       for (let e = 0; e < P.edges.length; e += 6) {
