@@ -411,21 +411,25 @@ function cutRoom(c) {
 const bodies = new Map(); const cutBody = k => { let u = bodies.get(k); if (!u || u.m !== model) bodies.set(k, u = model.parts.some(P => P.key === k && P.alias) ? looseBody(model, model.parts.findIndex(P => P.key === k)) : group(model, k)); return u; };
 // The plane at `d`, in the middle of what it cuts.
 function putCut(c, d) { const r = cutRoom(c), u = (r.u0 + r.u1) / 2, x = Math.min(r.hi - .01, Math.max(r.lo + .01, d)); c.pt = R.toWorld(c.kind === 'h' ? { x: (r.a[0] + r.b[0]) / 2, y: x, z: (r.a[2] + r.b[2]) / 2 } : { x: r.n[0] * x + r.t[0] * u, y: r.a[1], z: r.n[2] * x + r.t[2] * u }); }
-// In a heavy model the picture follows when the hand rests; the frame of the plane always follows at once.
-function cutMoved(done) { if (!done && cutHeavy > 90) return overlay(); const t = performance.now(); after('all'); cutHeavy = performance.now() - t; }
+// The picture follows the hand, in a heavy model a few times a second or when the hand rests; the frame of the plane follows at once.
+let cutLast = 0, cutWait = 0;
+function cutMoved(done) {
+  clearTimeout(cutWait); const t = performance.now(), rest = cutHeavy > 90 ? (cutHeavy > 500 ? 250 : cutHeavy * 1.5 - (t - cutLast)) : 0; if (!done && rest > 0) { cutWait = setTimeout(() => { cutHeavy = Math.min(cutHeavy, 90); cutMoved(); }, rest); return overlay(); }
+  after('all'); cutLast = performance.now(); cutHeavy = cutLast - t;
+}
 const freeName = () => { const l = [...'אבגדהוזחטיכלמנ']; return 'חתך ' + (l.find(x => !(S.cuts || []).some(c => c.name === 'חתך ' + x)) || (S.cuts || []).length + 1); };
 function newCut(x, y) {
   const h = R.hit(x, y); if (!h) return note('לוחצים על המודל, במקום שבו עובר החתך', true); if (cutFull(scheme())) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true);
   const P = model.parts[h.part], room = u => { const l = boxOf(model, u.tris).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); return l.length && Math.min(...l) > 3.5; }, inner = P.alias ? [] : groupsOf(model, P).reverse().map(k => group(model, k)), u = P.alias ? looseBody(model, h.part) : inner.find(room) || inner[inner.length - 1], at = u.tris.flatMap(t => [0, 3, 6].map(v => [model.pos[t * 9 + v], model.pos[t * 9 + v + 1], model.pos[t * 9 + v + 2]])), box = boxOf(model, u.tris), e = box[0], w = Math.atan2(e[1][2] - e[0][2], e[1][0] - e[0][0]) * 180 / Math.PI;
   // Through the smallest group under the click that is large enough to be a building or a wing of one, not a window. Along its walls, and open towards the viewer.
-  const c = { id: uid(), name: freeName(), kind: 'v', a: 0, pt: R.toWorld(h.point) }, seen = a => { const n = normalOf({ kind: 'v', a }); return -(n[0] * R.dir.x + n[2] * R.dir.z); }; c.a = [0, 90, 180, 270].map(k => Math.round((w + k + 720) % 360 * 10) / 10).sort((a, b) => seen(b) - seen(a))[0];
+  const c = { id: uid(), name: freeName(), kind: 'v', a: 0, pt: R.toWorld(h.point), at: R.toWorld(h.point) }, seen = a => { const n = normalOf({ kind: 'v', a }); return -(n[0] * R.dir.x + n[2] * R.dir.z); }; c.a = [0, 90, 180, 270].map(k => Math.round((w + k + 720) % 360 * 10) / 10).sort((a, b) => seen(b) - seen(a))[0];
   const n = normalOf(c), D = at.map(p => p[0] * n[0] + p[2] * n[2]), mid = at.length ? (Math.min(...D.slice(0, 1e5)) + Math.max(...D.slice(0, 1e5))) / 2 : 0, big = isLand(u) || R.lands.has(h.part) || (P.y1 - P.y0) * 8 < box.reduce((s, q) => Math.max(s, Math.hypot(q[1][0] - q[0][0], q[1][2] - q[0][2])), 0); change(() => { putCut(c, big ? h.point.x * n[0] + h.point.z * n[2] : mid); S.cuts = [...(S.cuts || []), c]; setCutOn(c, scheme(), true); }); cutId = c.id; cutMode = ''; panel(); overlay();
 }
 function cutClick(e, x, y) {
-  const c = cutNow(), g = c && cutOn(c) && cutGrip(c); if (g && Math.hypot(g[0] - x, g[1] - y) < 16) { drag = { cut: c, x, y, before: JSON.stringify(S), d: cutRoom(c).d }; $('#over').setPointerCapture(e.pointerId); return; }
+  const c = cutNow(), g = c && !cutMode && cutOn(c) && cutGrip(c); if (g && Math.hypot(g[0] - x, g[1] - y) < 16) { drag = { cut: c, x, y, before: JSON.stringify(S), d: cutRoom(c).d, spot: cutArrow(c).spot }; $('#over').setPointerCapture(e.pointerId); return; }
   if (cutMode === 'only' && c) { const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part], k = groupsOf(model, P)[0], had = c.only || []; change(() => { const l = e.shiftKey ? (had.includes(k) ? had.filter(q => q !== k) : [...had, k]) : [k]; if (l.length) c.only = l; else delete c.only; const r = cutRoom(c); if (r.d <= r.lo + .02 || r.d >= r.hi - .02) putCut(c, (r.lo + r.hi) / 2); }); if (!e.shiftKey) cutMode = ''; panel(); return overlay(); }
   if (cutMode === 'fill' && c && cutOn(c)) return cutFill(c, R.hit(x, y), e.shiftKey);
-  if (cutMode !== 'new' && c && !cutOn(c)) return note(`"${c.name}" כבוי במבט הזה. מפעילים אותו בצד, או "+ חתך נוסף"`); if (cutMode === 'new' || !c) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2])); panel(); overlay();
+  if (cutMode !== 'new' && c && !cutOn(c)) return note(`"${c.name}" כבוי במבט הזה. מפעילים אותו בצד, או "+ חתך נוסף"`); if (cutMode === 'new' || !c) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => { c.at = R.toWorld(h.point); putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2]); }); panel(); overlay();
 }
 // The colour goes to the whole group under the click, wherever the cut goes through it; with Shift only to the innermost one. '' takes a colour off.
 let cutTint = '#d2512c'; const TINTS = ['#d2512c', '#e3a33b', '#6f9a5b', '#3f7fa6', '#7b5ea7', '#8d8782', CUT_COLOR, '#ffffff'], capsIn = (c, k) => R.m.faces.some(f => f.cap === c.id && holds(R.m, { keys: [k] }, R.m.parts[f.part]));
@@ -445,20 +449,46 @@ function cutFaces(c, set) {
   return [...out, el('p', { className: 'dim', textContent: g.length ? 'שאר הקבוצות:' : 'קבוצות שעוד לא נצבעו:' }), rest('שאר הקבוצות')];
 }
 // The handle: an arrow in the middle of the plane, towards the side that is open.
-function cutArrow(c) { const r = cutRoom(c), s = c.flip ? -1 : 1, u = (r.u0 + r.u1) / 2, p = c.kind === 'h' ? [(r.a[0] + r.b[0]) / 2, r.d, (r.a[2] + r.b[2]) / 2] : [r.n[0] * r.d + r.t[0] * u, r.b[1], r.n[2] * r.d + r.t[2] * u], at = k => R.project(R.toLocal(R.toWorld({ x: p[0] + r.n[0] * k, y: p[1] + r.n[1] * k, z: p[2] + r.n[2] * k }))), a = at(0), b = at(R.unit), l = Math.hypot(b[0] - a[0], b[1] - a[1]) / R.unit; return { a, s, dir: [(b[0] - a[0]) / R.unit, (b[1] - a[1]) / R.unit], l }; }
+// How high the visible model stands along the plane, in steps, and the box of what is visible. Hidden designs and groups do not count.
+const STEPS = 400; let ridge = null;
+function cutRidge(c, r) {
+  const key = [c.kind, c.a, r.d.toFixed(3), r.u0, r.u1, c.only || ''].join(); if (ridge && ridge.key === key && ridge.m === model && ridge.info === R.info) return ridge;
+  const m = model, top = new Float64Array(STEPS).fill(-Infinity), on = new Uint8Array(m.parts.length), a = [Infinity, Infinity, Infinity], b = a.map(v => -v), w = (r.u1 - r.u0) / STEPS || 1, up = c.kind === 'h'; R.info.forEach((q, i) => { if (q.mode !== 'h') on[R.m.faces[i].part] = 1; });
+  if (c.only) m.parts.forEach((P, i) => { if (!c.only.some(k => P.key === k || P.key.startsWith(k + '/') || (P.alias && P.alias.includes(k)))) on[i] = 0; });
+  for (let t = 0; t < m.tris; t++) { if (!on[m.faces[m.triFace[t]].part]) continue; let lo = Infinity, hi = -Infinity, u0 = Infinity, u1 = -Infinity, y = -Infinity;
+    for (let i = t * 9; i < t * 9 + 9; i += 3) { const X = m.pos[i], Y = m.pos[i + 1], Z = m.pos[i + 2], d = r.n[0] * X + r.n[1] * Y + r.n[2] * Z, u = r.t[0] * X + r.t[2] * Z; if (d < lo) lo = d; if (d > hi) hi = d; if (u < u0) u0 = u; if (u > u1) u1 = u; if (Y > y) y = Y; if (X < a[0]) a[0] = X; if (X > b[0]) b[0] = X; if (Y < a[1]) a[1] = Y; if (Y > b[1]) b[1] = Y; if (Z < a[2]) a[2] = Z; if (Z > b[2]) b[2] = Z; }
+    if (!up && lo <= r.d && hi >= r.d) for (let k = Math.max(0, Math.floor((u0 - r.u0) / w)), e = Math.min(STEPS - 1, Math.floor((u1 - r.u0) / w)); k <= e; k++) if (y > top[k]) top[k] = y; }
+  return ridge = { key, m, info: R.info, top, w, a, b };
+}
+// Where the arrow holds the plane: over what was clicked, on the edge of the cut. When that is out of the picture, the nearest place that is in it.
+function cutSpot(c, r) {
+  if (drag && drag.cut === c && drag.spot) return drag.spot; const at = R.toLocal(c.at || c.pt), G = cutRidge(c, r), scr = p => R.project(R.toLocal(R.toWorld({ x: p[0], y: p[1], z: p[2] }))), fits = q => q[0] > 50 && q[0] < R.W - 50 && q[1] > 70 && q[1] < R.H - 50;
+  const put = c.kind === 'h' ? ([x, z]) => [x, r.d, z] : u => { const h = G.top[Math.max(0, Math.min(STEPS - 1, Math.floor((u - r.u0) / G.w)))]; return isFinite(h) ? [r.n[0] * r.d + r.t[0] * u, h, r.n[2] * r.d + r.t[2] * u] : null; };
+  const first = c.kind === 'h' ? [at.x, at.z] : c.at ? at.x * r.t[0] + at.z * r.t[2] : (r.u0 + r.u1) / 2, p0 = put(first); if (p0 && fits(scr(p0))) return p0;
+  let best = null, far = Infinity; const goal = p0 ? scr(p0) : [R.W / 2, R.H / 2], mid = [Math.max(50, Math.min(R.W - 50, goal[0])), Math.max(70, Math.min(R.H - 50, goal[1]))], see = p => { if (!p) return; const q = scr(p), d = Math.hypot(q[0] - mid[0], q[1] - mid[1]) + (fits(q) ? 0 : 1e5); if (d < far) { far = d; best = p; } };
+  if (c.kind === 'h') { const ray = R.aim(mid[0], mid[1]).ray, k = (r.d - ray.origin.y) / ray.direction.y; if (isFinite(k)) see([ray.origin.x + ray.direction.x * k, r.d, ray.origin.z + ray.direction.z * k]); } else for (let i = 0; i < STEPS; i++) see(put(r.u0 + (i + .5) * G.w));
+  return best || p0 || [r.n[0] * r.d + r.t[0] * (r.u0 + r.u1) / 2, r.b[1], r.n[2] * r.d + r.t[2] * (r.u0 + r.u1) / 2];
+}
+function cutArrow(c) {
+  const r = cutRoom(c), q = cutSpot(c, r), s = c.flip ? -1 : 1, k0 = r.d - (q[0] * r.n[0] + q[1] * r.n[1] + q[2] * r.n[2]), at = k => R.project(R.toLocal(R.toWorld({ x: q[0] + r.n[0] * (k0 + k), y: q[1] + r.n[1] * (k0 + k), z: q[2] + r.n[2] * (k0 + k) }))), a = at(0), b = at(R.unit), l = Math.hypot(b[0] - a[0], b[1] - a[1]) / R.unit; // while it is dragged the arrow keeps its height
+  return { a, s, dir: [(b[0] - a[0]) / R.unit, (b[1] - a[1]) / R.unit], l, spot: q };
+}
 function cutGrip(c) { const { a, s, dir, l } = cutArrow(c), k = l > 1e-3 ? 34 * s / l : 0; return [a[0] + dir[0] * k, a[1] + dir[1] * k]; }
 function cutDrag(x, y) { const { dir, l } = cutArrow(drag.cut); if (l < .02) return; putCut(drag.cut, drag.d + ((x - drag.x) * dir[0] + (y - drag.y) * dir[1]) / (l * l)); cutMoved(); }
 function drawCut(s, c) {
-  const r = cutRoom(c), pts = c.kind === 'h' ? [[r.a[0], r.d, r.a[2]], [r.b[0], r.d, r.a[2]], [r.b[0], r.d, r.b[2]], [r.a[0], r.d, r.b[2]]] : [[r.u0, r.a[1]], [r.u1, r.a[1]], [r.u1, r.b[1]], [r.u0, r.b[1]]].map(([u, y]) => [r.n[0] * r.d + r.t[0] * u, y, r.n[2] * r.d + r.t[2] * u]);
-  const p = pts.map(q => R.project(R.toLocal(R.toWorld({ x: q[0], y: q[1], z: q[2] })))); s('polygon', { points: p.map(q => q.join()).join(' '), class: 'cutplane' + (c.kind === 'h' ? ' level' : '') }); const { a } = cutArrow(c), g = cutGrip(c), w = Math.atan2(g[1] - a[1], g[0] - a[0]) * 180 / Math.PI;
-  s('path', { d: `M${a}L${g}`, class: 'cutstem' }); s('circle', { cx: g[0], cy: g[1], r: 13, class: 'cutgrip' }); s('path', { d: 'M-6 0H5M1 -4.500 5.500 0 1 4.500', transform: `translate(${g[0]} ${g[1]}) rotate(${w})`, class: 'cuthead' });
+  const r = cutRoom(c), G = cutRidge(c, r), [A, B] = isFinite(G.a[0]) ? [G.a, G.b] : [r.a, r.b], us = [A[0], B[0]].flatMap(x => [A[2], B[2]].map(z => x * r.t[0] + z * r.t[2])), U = [Math.min(...us), Math.max(...us)], pts = c.kind === 'h' ? [[A[0], r.d, A[2]], [B[0], r.d, A[2]], [B[0], r.d, B[2]], [A[0], r.d, B[2]]] : [[U[0], A[1]], [U[1], A[1]], [U[1], B[1]], [U[0], B[1]]].map(([u, y]) => [r.n[0] * r.d + r.t[0] * u, y, r.n[2] * r.d + r.t[2] * u]);
+  const p = pts.map(q => R.project(R.toLocal(R.toWorld({ x: q[0], y: q[1], z: q[2] })))); s('polygon', { points: p.map(q => q.join()).join(' '), class: 'cutplane' + (c.kind === 'h' ? ' level' : '') }); const { a, spot: o } = cutArrow(c), g = cutGrip(c), w = Math.atan2(g[1] - a[1], g[0] - a[0]) * 180 / Math.PI;
+  if (cutMode) return; // a click is about the picture now, and the arrow would be in its way
+  // A level cut has its frame far away, around the whole site: a piece of the plane is shown at the arrow.
+  if (c.kind === 'h') { const k = R.unit * 8; s('polygon', { points: [[-k, -k], [k, -k], [k, k], [-k, k]].map(([u, v]) => R.project(R.toLocal(R.toWorld({ x: o[0] + (c.a ? Math.cos(c.a * Math.PI / 180) * u - Math.sin(c.a * Math.PI / 180) * v : u), y: r.d, z: o[2] + (c.a ? Math.sin(c.a * Math.PI / 180) * u + Math.cos(c.a * Math.PI / 180) * v : v) }))).join()).join(' '), class: 'cutplane patch' }); }
+  s('path', { d: `M${a}L${g}`, class: 'cutstem case' }); s('path', { d: `M${a}L${g}`, class: 'cutstem' }); s('circle', { cx: a[0], cy: a[1], r: 4, class: 'cutfoot' }); s('circle', { cx: g[0], cy: g[1], r: 13, class: 'cutgrip' }); s('path', { d: 'M-6 0H5M1 -4.500 5.500 0 1 4.500', transform: `translate(${g[0]} ${g[1]}) rotate(${w})`, class: 'cuthead' });
 }
 function cutPanel() {
   const l = S.cuts || [], c = cutNow(), sc = scheme(), set = (fn, what = 'all') => { change(fn, what); panel(); overlay(); }, live = fn => { fn(); cutMoved(); overlay(); };
   const rows = l.map(q => el('div', { className: 'cutrow' + (q === c ? ' on' : '') }, el('button', { className: 'eye layer', innerHTML: EYE, 'aria-pressed': cutOn(q), title: cutOn(q) ? 'כיבוי במבט הזה' : 'הפעלה במבט הזה', 'aria-label': `${q.name} במבט הזה`, onclick: () => { if (!cutOn(q) && cutFull(sc)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); cutId = q.id; set(() => setCutOn(q, sc, !cutOn(q))); } }),
     el('input', { type: 'text', value: q.name, 'aria-label': 'שם החתך', onfocus: () => { if (cutId !== q.id) { cutId = q.id; cutMode = ''; panel(); overlay(); const i = $('.cutrow.on input'); if (i) i.focus(); } }, onchange: e => { const n = e.target.value.trim(); if (n) change(() => { q.name = n; }, 'marks'); else e.target.value = q.name; } }), el('button', { className: 'x', textContent: '×', title: 'מחיקת החתך', 'aria-label': 'מחיקת ' + q.name, onclick: () => { set(() => { S.cuts = l.filter(o => o !== q); if (!S.cuts.length) delete S.cuts; for (const s of S.schemes) setCutOn(q, s, false); }); if (cutId === q.id) cutId = null; panel(); overlay(); note(`"${q.name}" נמחק מכל המבטים`, false, ['ביטול', () => undo()]); } })));
   const intro = { new: 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.', only: 'לוחצים על הקבוצה שהחתך יחתוך. Shift ולחיצה מוסיפה עוד אחת.' }[cutMode] || (l.length ? '' : 'לוחצים על בניין: החתך עובר באמצעו, במקביל לקירות שלו.');
-  const out = [...(intro ? [el('p', { textContent: intro })] : []), ...rows, ...(l.length ? [el('button', { className: 'ghost', textContent: '+ חתך נוסף', 'aria-pressed': cutMode === 'new', onclick: () => { cutMode = cutMode === 'new' ? '' : 'new'; panel(); } })] : [])];
+  const out = [...(intro ? [el('p', { textContent: intro })] : []), ...rows, ...(l.length ? [el('button', { className: 'ghost', textContent: '+ חתך נוסף', 'aria-pressed': cutMode === 'new', onclick: () => { cutMode = cutMode === 'new' ? '' : 'new'; panel(); overlay(); } })] : [])];
   if (c && !cutOn(c)) out.push(el('p', { textContent: `"${c.name}" כבוי במבט הזה.` }), el('button', { id: 'cut-on', className: 'main', textContent: 'הפעלה במבט הזה', onclick: () => { if (cutFull(sc)) return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); cutMode = ''; set(() => setCutOn(c, sc, true)); } }), el('p', { className: 'dim', textContent: 'המיקום זהה בכל המבטים. הצביעה היא של כל מבט לעצמו.' }));
   if (c && cutOn(c)) {
     const r = cutRoom(c), quarter = () => set(() => { c.a = ((c.a || 0) + 90) % 360; const q = cutRoom(c); putCut(c, q.d <= q.lo || q.d >= q.hi ? (q.lo + q.hi) / 2 : q.d); });
@@ -468,7 +498,7 @@ function cutPanel() {
       el('div', { className: 'adds' }, el('button', { textContent: 'היפוך צד', title: 'מה שנחתך ומה שנשאר מתחלפים', onclick: () => set(() => { if (c.flip) delete c.flip; else c.flip = true; }) }), ...(c.kind === 'v' ? [el('button', { textContent: 'רבע סיבוב', onclick: quarter })] : [])),
       ...cutFaces(c, set),
       ...(c.kind === 'v' ? [check('חלוקה לקומות', !!cutSeen(c).floors, v => set(() => { const q = cutPaint(c); if (v) q.floors = true; else delete q.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `לצבע מהמקרא: דלי הצבע, ולחיצה על ${cutSeen(c).floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
-      el('h3', { textContent: 'מה נחתך' }), el('div', { className: 'seg' }, el('button', { textContent: 'הכול', 'aria-pressed': !c.only && cutMode !== 'only', onclick: () => { cutMode = ''; if (c.only) set(() => { delete c.only; }); else panel(); } }), el('button', { textContent: c.only ? (c.only.length > 1 ? `${c.only.length} קבוצות` : nameOf(c.only[0])) : 'רק קבוצה…', title: 'לחיצה, ואז בחירת הקבוצה בתמונה', 'aria-pressed': !!c.only || cutMode === 'only', onclick: () => { cutMode = cutMode === 'only' ? '' : 'only'; panel(); } })),
+      el('h3', { textContent: 'מה נחתך' }), el('div', { className: 'seg' }, el('button', { textContent: 'הכול', 'aria-pressed': !c.only && cutMode !== 'only', onclick: () => { cutMode = ''; if (c.only) set(() => { delete c.only; }); else { panel(); overlay(); } } }), el('button', { textContent: c.only ? (c.only.length > 1 ? `${c.only.length} קבוצות` : nameOf(c.only[0])) : 'רק קבוצה…', title: 'לחיצה, ואז בחירת הקבוצה בתמונה', 'aria-pressed': !!c.only || cutMode === 'only', onclick: () => { cutMode = cutMode === 'only' ? '' : 'only'; panel(); overlay(); } })),
       ...(S.schemes.length > 1 ? [el('h3', { textContent: 'פעיל במבטים, באותו מיקום' }), el('div', { className: 'cutviews' }, ...S.schemes.map(s => check(s.name, cutOn(c, s), v => { if (v && cutFull(s)) { panel(); return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); } set(() => setCutOn(c, s, v)); })))] : []));
   }
   return sec('חתך', ...out);
@@ -1199,7 +1229,7 @@ const grip = (it, x, y) => grips(it).map(g => ({ ...g, d: Math.hypot(g.at[0] - x
 function escape() { if ($('#note').classList.contains('bad')) note(''); if (bulb) { if (bulb.chosen.size) { bulb.chosen.clear(); return overlay(); } return setBulb(false); }
   if (stylus || popped) { stylus = null; popped = null; floatNow = ''; return overlay(); } if (lasso) { lasso = null; return overlay(); }
   if (drag && drag.saved) { S = JSON.parse(past.pop()); drag = null; point = null; if (!item(sel)) sel = null; after('marks'); return panel(); } // a drag that is given up goes back to where it began
-  if (tool === 'cut' && cutMode) { cutMode = ''; return panel(); } if (altMode) { altEnd(); return; }
+  if (tool === 'cut' && cutMode) { cutMode = ''; panel(); return overlay(); } if (altMode) { altEnd(); return; }
   if (tool === 'clean' && (box || marked.size)) { box = null; mark([]); return; }
   if (tool === 'paint' && ctx) { ctx = ctx.includes('/') ? ctx.slice(0, ctx.lastIndexOf('/')) : ''; aimed2 = null; panel(); return overlay(); }
   if (tool !== 'select') return setTool('select'); if (point !== null) point = null; else if (units.length) closeUnit(); else sel = null; panel(); overlay(); }
