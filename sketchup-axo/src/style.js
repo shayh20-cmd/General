@@ -1,6 +1,6 @@
 // How an element looks, apart from what it is and where: this is what the format painter carries, and what several elements can share.
 const LINE = ['line', 'lw', 'dash', 'noLine', 'a'];
-const LOOK = { area: ['type', 'noFill', 'round', ...LINE], arrow: ['type', 'own', 'round', ...LINE], shape: ['fill', 'noFill', ...LINE], pin: ['fill', 'color', 'noFill', ...LINE], text: ['size', 'deep', 'color', 'bg', 'plate', ...LINE], scatter: ['color', 'a'] };
+const LOOK = { area: ['type', 'noFill', 'round', ...LINE], arrow: ['type', 'own', 'round', ...LINE], shape: ['fill', 'noFill', ...LINE], pin: ['fix', 'fill', 'color', 'noFill', ...LINE], text: ['size', 'fix', 'deep', 'color', 'bg', 'plate', ...LINE], scatter: ['color', 'a'] };
 // Belongs to one element alone, so a change of it is not passed on to the others that are selected.
 const OWN = new Set(['id', 'kind', 'pts', 'z', 'seed', 'off', 'text', 'letter', 'what', 'n', 'turn', 'land', 'vertical', 'stand', 'up']);
 const copyOf = v => (v === undefined ? v : JSON.parse(JSON.stringify(v))), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

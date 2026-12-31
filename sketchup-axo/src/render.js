@@ -377,6 +377,11 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   }
   // 1% of the picture height at the depth of p, so icons keep one size in perspective.
   pageScale(p) { const f = this.focus, c = this.cam; return c.isPerspectiveCamera ? this.unit * Math.max(.02, p.clone().sub(c.position).dot(this.dir) / f.clone().sub(c.position).dot(this.dir)) : this.unit; }
+  // Texts and icons keep one size on the page. With `fix`, metres to 1% of the page when it was switched on, they belong to the model and grow as one comes closer.
+  pageAt(it) { return it.kind === 'pin' || it.stand ? this.pageScale(this.toLocal(it.pts[0])) : this.unit; }
+  scaleOf(it) { return it.fix > 0 && it.fix !== true ? it.fix : this.pageAt(it); }
+  pinTop(it) { return this.toLocal(it.pts[0]).add(V(0, this.scaleOf(it) * 9, 0)); }
+  pinReach(it) { return Math.max(6, this.H * .038 * this.scaleOf(it) / this.pageAt(it)); }
   toModel(v) { const o = this.m.origin; return [v.x + o[0], o[1] - v.z, v.y + o[2]]; }
   toLocal(p) { const o = this.m.origin; return V(p[0] - o[0], p[2] - o[2], -(p[1] - o[1])); }
   toWorld(v) { const o = this.m.origin; return [v.x + o[0], -v.z + o[1], v.y + o[2]]; }
@@ -445,17 +450,17 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
       } else if (it.kind === 'text') {
         if (!it.text) return; let list;
         if (it.stand) { // faces the viewer on a stem, like the icons
-          const k = this.pageScale(pts[0]), h = it.size * k, gap = it.stem === false ? 0 : k * 4, f = this.facing(), c = this.raise(pts[0], h * .7 + gap, gap, it.plate ? it.bg : it.color, z);
+          const k = this.scaleOf(it), h = it.size * k, gap = it.stem === false ? 0 : k * 4, f = this.facing(), c = this.raise(pts[0], h * .7 + gap, gap, it.plate ? it.bg : it.color, z);
           list = lettering(it, c, f, h, T.MeshBasicMaterial, pic); list.forEach(m => { m.material.depthTest = false; });
         } else {
           const n = this.normal(it.n), r = pts[1].clone().sub(pts[0]); r.addScaledVector(n, -r.dot(n)); if (r.lengthSq() < 1e-6) return; r.normalize(); const face = r.clone().cross(n); if (it.up ? face.dot(this.facing()[2]) < 0 : r.dot(this.facing()[0]) < 0) { r.negate(); face.negate(); }
-          if (it.up) list = [standing(it, pts[0].lerp(pts[1], .5), ...(it.up && n.dot(this.facing()[1]) < 0 ? [[r.clone().negate(), n.clone().negate(), face], it.size * u, true] : [[r, n, face], it.size * u]))]; // a body that stands on the surface: lit, in shadow and hidden like the volumes, and always turned so that it can be read
-          else { list = lettering(it, pts[0].lerp(pts[1], .5).addScaledVector(n, lift * 2), [r, n.clone().cross(r), n], it.size * u, T.MeshLambertMaterial, pic); list.forEach(m => this.flat(m.material)); }
+          if (it.up) list = [standing(it, pts[0].lerp(pts[1], .5), ...(it.up && n.dot(this.facing()[1]) < 0 ? [[r.clone().negate(), n.clone().negate(), face], it.size * this.scaleOf(it), true] : [[r, n, face], it.size * this.scaleOf(it)]))]; // a body that stands on the surface: lit, in shadow and hidden like the volumes, and always turned so that it can be read
+          else { list = lettering(it, pts[0].lerp(pts[1], .5).addScaledVector(n, lift * 2), [r, n.clone().cross(r), n], it.size * this.scaleOf(it), T.MeshLambertMaterial, pic); list.forEach(m => this.flat(m.material)); }
         }
         list.forEach((m, i) => { m.userData.id = it.id; m.renderOrder = z + i * .01; this.marks.add(m); });
         if (list.frame && it.line && !it.noLine) { const l = this.line(this.marks, list.frame, it.line, it.lw || 1.5, it.dash); if (it.stand) { l.material.transparent = true; l.material.depthTest = false; } else this.flat(l.material); l.renderOrder = z + .02; }
       } else if (it.kind === 'pin') {
-        const k = iconColors(it, st.pin === 'solid'), ps = this.pageScale(pts[0]), h = ps * 9, how = { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line, letter: it.letter, w: it.lw, dash: it.dash, a: it.a };
+        const k = iconColors(it, st.pin === 'solid'), ps = this.scaleOf(it), h = ps * 9, how = { ...k, fill: !it.noFill && k.fill, line: !it.noLine && k.line, letter: it.letter, w: it.lw, dash: it.dash, a: it.a };
         const draw = () => { const c = document.createElement('canvas'); c.width = c.height = 256; drawIcon(c.getContext('2d'), it.icon, how); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return { t }; }, { t } = pic ? pic(JSON.stringify([it.icon, hasPicture(it.icon), how]), draw) : draw();
         const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false })), p = pts[0]; s.position.copy(p).add(V(0, h, 0)); s.scale.setScalar(ps * 7.5); s.renderOrder = z; this.marks.add(s);
         const l = this.line(this.marks, [p.x, p.y, p.z, p.x, p.y + h - (it.noFill ? ps * 3.4 : 0), p.z], k.stem, 1.4); l.material.depthTest = false; l.material.transparent = true; l.renderOrder = z - .03;
@@ -641,14 +646,14 @@ float a=0.,b=0.;for(int i=0;i<16;i++){float t=float(i)*.3927;vec2 d=vec2(cos(t),
   // Screen rectangle of a drawn element, for telling which ones overlap.
   extent(it) {
     const q = [], add = (p, r = 0) => { const s = this.project(p); q.push([s[0] - r, s[1] - r], [s[0] + r, s[1] + r]); };
-    if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]); add(p); add(p.clone().add(V(0, this.pageScale(p) * 9, 0)), this.H * .038); }
+    if (it.kind === 'pin') { const p = this.toLocal(it.pts[0]); add(p); add(this.pinTop(it), this.pinReach(it)); }
     else { const v = V(), m = new T.Matrix4(); for (const o of this.marks.children) if (o.userData.id === it.id) { const g = o.geometry; if (o.isInstancedMesh) { g.computeBoundingBox(); const { min, max } = g.boundingBox; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); add(v.copy(min).applyMatrix4(m)); add(v.copy(max).applyMatrix4(m)); } } else { const p = g.attributes.position; for (let i = 0; i < p.count; i++) add(v.fromBufferAttribute(p, i).applyMatrix4(o.matrix)); } } }
     return [Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))];
   }
   overlaps(a, b) { const p = this.extent(a), q = this.extent(b); return p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]; }
   markHit(x, y, items) {
     const found = [], ray = this.aim(x, y), lies = it => it.kind === 'area' || it.kind === 'arrow' || it.kind === 'scatter' || ((it.kind === 'shape' || it.kind === 'text') && !it.stand); let wall; // what a volume hides cannot be clicked through it
-    for (const it of items) if (it.kind === 'pin') { const q = this.toLocal(it.pts[0]), p = q.clone().add(V(0, this.pageScale(q) * 9, 0)), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.H * .038) found.push(it); }
+    for (const it of items) if (it.kind === 'pin') { const p = this.pinTop(it), s = this.project(p); if (Math.hypot(s[0] - x, s[1] - y) < this.pinReach(it)) found.push(it); }
     for (const h of ray.intersectObjects(this.marks.children.filter(o => o.userData.id))) {
       const it = items.find(i => i.id === h.object.userData.id); if (!it || found.includes(it)) continue;
       if (lies(it)) { if (wall === undefined) { const w = this.hit(x, y, true); wall = w ? w.point.clone().sub(ray.ray.origin).dot(this.dir) : Infinity; } if (h.point.clone().sub(ray.ray.origin).dot(this.dir) > wall + this.unit) continue; }

@@ -775,7 +775,7 @@ function panel() {
     alone = one;
     if (it.kind === 'arrow') k.push(...arrowOpts(it, setAll, live), ...corners(list), ...(one ? landOpt(it) : []), el('button', { textContent: 'היפוך כיוון', onclick: () => setAll(() => list.forEach(q => { q.pts = [...q.pts].reverse(); })) }));
     if (it.kind === 'area') k.push(el('p', { textContent: `${one ? 'שטח' : 'שטח כולל'}: ${Math.round(list.reduce((n, q) => n + areaOf(R.areaLine(q)), 0)).toLocaleString()} מ"ר (בהיטל)` }), el('h3', { textContent: 'מילוי' }), itemWords(it, setAll), ...paintPick('area', it.type, (v, now) => { const go = () => { it.type = v; delete it.noFill; }; if (now) { go(); live(); } else setAll(go); }), ...(it.noFill ? [] : [seeThrough(it, .85, live)]), ...itemLine('קו מתאר', it, null, setAll, live), ...corners(list), ...(one ? landOpt(it) : []));
-    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...(one ? letterOpt(it.icon, it, true) : []), ...pinColors(it, setAll, live));
+    if (it.kind === 'pin') k.push(icons(it.icon, v => set('icon', v)), ...(one ? letterOpt(it.icon, it, true) : []), zoomOpt(it, setAll), ...pinColors(it, setAll, live));
     if (it.kind === 'text') k.push(...textOpts(it, setAll, live));
     if (it.kind === 'shape') k.push(...shapeOpts(it, setAll, live));
     if (it.kind === 'scatter') k.push(...plantOpts(it, live));
@@ -784,7 +784,7 @@ function panel() {
   if (tool === 'paint') have.paint = brushPanel(); else if (units.length) have.paint = unitPanel();
   if (it) { /* its own options, above */ } else if (tool === 'clean') have.item = cleanPanel(); else if (tool === 'cut') have.item = cutPanel(); else if (tool === 'alt') have.item = altPanel(); else if (tool === 'area') have.item = (sec('פוליגון', surf(), wordBar(plain, takePaint, ON_ITEM), ...paintPick('area', plain || fill, takePaint)));
   else if (tool === 'arrow' || tool === 'vert') have.item = (sec('סוג חץ', ...(tool === 'arrow' ? [surf()] : []), ...arrowTypes(arrow, v => { arrow = v; panel(); })));
-  else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
+  else if (tool === 'pin') have.item = (sec('אייקון', icons(icon, v => { icon = v; panel(); }), ...letterOpt(icon, pinNew), zoomOpt(pinNew, fn => { fn(); panel(); }), ...pinColors(pinNew, fn => { fn(); panel(); }, () => {})));
   else if (tool === 'shape') { sized(); have.item = (sec('צורות', ...shapeOpts(shapeNew, fn => { fn(); panel(); }, () => {}))); }
   else if (tool === 'text') have.item = (sec('טקסט', ...textOpts(txt, fn => { fn(); draft = null; panel(); overlay(); }, () => {})));
   else if (tool === 'scatter') have.item = (sec('עצים, אנשים ומכוניות', seg({ tree: 'עצים', man: 'אנשים', car: 'מכוניות' }, sca.what, v => { sca = PLANT[v]; panel(); }), ...plantOpts(sca, () => {})));
@@ -816,13 +816,17 @@ function typing(value, saved, put, empty, more = {}) {
 // The direction of a text on its surface, 0 to 180 degrees: a text turns itself to be read, so the other half is the same.
 const textFrame = o => { const n = R.normal(o.n), [a, b] = plane(n), p = o.pts.map(q => R.toLocal(q)), d = p[1].clone().sub(p[0]); return { a, b, n, mid: p[0].clone().lerp(p[1], .5), half: d.length() / 2, deg: ((Math.round(Math.atan2(d.dot(b), d.dot(a)) * 180 / Math.PI) % 180) + 180) % 180 }; };
 function turnText(o, dir) { const { a, b, n, mid, half } = textFrame(o), d = typeof dir === 'number' ? a.clone().multiplyScalar(Math.cos(dir * Math.PI / 180)).addScaledVector(b, Math.sin(dir * Math.PI / 180)) : dir.clone().addScaledVector(n, -dir.dot(n)); if (d.lengthSq() < 1e-4) return; d.normalize().multiplyScalar(half); o.pts = [mid.clone().sub(d), mid.clone().add(d)].map(q => R.toWorld(q)); }
+// Either one size on the page at any distance, or a size in the model. Switching it changes nothing in the picture at that moment.
+const zoomOpt = (o, set) => { const c = check('הגודל משתנה עם הזום', !!o.fix, v => set(() => {
+  if (v) o.fix = o.id ? R.pageAt(o) : true; else { if (o.size && o.fix > 0 && o.fix !== true) o.size = +Math.max(.6, Math.min(o.up ? 30 : 8, o.size * o.fix / R.pageAt(o))).toFixed(2); delete o.fix; } }));
+  c.title = 'מסומן: גדל וקטן יחד עם המודל. לא מסומן: אותו גודל על הדף בכל מרחק'; return c; };
 function textOpts(o, set, live) {
   // Text on a surface, lying or standing, runs between two points; one that faces the viewer hangs over one.
   const up = !!o.up && !o.stand, way = o.stand ? 'stand' : up ? 'up' : 'lie';
   const turn = () => { const p = o.pts.map(q => R.toLocal(q)); if (o.stand) o.pts = [R.toWorld(p.length > 1 ? p[0].clone().lerp(p[1], .5) : p[0])]; else { const n = R.normal(o.n), r = R.facing()[0]; r.addScaledVector(n, -r.dot(n)).normalize().multiplyScalar(R.unit * 6); o.pts = [p[0].clone().sub(r), p[0].clone().add(r)].map(q => R.toWorld(q)); } point = null; };
   return [...(!alone ? [] : [row('טקסט', typing(o.text, !!o.id, v => { o.text = v; live(); }, o.id ? 'טקסט ריק לא נשמר. למחיקת הטקסט: Delete' : ''))]),
     ...(!alone ? [] : [seg({ lie: 'שוכב', up: 'עומד', stand: 'מול הצופה' }, way, v => { if (v !== way) set(() => { const was = !!o.stand; o.stand = v === 'stand'; o.up = v === 'up'; if (!o.up) o.size = Math.min(8, o.size); if (o.id && was !== o.stand) turn(); delete o.z; }); })]), ...(alone && o.stand ? [check('קו שמחבר לקרקע', o.stem !== false, v => set(() => { o.stem = v; }))] : []),
-    row('גודל', range(o.size, .6, up ? 30 : 8, .1, v => { o.size = v; live(); })), ...(up ? [row('עובי', range(o.deep ?? 20, 2, 100, 1, v => { o.deep = v; live(); }, '%'))] : []),
+    row('גודל', range(o.size, .6, up ? 30 : 8, .1, v => { o.size = v; live(); })), zoomOpt(o, set), ...(up ? [row('עובי', range(o.deep ?? 20, 2, 100, 1, v => { o.deep = v; live(); }, '%'))] : []),
     ...(alone && o.id && !o.stand && o.pts.length > 1 ? [row('כיוון', range(textFrame(o).deg, 0, 180, 1, v => { turnText(o, v); live(); }, '°')), el('div', { className: 'adds' }, el('button', { textContent: 'מול המבט', title: 'מסובב את הטקסט לעבר הזווית הנוכחית', onclick: () => set(() => turnText(o, R.facing()[0])) }), el('button', { textContent: 'רבע סיבוב', onclick: () => set(() => turnText(o, (textFrame(o).deg + 90) % 180)) }))] : []),
     ...(alone && !o.id && !o.stand ? [el('p', { className: 'dim', textContent: 'שתי לחיצות על המשטח קובעות את המקום ואת הכיוון. אפשר לסובב אחר כך.' })] : []),
     el('div', { className: 'paint' }, swatch('text', 'צבע הטקסט', o.color, v => { o.color = v; live(); }), ...(up ? [] : [el('i'), swatch('area', 'צבע הרקע', o.bg || '#ffffff', v => { o.bg = v; o.plate = true; $('[data-none=plate]').setAttribute('aria-pressed', 'false'); live(); }),
@@ -882,7 +886,7 @@ function shapeOpts(o, set, live) {
     ...standOpts(o, set, () => { o.rot = o.stand ? 0 : o.turn || 0; }), bar('רוחב', 'w'), bar(o.stand ? 'גובה' : 'אורך', 'd'), ...(o.id ? [bar('סיבוב', 'rot', 0, 360, 1)] : []), el('h3', { textContent: 'מילוי' }), itemWords(o, set), ...paintPick('fill', o.fill, (v, now) => { const go = () => { o.fill = v; delete o.noFill; }; if (now) { go(); live(); } else set(go); }, null, ['plain', 'tex']), ...(o.noFill ? [] : [seeThrough(o, o.stand ? 1 : .9, live)]), ...itemLine('קו מתאר', o, { c: '#1f2a33', w: 1.5 }, set, live)];
 }
 // A new element shows even when its layer was off.
-function add(it) { if (cutAway(it, R.m.planes, p => R.toLocal(p))) it.free = true; const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); select([it.id]); panel(); overlay(); } // what was just made stays selected
+function add(it) { if (it.fix === true) it.fix = R.pageAt(it); if (cutAway(it, R.m.planes, p => R.toLocal(p))) it.free = true; const sc = scheme(), key = drawnKey(it), was = isHidden(it, sc.hide); change(() => { sc.items.push(it); if (was) delete sc.hide[key]; }, 'marks'); if (was) note(`השכבה "${DRAWN[key.slice(2)]}" הייתה מוסתרת במבט הזה והוצגה מחדש`); select([it.id]); panel(); overlay(); } // what was just made stays selected
 // ---------- layers: what this diagram shows
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="s" cx="12" cy="12" r="2.800"/><path class="off" d="M4 20 20 4"/></svg>';
 // A tree: every view is a folder, with the layers of the model and what was drawn on it; drawn kinds open to single elements.

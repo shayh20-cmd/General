@@ -179,7 +179,7 @@ export function createVideo(app) {
   function gone(part) { const c = clips[shown], d = c.u.anim.value.image.data, o = (part * ROWS + 1) * 4; return c.later.has(part) || (d[o] !== 0 && d[o + 1] <= 0); }
   function targets(e) {
     const r = R(), b = $('#frame').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, all = clips[shown].marks.children.filter(g => g.visible && g.userData.it && S().schemes[shown].items.some(q => q.id === g.userData.it.id));
-    const pin = all.find(g => g.userData.it.kind === 'pin' && g.scale.x > .5 && (p => Math.hypot(p[0] - x, p[1] - y) < r.H * .038)(r.project(r.toLocal(g.userData.it.pts[0]).add({ x: 0, y: r.pageScale(r.toLocal(g.userData.it.pts[0])) * 9, z: 0 })))); if (pin) return [{ key: pin.userData.it.id, it: pin.userData.it }];
+    const pin = all.find(g => g.userData.it.kind === 'pin' && g.scale.x > .5 && (p => Math.hypot(p[0] - x, p[1] - y) < r.pinReach(g.userData.it))(r.project(r.pinTop(g.userData.it)))); if (pin) return [{ key: pin.userData.it.id, it: pin.userData.it }];
     return under(e, all);
   }
   const levelOf = l => { const c = clips[shown].cast; for (const k of ['vol', 'size', 'out']) { const n = l.findIndex(q => c.some(a => a.k === k && a.id === q.key)); if (n >= 0) return n; } return Math.max(0, l.findIndex(q => known(q.key))); };
