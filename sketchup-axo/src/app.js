@@ -15,6 +15,7 @@ import { createVideo } from './video.js';
 import { sortCard, sorting } from './sort.js';
 import { orbit, pan, zoom, flip, frame as frameAll } from './orbit.js';
 import { hiddenItems, hiddenThings, unhide } from './bulb.js';
+import { outline as groupTree, parents, isOff, hideGroups, showGroups } from './outline.js';
 import { placed, altKey, shownOpt, moveOf, holds, live, synced, around as groupsOf } from './alts.js';
 import { DRAWN, drawnKey, isHidden, modelLayers } from './layers.js';
 import { CUT_COLOR, MOST, cutAway, isCap, normalOf } from './section.js';
@@ -762,10 +763,11 @@ function mixedPanel(list) {
     opacity(list[0].a ?? 1, v => live(q => { q.a = v; })), ...(lined.length ? lineBox('קו מתאר', lineOf(lined[0]), (q, now) => { const go = i => { if (hasLine(i)) outline(i, q); }; now ? live(go) : set(go); }) : []), ...itemActs(list));
 }
 function panel() {
+  peek = null;
   document.querySelectorAll('#tools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tool)); $('#hint').textContent = bulb ? 'לחיצה על אלמנט ורוד מסמנת אותו, ולחיצה נוספת מבטלת · "החזרת המסומנים" מציגה אותם שוב במבט הזה · Esc: סיום' : TOOLS[tool][1];
   if (units.length && (sel || tool !== 'select')) { const c = ctx; dropUnits(); if (tool === 'paint') ctx = c; } else if (!units.length && tool !== 'paint') ctx = '';
   const st = S.style, have = {}, list = tool === 'select' ? chosen() : [], it = list[0], sc = scheme(), others = list.slice(1); floatNow = ''; float(); // while drawing, the panel is for the next element and the small bar for the last one
-  if (part === 'layers') have.views = layers();
+  if (part === 'layers') have.views = (treeBy === 'groups' && groupsPanel()) || layers();
   if (it && others.some(q => q.kind !== it.kind)) have.item = mixedPanel(list);
   else if (it) {
     let was = clone(it); const spread = () => { if (!others.length) return; pass(was, it, others); was = clone(it); }; // what is done to one is done to all
@@ -930,9 +932,33 @@ function layers() {
         el('button', { className: 'act', innerHTML: BIN, 'aria-label': 'מחיקת ' + s.name, title: S.schemes.length < 2 ? 'חייב להישאר מבט אחד' : 'מחיקה', disabled: S.schemes.length < 2, onclick: () => dropView(k) })])), ...out);
   });
   const sc = scheme(), any = Object.keys(sc.hide || {}).length || sc.items.some(q => q.off) || Object.values(sc.paint).some(q => q.m === 'h'), tree = el('div', { className: 'tree', onscroll: e => { treeTop = e.target.scrollTop; } }, ...views); requestAnimationFrame(() => { tree.scrollTop = treeTop; });
-  return sec('מה מוצג בכל מבט', tree, el('div', { className: 'pair' },
+  return sec('מה מוצג בכל מבט', ...treeSeg(), tree, el('div', { className: 'pair' },
     el('button', { textContent: 'הצגת הכול', title: 'במבט הנוכחי: שכבות, אלמנטים וחלקים של המודל', disabled: !any, onclick: () => put('', 'all', () => { delete sc.hide; bring(sc); sc.items.forEach(q => { delete q.off; }); }) }),
     el('button', { textContent: 'החלה על כל המבטים', title: 'מעתיק את מצב השכבות של המבט הנוכחי', disabled: S.schemes.length < 2, onclick: () => { change(() => S.schemes.forEach(s => { s.hide = { ...sc.hide }; })); note(`אותן שכבות מוצגות עכשיו בכל ${S.schemes.length} המבטים`); panel(); } })));
+}
+// The groups of the model in the open view, as in the Outliner. A row under the pointer is marked in the picture, a click picks the group, Shift adds to it.
+const groupOpen = new Set(), groupMore = new Map(); let groupFind = '', groupTop = 0, groupLast = '', peek = null, treeBy = 'layers';
+const treeSeg = () => (groupTree(raw).count ? [seg({ layers: 'מבטים ושכבות', groups: 'קבוצות' }, treeBy, v => { treeBy = v; panel(); })] : []);
+const visible = () => { if (R.info !== visible.of) { const on = visible.on = new Set(); visible.of = R.info; R.info.forEach((q, i) => { const P = R.m.parts[R.m.faces[i].part]; if (q.mode !== 'h' && !P.alias) on.add(P.key); }); for (const k of [...on]) for (const p of parents(k)) on.add(p); } return visible.on; };
+function groupsPanel() {
+  const t = groupTree(raw), sc = scheme(); if (!t.count) return null;
+  const picked = new Set(units.filter(u => u.kind === 'group').map(u => u.k)), last = units.length && units[units.length - 1].kind === 'group' ? units[units.length - 1].k : ''; let show = '';
+  if (last !== groupLast) { groupLast = last; if (last && t.all.has(last)) { show = last; for (const k of [...parents(last), last]) { const n = t.all.get(k); if (k !== last) groupOpen.add(k); if (n.fold) { groupOpen.add(n.fold); if (n.nr > (groupMore.get(n.fold) || 60)) groupMore.set(n.fold, n.nr); } } } }
+  const box = el('div', { className: 'tree groups', onscroll: e => { groupTop = e.target.scrollTop; }, onmouseleave: () => { if (peek) { peek = null; overlay(); } } }), row = (at, fn) => { fill(); const b = box.querySelector(`[data-k="${CSS.escape(at)}"]`); if (b) b.focus({ preventScroll: true }); if (fn) fn(); };
+  const put = (at, fn) => { change(fn, 'all'); panel(); const b = document.querySelector(`.groups [data-k="${CSS.escape(at)}"]`); if (b) b.focus({ preventScroll: true }); };
+  const design = k => { for (const a of altSets()) { const o = live(a).find(q => q.id === k); if (o) return [a, o]; } return null; };
+  const pick = (k, more) => { if (tool !== 'select') setTool('select'); sel = null; const u = group(R.m, k); ctx = parents(k).pop() || ''; setUnits(!more ? [u] : picked.has(k) ? units.filter(q => q.k !== k) : [...units, u]); part = 'layers'; panel(); overlay(); const b = document.querySelector(`.groups [data-k="${CSS.escape('=' + k)}"]`); if (b) b.focus({ preventScroll: true }); };
+  const line = (n, deep, flat) => {
+    const id = n.list ? n.fold : n.k, keys = n.list ? n.list.map(q => q.k) : [n.k], label = n.list ? n.name : n.nr && !flat ? `${n.name} ${n.nr}` : n.name, open = groupOpen.has(id), alt = !n.list && design(n.k), holder = !n.list && raw.holders.has(n.k), off = alt ? shownOpt(alt[0], sc) !== alt[1] : keys.every(k => isOff(sc.paint, k)), there = keys.some(k => visible().has(k));
+    const eye = holder ? el('span', { className: 'eye' }) : el('button', { className: 'eye', innerHTML: EYE, 'data-k': 'e' + id, 'aria-pressed': !off, 'aria-label': `הצגת ${label}`, title: alt ? (off ? 'הצגת החלופה הזו במקום האחרת' : 'החלופה שמוצגת במבט הזה') : off ? 'הצגה' : 'הסתרה', onclick: () => put('e' + id, () => { if (alt) setAlt(alt[0], sc, off ? alt[1].id : ''); else (off ? showGroups : hideGroups)(sc.paint, keys); }) });
+    return el('div', { className: 'group' + (there ? '' : ' dim'), style: `padding-inline-start:${deep * 14}px`, onmouseenter: () => { peek = n.list || holder || !there ? null : group(R.m, n.k); overlay(); } },
+      n.kids.length && !flat ? el('button', { className: 'caret', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>', 'data-k': '>' + id, 'aria-expanded': open, 'aria-label': 'פתיחת ' + label, onclick: () => { open ? groupOpen.delete(id) : groupOpen.add(id); row('>' + id); } }) : el('span', { className: 'caret' }), eye,
+      el('button', { className: 'pick', 'data-k': '=' + id, 'aria-pressed': picked.has(n.k), title: n.list || holder ? 'פתיחה' : there ? 'בחירה בתמונה' : off ? 'מוסתר במבט הזה' : 'לא נראה במבט הזה: מוסתר דרך שכבה, חלופה או קבוצה', onclick: e => { if (n.list || holder) { open ? groupOpen.delete(id) : groupOpen.add(id); return row('=' + id); } if (!there) return note(`"${label}" לא מוצג במבט הזה`); pick(n.k, e.shiftKey); } }, label, ...(n.list ? [el('small', { textContent: ` ${n.list.length}` })] : []), ...(flat && parents(n.k).length ? [el('small', { textContent: ' · ' + parents(n.k).map(k => t.all.get(k).name).join(' › ') })] : [])));
+  };
+  const walk = (l, deep) => l.flatMap(n => { const out = [line(n, deep)], id = n.list ? n.fold : n.k; if (n.kids.length && groupOpen.has(id)) { const max = n.list ? groupMore.get(id) || 60 : Infinity; out.push(...walk(n.kids.slice(0, max), deep + 1)); if (n.kids.length > max) out.push(el('button', { className: 'more', textContent: `עוד ${Math.min(60, n.kids.length - max)} מתוך ${n.kids.length - max}`, onclick: () => { groupMore.set(id, max + 60); fill(); } })); } return out; });
+  const fill = () => { const q = groupFind.trim().toLowerCase(), hits = q && [...t.all.values()].filter(n => n.name.toLowerCase().includes(q)), top = groupTop; box.replaceChildren(...(q ? [...hits.slice(0, 80).map(n => line(n, 0, true)), ...(hits.length ? hits.length > 80 ? [el('p', { className: 'dim', textContent: `ועוד ${hits.length - 80}. כדאי לדייק את החיפוש` })] : [] : [el('p', { className: 'dim', textContent: 'אין קבוצה בשם הזה' })])] : walk(t.top, 0))); box.scrollTop = top; };
+  fill(); requestAnimationFrame(() => { box.scrollTop = groupTop; const b = show && box.querySelector(`[data-k="${CSS.escape('=' + show)}"]`); if (b) { const d = b.offsetTop - box.offsetTop; if (d < box.scrollTop || d > box.scrollTop + box.clientHeight - 30) box.scrollTop = d - box.clientHeight / 2; } });
+  return sec(`מה מוצג במבט "${sc.name}"`, ...treeSeg(), el('p', { className: 'dim', textContent: 'הקבוצות של סקצ\'אפ, כמו ב־Outliner. העין מסתירה במבט הזה בלבד, ולחיצה על שם בוחרת בתמונה.' }), ...(t.count > 12 ? [el('input', { type: 'search', className: 'find-group', placeholder: 'חיפוש לפי שם', 'aria-label': 'חיפוש קבוצה לפי שם', value: groupFind, oninput: e => { groupFind = e.target.value; groupTop = 0; fill(); } })] : []), box, el('button', { textContent: 'הצגת כל הקבוצות', title: 'במבט הנוכחי', disabled: !Object.values(sc.paint).some(q => q.m === 'h'), onclick: () => { change(() => bring(sc), 'all'); panel(); } }));
 }
 // Copy and paste of an element, between views too; it lands exactly where it was.
 let clip = null;
@@ -1250,7 +1276,7 @@ function unitBox(u) { const q = R.m; if (u.boxed !== q) { u.boxed = q; u.box = b
 function drawBox(s, u, cls) { const l = unitBox(u).map(e => e.map(p => R.project(R.toLocal(R.toWorld(p))))); s('path', { d: l.map(([a, b]) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`).join(''), class: cls }); }
 let openUnit2 = null;
 function overlay() {
-  const o = $('#over'); if (!S || !R.cam) return; document.body.classList.toggle('drafting', !!draft); bulbSync(); const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : units.length === 1 && isLand(units[0]) ? 0 : 1); /* land keeps its colours in sight while they are being set */ o.replaceChildren(); o.dataset.tool = tool;
+  const o = $('#over'); if (!S || !R.cam) return; document.body.classList.toggle('drafting', !!draft); bulbSync(); const marked2 = exporting || film.on ? [] : tool === 'paint' ? (aimed2 ? [aimed2] : []) : peek && peek.m === R.m ? [peek] : units; R.pickRing(bare === 'line' ? [] : marked2, bare ? 0 : tool === 'paint' ? .5 : units.length === 1 && isLand(units[0]) ? 0 : 1); /* land keeps its colours in sight while they are being set */ o.replaceChildren(); o.dataset.tool = tool;
   const s = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) n.setAttribute(k, a[k]); o.append(n); return n; };
   if (tool === 'clean') return drawLines(s); if (tool === 'cut' && !exporting && !film.on) { const c = cutNow(); if (c && cutOn(c)) drawCut(s, c); } if (altMode && !exporting && !film.on) drawAlts(s);
   if (draft) { const p = [...draft.pts, ...(hover ? [hover] : [])].map(v => R.project(v)); s(tool === 'area' ? 'polygon' : 'polyline', { points: p.map(q => q.join()).join(' '), class: 'draft' }); p.forEach((q, i) => s('circle', { cx: q[0], cy: q[1], r: !i && hover === draft.pts[0] ? 8 : 4, class: 'dot' })); }
