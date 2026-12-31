@@ -432,7 +432,25 @@ function newCut(x, y) {
 function cutClick(e, x, y) {
   const c = cutNow(), g = c && cutOn(c) && cutGrip(c); if (g && Math.hypot(g[0] - x, g[1] - y) < 16) { drag = { cut: c, x, y, before: JSON.stringify(S), d: cutRoom(c).d }; $('#over').setPointerCapture(e.pointerId); return; }
   if (cutMode === 'only' && c) { const h = R.hit(x, y); if (!h) return; const P = model.parts[h.part], k = P.alias ? P.key : P.key.split('/')[0], had = c.only || []; change(() => { const l = e.shiftKey ? (had.includes(k) ? had.filter(q => q !== k) : [...had, k]) : [k]; if (l.length) c.only = l; else delete c.only; const r = cutRoom(c); if (r.d <= r.lo + .02 || r.d >= r.hi - .02) putCut(c, (r.lo + r.hi) / 2); }); if (!e.shiftKey) cutMode = ''; panel(); return overlay(); }
+  if (cutMode === 'fill' && c && cutOn(c)) return cutFill(c, R.hit(x, y), e.shiftKey);
   if (cutMode === 'new' || !c || !cutOn(c)) return newCut(x, y); const h = R.hit(x, y); if (!h) return; const n = normalOf({ ...c, flip: false }); change(() => putCut(c, h.point.x * n[0] + h.point.y * n[1] + h.point.z * n[2])); panel(); overlay();
+}
+// The colour goes to the whole group under the click, wherever the cut goes through it; with Shift only to the innermost one. '' takes a colour off.
+let cutTint = '#d2512c'; const TINTS = ['#d2512c', '#e3a33b', '#6f9a5b', '#3f7fa6', '#7b5ea7', '#8d8782', CUT_COLOR, '#ffffff'], capsIn = (c, k) => R.m.faces.some(f => f.cap === c.id && holds(R.m, { keys: [k] }, R.m.parts[f.part]));
+function cutFill(c, h, deep) {
+  if (!h) return; const P = R.m.parts[h.part], k = P.alias || deep ? P.key : P.key.split('/')[0]; if (!capsIn(c, k)) return note('הקבוצה הזו לא נחתכת. לוחצים על קבוצה שהחתך עובר בה', true);
+  change(() => { const g = Object.fromEntries(Object.entries(c.groups || {}).filter(([q]) => q !== k && !q.startsWith(k + '/'))); if (cutTint) g[k] = cutTint; if (Object.keys(g).length) c.groups = g; else delete c.groups; }, 'base'); panel(); overlay();
+}
+function cutFaces(c, set) {
+  const rest = name => el('div', { className: 'paint' }, swatch('fill', name, c.color, v => { c.color = v; after('base'); }), ...chips([CUT_COLOR, '#d2512c', '#8d8782', '#ffffff'], name, c.color, v => set(() => { c.color = v; }, 'base'))), out = [el('h3', { textContent: 'הפנים של החתך' }), seg({ one: 'צבע אחד', group: 'לפי הקבוצה', free: 'חופשי' }, c.fill || 'one', v => { cutMode = v === 'free' && cutOn(c) ? 'fill' : ''; set(() => { if (v === 'one') delete c.fill; else c.fill = v; }, 'base'); })];
+  if (!c.fill) return [...out, rest('צבע החתך')];
+  if (c.fill === 'group') return [...out, el('p', { className: 'dim', textContent: 'כל קבוצה נחתכת בצבע שלה במבט הזה. קבוצה שלא נצבעה מקבלת את צבע החומר שלה בסקצ\'אפ, ובלי חומר:' }), rest('קבוצות בלי צבע')];
+  const at = cutMode === 'fill', g = Object.entries(c.groups || {}), pick = v => { cutTint = v; if (cutOn(c)) cutMode = 'fill'; panel(); overlay(); };
+  out.push(el('div', { className: 'paint' }, swatch('fill', 'הצבע שצובעים בו', cutTint || CUT_COLOR, v => { cutTint = v; if (cutOn(c)) cutMode = 'fill'; }), ...chips(TINTS, 'צביעה ב', at ? cutTint : null, pick)),
+    el('div', { className: 'adds' }, el('button', { textContent: 'צביעה בתמונה', disabled: !cutOn(c), 'aria-pressed': at && !!cutTint, onclick: () => { if (at && cutTint) { cutMode = ''; panel(); overlay(); } else pick(cutTint || TINTS[0]); } }), el('button', { textContent: 'הסרת צבע', disabled: !cutOn(c), 'aria-pressed': at && !cutTint, onclick: () => pick('') })),
+    el('p', { className: 'dim', textContent: at ? 'לוחצים על קבוצה בתמונה. Shift ולחיצה: רק החלק הפנימי שלה. Esc לסיום.' : 'כשהצביעה כבויה, לחיצה בתמונה מזיזה את החתך.' }));
+  for (const [k, v] of g) out.push(el('div', { className: 'cutrow tint' }, swatch('fill', 'צבע של ' + nameOf(k), v, n => { c.groups[k] = n; after('base'); }), el('span', { textContent: nameOf(k) }), el('button', { className: 'x', textContent: '×', title: 'הסרת הצבע', 'aria-label': 'הסרת הצבע של ' + nameOf(k), onclick: () => set(() => { delete c.groups[k]; if (!Object.keys(c.groups).length) delete c.groups; }, 'base') })));
+  return [...out, el('p', { className: 'dim', textContent: g.length ? 'שאר הקבוצות:' : 'קבוצות שעוד לא נצבעו:' }), rest('שאר הקבוצות')];
 }
 // The handle: an arrow in the middle of the plane, towards the side that is open.
 function cutArrow(c) { const r = cutRoom(c), s = c.flip ? -1 : 1, u = (r.u0 + r.u1) / 2, p = c.kind === 'h' ? [(r.a[0] + r.b[0]) / 2, r.d, (r.a[2] + r.b[2]) / 2] : [r.n[0] * r.d + r.t[0] * u, r.b[1], r.n[2] * r.d + r.t[2] * u], at = k => R.project(R.toLocal(R.toWorld({ x: p[0] + r.n[0] * k, y: p[1] + r.n[1] * k, z: p[2] + r.n[2] * k }))), a = at(0), b = at(R.unit), l = Math.hypot(b[0] - a[0], b[1] - a[1]) / R.unit; return { a, s, dir: [(b[0] - a[0]) / R.unit, (b[1] - a[1]) / R.unit], l }; }
@@ -456,8 +474,8 @@ function cutPanel() {
       row('מיקום', range(Math.round((r.d - r.lo) * 100) / 100, 0, Math.round((r.hi - r.lo) * 100) / 100, .05, v => live(() => putCut(c, r.lo + v)), ' מ\'')),
       ...(c.kind === 'v' ? [row('כיוון', range(Math.round((c.a || 0) * 2) / 2, 0, 360, .5, v => live(() => { c.a = v % 360; }), '°'))] : []),
       el('div', { className: 'adds' }, el('button', { textContent: 'היפוך צד', title: 'מה שנחתך ומה שנשאר מתחלפים', onclick: () => set(() => { if (c.flip) delete c.flip; else c.flip = true; }) }), ...(c.kind === 'v' ? [el('button', { textContent: 'רבע סיבוב', onclick: quarter })] : [])),
-      el('h3', { textContent: 'הפנים של החתך' }), el('div', { className: 'paint' }, swatch('fill', 'צבע החתך', c.color, v => { c.color = v; after('base'); }), ...chips([CUT_COLOR, '#d2512c', '#8d8782', '#ffffff'], 'צבע החתך', c.color, v => set(() => { c.color = v; }, 'base'))),
-      ...(c.kind === 'v' ? [check('חלוקה לקומות', !!c.floors, v => set(() => { if (v) c.floors = true; else delete c.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `כדי לצבוע בתוך החתך: דלי הצבע, ולחיצה על ${c.floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
+      ...cutFaces(c, set),
+      ...(c.kind === 'v' ? [check('חלוקה לקומות', !!c.floors, v => set(() => { if (v) c.floors = true; else delete c.floors; }, 'base'))] : []), el('p', { className: 'dim', textContent: `לצבע מהמקרא: דלי הצבע, ולחיצה על ${c.floors && c.kind === 'v' ? 'קומה' : 'הפנים החתוכות'}.` }),
       el('h3', { textContent: 'מה נחתך' }), el('div', { className: 'seg' }, el('button', { textContent: 'הכול', 'aria-pressed': !c.only && cutMode !== 'only', onclick: () => { cutMode = ''; if (c.only) set(() => { delete c.only; }); else panel(); } }), el('button', { textContent: c.only ? (c.only.length > 1 ? `${c.only.length} קבוצות` : nameOf(c.only[0])) : 'רק קבוצה…', title: 'לחיצה, ואז בחירת הקבוצה בתמונה', 'aria-pressed': !!c.only || cutMode === 'only', onclick: () => { cutMode = cutMode === 'only' ? '' : 'only'; panel(); } })),
       ...(S.schemes.length > 1 ? [el('h3', { textContent: 'פעיל במבטים' }), el('div', { className: 'cutviews' }, ...S.schemes.map(s => check(s.name, cutOn(c, s), v => { if (v && cutFull(s)) { panel(); return note(`עד ${MOST} חתכים פעילים במבט אחד`, true); } set(() => setCutOn(c, s, v)); })))] : []));
   }

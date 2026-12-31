@@ -1,5 +1,5 @@
 // Section cuts. A cut is a plane that takes away what is on one side of it; what it goes through is closed with a face of its own colour, which can be painted.
-// state.cuts: { id, name, kind: 'v' | 'h', a: angle of the side that goes, flip, pt: a point on the plane (metres, up is third), color, only: groups or null, floors }. scheme.cuts: { id: true }.
+// state.cuts: { id, name, kind: 'v' | 'h', a: angle of the side that goes, flip, pt: a point on the plane (metres, up is third), color, only: groups or null, floors, fill: nothing for one colour, 'group' for that of each group, 'free' for those in `groups`: { group: colour } }. scheme.cuts: { id: true }.
 import { ShapeUtils, Vector2 } from 'three';
 import { divide, slabs } from './pieces.js';
 import { landParts } from './topo.js';
@@ -9,6 +9,15 @@ export const cutsIn = (state, sc) => (sc.cuts && state.cuts ? state.cuts.filter(
 // Towards the side that is taken away.
 export const normalOf = c => { const s = c.flip ? -1 : 1, a = (c.a || 0) * Math.PI / 180; return c.kind === 'h' ? [0, s, 0] : [Math.cos(a) * s, 0, Math.sin(a) * s]; };
 const touches = (P, keys) => !keys || keys.some(k => (P.alias ? P.alias.includes(k) || P.key === k : P.key === k || P.key.startsWith(k + '/')));
+// The colour that was given to the group of a part, or to the nearest one around it; undefined for none.
+export function ownColor(c, P) { const g = c.groups; if (c.fill !== 'free' || !g) return undefined; if (P.alias) return g[P.key] || P.alias.map(k => g[k]).find(Boolean); for (let k = P.key; k; k = k.slice(0, Math.max(0, k.lastIndexOf('/')))) if (g[k]) return g[k]; }
+// The material that covers most of each part, or -1.
+const covers = new WeakMap();
+export function materials(m) {
+  let l = covers.get(m.triFace); if (l) return l; const by = m.parts.map(() => new Map()), p = m.pos;
+  for (let t = 0; t < m.tris; t++) { const f = m.faces[m.triFace[t]]; if (!f || f.cap) continue; const o = t * 9, u = [p[o + 3] - p[o], p[o + 4] - p[o + 1], p[o + 5] - p[o + 2]], v = [p[o + 6] - p[o], p[o + 7] - p[o + 1], p[o + 8] - p[o + 2]], q = by[f.part]; q.set(f.color, (q.get(f.color) || 0) + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])); }
+  l = by.map(q => { let c = -1, a = 0; for (const [k, s] of q) if (k >= 0 && s > a) { a = s; c = k; } return c; }); covers.set(m.triFace, l); return l;
+}
 export function planeOf(m, c, toLocal) { const n = normalOf(c), p = toLocal(c.pt); return { id: c.id, n, d: n[0] * p.x + n[1] * p.y + n[2] * p.z, flat: c.kind === 'h', floors: !!c.floors && c.kind !== 'h', on: Uint8Array.from(m.parts, P => +touches(P, c.only)), all: !c.only }; }
 export const cutKey = cuts => cuts.map(c => [c.id, c.kind, c.a, c.flip ? 1 : 0, c.pt, c.only || 0, c.floors ? 1 : 0].join()).join('|');
 export const far = (q, x, y, z) => q.n[0] * x + q.n[1] * y + q.n[2] * z - q.d;
